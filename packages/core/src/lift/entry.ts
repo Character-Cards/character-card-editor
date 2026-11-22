@@ -55,20 +55,22 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
       message: "This entry's extensions weren't an object and were read as empty." });
   }
 
-  // Defaults (§13.4 step 1, §8.2).
+  // Defaults (§13.4 step 1, §8.2). A present value of the wrong type is a loss; an absent one is just defaulted.
   const defaulted: string[] = [];
-  if (e.use_regex !== true) {
-    if (e.use_regex !== false) defaulted.push("use_regex");
-    e.use_regex = false;
-  }
-  if (e.enabled !== false) {
-    if (e.enabled !== true) defaulted.push("enabled");
-    e.enabled = true;
-  }
-  if (typeof e.insertion_order !== "number") {
-    defaulted.push("insertion_order");
-    e.insertion_order = 0;
-  }
+  const wrongType = (field: string, ok: boolean, fallback: Json): void => {
+    const v = e[field];
+    if (ok) return;
+    if (v === undefined) defaulted.push(field);
+    else {
+      keepOriginal(e, `/${field}`, v);
+      rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/${field}`, before: v, after: fallback, specRef: "§2.3",
+        message: `This entry's ${field} had the wrong type and was read as ${JSON.stringify(fallback)}.` });
+    }
+    e[field] = fallback;
+  };
+  wrongType("use_regex", typeof e.use_regex === "boolean", false);
+  wrongType("enabled", typeof e.enabled === "boolean", true);
+  wrongType("insertion_order", typeof e.insertion_order === "number", 0);
   const keys0 = e.keys;
   if (Array.isArray(keys0)) {
     const keys = keys0.filter((k): k is string => typeof k === "string");
@@ -117,6 +119,9 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
   delete e.secondary_keys;
   delete e.selective;
   const secondary = readSecondary(secondary0);
+  const badType = secondary0 !== undefined && secondary0 !== null && typeof secondary0 !== "string" && !Array.isArray(secondary0);
+  const nonString = Array.isArray(secondary0) ? secondary0.filter((k) => typeof k !== "string") : [];
+  let keptWhole = false;
   if (selective === true && secondary.length && e.use_regex !== true) {
     const line = `@@additional_keys ${joinList(secondary)}`;
     const at = named("additional_keys");
@@ -125,13 +130,26 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
     rec.add({ step: "lorebook.secondary-keys", kind: "mechanical", path: `${path}/content`, before: secondary0 ?? null,
       after: line, specRef: "§13.4 step 4", message: "The entry's second keys became an @@additional_keys line." });
   } else if (secondary.length) {
+    keptWhole = true;
     keepOriginal(e, "/secondary_keys", secondary0!);
     if (hadSelective && selective !== null) keepOriginal(e, "/selective", selective!);
     rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: secondary0!, after: undefined, specRef: "§13.4 step 4",
       message: "The entry's second keys were dropped: V3 ignores them unless selective is true and use_regex is not." });
+  } else if (badType) {
+    keptWhole = true;
+    keepOriginal(e, "/secondary_keys", secondary0!);
+    if (hadSelective && selective !== null) keepOriginal(e, "/selective", selective!);
+    rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: secondary0!, after: undefined, specRef: "§13.4 step 4",
+      message: "The entry's secondary_keys weren't a list or text and were dropped." });
   } else if (hadSecondary || hadSelective) {
     rec.add({ step: "lorebook.secondary-keys", kind: "info", path, before: undefined, after: undefined, specRef: "§13.4 step 4",
       message: "The entry's empty secondary_keys and selective fields were removed." });
+  }
+
+  if (nonString.length && !keptWhole) {
+    keepOriginal(e, "/secondary_keys", nonString);
+    rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: nonString, after: undefined, specRef: "§13.4 step 4",
+      message: "Second keys that aren't text were left out." });
   }
 
   // position (§13.4 step 3).

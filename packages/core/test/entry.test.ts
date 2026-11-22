@@ -56,6 +56,31 @@ describe("v4Entry matches card_v4.py", () => {
 });
 
 describe("losses are kept and recorded", () => {
+  test("wrong-typed defaults are losses; absent ones are mechanical", () => {
+    const c = ctx();
+    const out = v4Entry({ content: "x", enabled: "no", use_regex: 1, insertion_order: "5" }, c);
+    expect((out.extensions as JsonObject).ccedit).toEqual({ original: { "/enabled": "no", "/use_regex": 1, "/insertion_order": "5" } });
+    expect(out.enabled).toBe(true);
+    expect(c.rec.changes.filter((ch) => ch.kind === "loss").map((ch) => ch.path)).toEqual([
+      "/data/character_book/entries/0/use_regex", "/data/character_book/entries/0/enabled", "/data/character_book/entries/0/insertion_order",
+    ]);
+    const d = ctx();
+    v4Entry({ content: "x", insertion_order: true }, d);
+    expect(d.rec.changes.some((ch) => ch.kind === "loss" && ch.path.endsWith("/insertion_order"))).toBe(true);
+    const f = ctx();
+    v4Entry({ content: "x" }, f);
+    expect(f.rec.changes.some((ch) => ch.kind === "loss")).toBe(false);
+  });
+  test("wrong-typed secondary_keys and non-string items", () => {
+    const c = ctx();
+    const a = v4Entry({ content: "x", secondary_keys: 7, selective: true }, c);
+    expect((a.extensions as JsonObject).ccedit).toEqual({ original: { "/secondary_keys": 7, "/selective": true } });
+    const d = ctx();
+    const b = v4Entry({ content: "x", secondary_keys: ["q", 3, null], selective: true }, d);
+    expect(b.content).toBe("@@additional_keys q\n\nx");
+    expect((b.extensions as JsonObject).ccedit).toEqual({ original: { "/secondary_keys": [3, null] } });
+    expect(d.rec.changes.filter((ch) => ch.kind === "loss")).toHaveLength(1);
+  });
   test("dropped second keys, numeric position, bad priority, non-string keys", () => {
     const c = ctx();
     const out = v4Entry({ keys: ["k", 2], content: "@@priority high\nx", secondary_keys: ["q"], selective: false, position: 1 }, c);
@@ -94,6 +119,12 @@ describe("fromV4", () => {
 });
 
 describe("convertBook", () => {
+  test("non-object extensions are kept and recorded", () => {
+    const rec = new Recorder();
+    const out = convertBook({ entries: [], extensions: "x" }, rec, "/b", false);
+    expect(out.extensions).toEqual({ ccedit: { original: { "/extensions": "x" } } });
+    expect(rec.changes.some((c) => c.kind === "loss" && c.path === "/b/extensions")).toBe(true);
+  });
   test("non-object entries, spoken ids, book fields", () => {
     const rec = new Recorder();
     const book: JsonObject = {

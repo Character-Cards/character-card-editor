@@ -8,7 +8,13 @@ const BOOK_FIELDS = ["name", "description", "scan_depth", "token_budget", "recur
  * object. */
 export function convertBook(source: JsonObject, rec: Recorder, path: string, fromV4: boolean): JsonObject {
   const book: JsonObject = { ...source };
-  if (isObject(book.extensions)) book.extensions = clone(book.extensions);
+  const ext0 = book.extensions;
+  book.extensions = isObject(ext0) ? clone(ext0) : {};
+  if (ext0 !== undefined && !isObject(ext0)) {
+    keepOriginal(book, "/extensions", ext0);
+    rec.add({ step: "nulls-and-types", kind: "loss", path: `${path}/extensions`, before: ext0, after: {}, specRef: "§2.3",
+      message: "This lorebook's extensions weren't an object and were read as empty." });
+  }
   const raw = listed(book.entries);
   const rows = raw.filter(isObject);
   if (rows.length !== raw.length) {
