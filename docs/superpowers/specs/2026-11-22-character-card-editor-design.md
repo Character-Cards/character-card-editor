@@ -26,6 +26,9 @@ backfilled. It has no validation, no record of what a conversion changed, and no
    same diagnostics.
 6. **Batch:** upgrade a folder of cards from the CLI, and reuse decisions made in the web app.
 7. **Private:** the web app makes no network calls with card data. Cards stay on the machine.
+8. **Originals are never overwritten.** Neither the CLI nor the web app ever writes to, replaces, renames or deletes a
+   file it read a card from. Every output is a new file. Whatever a conversion misses, or gets wrong, can then be
+   recovered from the original by another application or by a later revision of this editor.
 
 ### Non-goals
 
@@ -99,6 +102,7 @@ editing.
 
 ```ts
 interface StoredCard {
+  original: OriginalRecord;         // the imported file, kept for the card's whole life in the workspace
   card: CardV4;                     // the card: a valid V4 card object, exactly what a V4 JSON export would write
   binaries: {                       // what a card object can't hold but PNG/CHARX export needs
     image?: Uint8Array;             // source PNG/APNG with all card chunks stripped (image data untouched)
@@ -107,16 +111,21 @@ interface StoredCard {
   upgrade?: UpgradeSidecar;         // present only while the import still has something to say
 }
 
-interface UpgradeSidecar {
+interface OriginalRecord {
   fileName: string;
+  sha256: string;                   // of bytes
+  bytes: Uint8Array;                // exactly as imported; never modified, never dropped while the card exists
   container: 'json' | 'png' | 'apng' | 'charx';
   form: SourceForm;                 // 'v1' | 'v2' | 'v3' | 'v3+3.1' | 'v2-labelled+3.1' | 'v4'
   specVersion: [number, number] | null;
   payloads: PayloadSummary[];       // every card payload found and its location (chunk name / zip path)
+  converter: string;                // @ccedit/core version that lifted it
+}
+
+interface UpgradeSidecar {
   report: UpgradeReport;            // changes made by lift
   pending: ChangeId[];              // judgements not yet decided
   decisions: Record<ChangeId, Decision>; // kept for "export decisions" (§10.1)
-  originalBytes?: Uint8Array;       // the imported file, for "reset to original"; dropped by "finish review"
 }
 ```
 
@@ -124,8 +133,16 @@ interface UpgradeSidecar {
   already there). Rejecting or editing applies the candidate's JSON Patch to `card` and records the decision. There
   is no overlay to merge at read time.
 - **The sidecar shrinks to nothing.** When no judgements are pending, the user can choose "finish review", which
-  drops `originalBytes` and the report and leaves a plain V4 card plus its binaries. A card imported as V4 with no
-  changes never gets a sidecar.
+  drops the report (after offering "export decisions") and leaves a plain V4 card plus its binaries and original. A
+  card imported as V4 with no changes never gets a sidecar.
+- **The original stays.** `original.bytes` is kept for as long as the card is in the workspace, and is part of the
+  workspace backup (§9.1). From it the user can download the original file unchanged, reset the card (lift again,
+  discarding edits), or, when `converter` is older than the running editor, **re-upgrade**: lift the original with
+  the current converter and show how the result differs from the stored card, field by field, so the user can take
+  over what the new revision does better without losing their edits.
+- **Provenance in exports.** Every exported card carries `extensions.ccedit.source`: `{ sha256, fileName, form,
+  converter }` of the original, so a converted card can always be traced to the file it came from. The export dialog
+  and `--no-provenance` can leave it out.
 - **Undo/redo** history is session memory, not part of the stored record.
 - The CLI uses the same lift result transiently (`card` + `binaries` + report) and stores nothing.
 
@@ -348,8 +365,13 @@ The rule set is open. Adding a rule means adding one file and registering it.
 ### 9.1 Workspace
 
 - IndexedDB stores each `StoredCard` (§4.2): a V4 card, its binaries, and an upgrade sidecar only while review is
-  open. It survives reloads. The user can remove a card, or, while `originalBytes` is kept, reset it to its original
-  (the only time a stored card is lifted again).
+  open. It survives reloads. The user can remove a card, download its original unchanged, reset it, or re-upgrade it
+  from the original (§4.2); these are the only times a stored card is lifted again.
+- Removing a card from the workspace removes only the workspace copy. "Back up workspace" downloads every stored
+  card, original included, as one zip; "restore" reads it back.
+- **No write-back to imported files.** The app never asks for write access to an imported file (no
+  File System Access API writable handles on opened files). Every export is a browser download under a new name
+  (names as in §10).
 - Files arrive by drop, file picker or paste (JSON). Many at once.
 - Autosave on every change. Undo and redo per card.
 - No network requests carry card data. The production build is checked for this by a Playwright test that fails on
@@ -374,7 +396,7 @@ Three columns (card list, editor, review/problems). On narrow screens they colla
   - *Raw JSON:* read-only, with an "edit raw" mode that validates before applying.
 - **Review panel:** changes grouped by step. Mechanical changes are collapsed; judgements are expanded with a
   before/after view (an inline text diff for strings, values for structure) and Accept / Reject / Edit buttons.
-  Clicking a change opens the field. "Accept all in this step." "Export decisions" writes a decisions file (§10.2).
+  Clicking a change opens the field. "Accept all in this step." "Export decisions" writes a decisions file (§10.1).
 - **Problems panel:** diagnostics sorted by severity, each linked to its field, with its quick fix.
 - **Export dialog:** target (V4, V4 + V3.1 companion, V3.1), container (JSON, PNG, CHARX), keep or drop V4-only data
   for V3.1, the down-conversion change list, and a warning (not a block) when judgements are unresolved or errors
@@ -405,7 +427,14 @@ ccedit export   <in…> -o <dir> --target …   write a V4 card to another targe
 - `--guesses fail`: a card with an unresolved judgement is not written, and is listed with its judgements. Exit code
   2 if any card was skipped for this reason.
 - A `ReadError` on one file is reported and the batch continues. Exit code 1 at the end.
-- Output file names keep the input's base name. Existing files are not overwritten without `--force`.
+- **Never in place.** `-o` is required and every output is a new file. Before writing anything the CLI resolves
+  each output path (following symlinks) and refuses the whole run if any output would be, or would replace, one of
+  the inputs, or if `-o` is the same directory as an input with an output name that equals the input's. There is no
+  option to turn this check off.
+- Output file names are `<base>.<target>.<ext>` (for example `kaylee.v4.png`, `kaylee.v4+v31.charx`,
+  `kaylee.v31.json`), so an output never shares a name with its source even in the same directory.
+- An existing output file (from an earlier run) is not overwritten without `--force`. `--force` never applies to
+  inputs.
 - `--report` writes the `UpgradeReport` for every card as JSON, or as a Markdown table per card.
 
 ### 10.1 Decisions
@@ -451,6 +480,9 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 - Container tests on real sample files in `fixtures/containers/`, only from cards whose licence allows it or written
   for the purpose.
 - CLI: end-to-end tests on a temp directory (exit codes, `--guesses`, `--decisions`, no overwrite without `--force`).
+  **Originals untouched:** every CLI test records the sha256 and mtime of each input before the run and asserts they
+  are unchanged after it; dedicated tests try `-o` equal to the input directory, a symlinked output pointing at an
+  input, and `--force` aimed at an input, and assert the run is refused with nothing written.
 - Web: Playwright smoke test (load an old PNG, review one judgement, export V4 + companion, re-load and see zero
   changes), plus the no-network test of §9.1.
 
