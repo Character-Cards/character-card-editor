@@ -459,9 +459,13 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 
 ### 12.1 Golden fixtures from the Python converter
 
-- A script in the chatbot repo, `scripts/gen_ccedit_golden.py`, runs `v3_as_v4` and `v4_as_v3` (and `fingerprint`)
-  from `companion/card_v4.py` over a corpus of input cards, and writes `{name}.in.json`, `{name}.v4.json` and
-  `{name}.v31.json`, plus a `MANIFEST.json` recording the chatbot commit.
+- A script in this repo, `tools/golden/gen_golden.py`, imports `companion/card_v4.py` from a chatbot checkout given
+  on the command line (nothing in chatbot is changed), runs `v3_as_v4` and `v4_as_v3` (and `fingerprint`) over the
+  input corpus in `fixtures/golden/inputs/`, and writes `{name}.v4.json` and `{name}.v31.json` to
+  `fixtures/golden/expected/`, plus a `MANIFEST.json` recording the chatbot commit.
+- The Python converter implements §13 only, not Appendix F. The golden suite therefore runs the TS lift with its
+  Appendix F steps turned off (`appendixF: false`). The Appendix F steps are covered by unit tests written from the
+  appendix's text.
 - The corpus covers every row of CHANGES_V4 §11 and every lift step: V1, V2, V3, V3 + 3.1, V2-labelled + 3.1, the
   ST/Risu oddities of Appendix F, escaping edge cases, and `creator_notes_multilingual` variants. Inputs come from the
   chatbot test suites (`tests/test_card_v4_convert.py` and others), plus new hand-written cases.
@@ -488,12 +492,12 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 
 ## 13. Phasing
 
-1. **Core + CLI.** Containers (JSON, PNG/APNG read and write, CHARX read), detect, all lift steps, report, schema
-   validation, V4 JSON and PNG write, golden fixtures, `inspect` / `validate` / `upgrade --target v4`. This is enough
-   to batch-upgrade a back catalogue.
+1. **Core + CLI.** Containers (JSON, PNG/APNG and CHARX, read and write), detect, all lift steps, report, schema
+   validation plus the `entry-id-missing-or-duplicate` lint rule (the lint registry starts here), V4 write, golden
+   fixtures, `inspect` / `validate` / `upgrade --target v4`. This is enough to batch-upgrade a back catalogue.
 2. **Web MVP.** Workspace, card list, review panel, Character / Greetings / Lorebook tabs (with decorator controls
    and CodeMirror), problems panel, V4 export.
-3. **Completeness.** V3.1 down-conversion and companion, CHARX write, Assets / Scripts / Variables / Locales / Meta
+3. **Completeness.** V3.1 down-conversion and companion, `ccedit export`, Assets / Scripts / Variables / Locales / Meta
    tabs, the full lint set, the pattern tester, decisions export and `--decisions`, batch export zip.
 
 Each phase gets its own implementation plan.
