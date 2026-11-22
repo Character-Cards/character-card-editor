@@ -7,3 +7,5 @@ export * from "./text.ts";
 export * from "./decorators.ts";
 export * from "./errors.ts";
 export * from "./container/png.ts";
+export * from "./container/unpack.ts";
+export * from "./detect.ts";
