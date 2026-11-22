@@ -1,0 +1,8 @@
+{
+  "name": "@ccedit/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "ccedit": "./dist/main.js" },
+  "files": ["dist"],
+  "dependencies": { "@ccedit/core": "workspace:*" }
+}

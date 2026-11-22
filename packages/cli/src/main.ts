@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+import { CORE_VERSION } from "@ccedit/core";
+import type { Io } from "./io.ts";
+
+export const USAGE = `ccedit <command> [options]
+
+Commands:
+  inspect <file…>                 what a file holds
+  validate <file…> [--json]       check V4 files against the schema and lint rules
+  upgrade <in…> -o <dir>          convert cards to V4 (never touches the inputs)
+
+Run "ccedit <command> --help" for a command's options.`;
+
+export async function run(argv: readonly string[], io: Io): Promise<number> {
+  const [command] = argv;
+  if (command === "--version" || command === "-v") {
+    io.out(`${CORE_VERSION}\n`);
+    return 0;
+  }
+  if (command === undefined || command === "--help" || command === "-h") {
+    io.out(`${USAGE}\n`);
+    return command === undefined ? 1 : 0;
+  }
+  io.err(`Unknown command: ${command}\n${USAGE}\n`);
+  return 1;
+}
+
+if (import.meta.main) {
+  const code = await run(process.argv.slice(2), {
+    out: (t) => process.stdout.write(t),
+    err: (t) => process.stderr.write(t),
+  });
+  process.exitCode = code;
+}
