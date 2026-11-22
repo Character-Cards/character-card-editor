@@ -170,8 +170,10 @@ type Decision = { choice: 'accept' } | { choice: 'reject'; candidate: number } |
   `enabled` → `true`). Applied, listed, and needs no decision.
 - **judgement:** the converter chose among readings (for example SillyTavern `selectiveLogic` or a numeric
   `position` from Appendix F, `nsfw` tag → `rating: "adult"`, point-of-view tags → `user_pov`). Applied
-  provisionally. **Reject** applies `alternatives[0]`, which by default keeps the original value under
-  `extensions.ccedit.original` at the same relative path, so nothing is lost.
+  provisionally. **Reject** applies `alternatives[0]`: the result without the guess, which is the value from before
+  the step for §13's own readings (the source data, such as the `nsfw` tag, stays on the card), or the plain §13
+  result for an Appendix F reading. No two judgements patch overlapping paths, so they can be accepted or rejected
+  in any order.
 - **loss:** source data that cannot be carried (for example `secondary_keys` with `selective: false`, which V3
   ignores, §13.4). Listed with the original value, and also kept under `extensions.ccedit.original`, unless the user
   removes it there.
