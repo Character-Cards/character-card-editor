@@ -1,0 +1,456 @@
+# Character Card Editor: design
+
+**Date:** 2026-11-22
+**Status:** design approved in conversation 2026-11-22; awaiting review of this written spec.
+
+**Format reference:** `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md` (a first draft; "§" below refers
+to its sections), with `CHANGES_V4.md` (the V3 → V4 delta) and `SPEC_V31.md`. JSON Schemas:
+`../chatbot/docs/reference/character-card-spec-v3/schema/card-v4.0.schema.json` and `lorebook-v4.0.schema.json`.
+
+**Prior art:** [zer0thgear/character-card-editor](https://github.com/zer0thgear/character-card-editor), a React
+single-page app that loads PNG or JSON, edits fields, greetings and the lorebook, and saves V3 with V2 data
+backfilled. It has no validation, no record of what a conversion changed, and no batch mode. This project is aimed at
+**upgrading and repairing older cards** to current specs, V4 first.
+
+## 1. Goals
+
+1. **Read every card in use:** V1, V2, V3, V3 with 3.1's keys, V2-labelled cards that carry 3.1's keys (§13.1), and
+   V4. Containers: JSON, PNG and APNG (`tEXt` chunks `chara`, `ccv3`, `ccv4`), and CHARX (`card.json`, `card_v4.json`).
+   Also standalone lorebook files (`lorebook_v3`, `lorebook_v4`, and the bare V2 `character_book` shape).
+2. **Upgrade to V4 transparently.** Every change the upgrade makes is recorded. Changes the converter had to guess
+   at are reviewed by the user before export (§2.6: "when a reading was a guess, keep the original or tell the user").
+3. **Edit V4 cards fully,** including the parts V4 adds: decorators, scripts, variables, locales with fingerprints,
+   and per-asset details.
+4. **Write three targets:** V4; V4 with a V3.1 companion card; pure V3.1.
+5. **Validate and lint** against the V4 schemas and the rules of SPEC_V4. The web app and the CLI report exactly the
+   same diagnostics.
+6. **Batch:** upgrade a folder of cards from the CLI, and reuse decisions made in the web app.
+7. **Private:** the web app makes no network calls with card data. Cards stay on the machine.
+
+### Non-goals
+
+- Running a chat, building prompts, or evaluating lorebook activation. The editor never needs to decide whether an
+  entry matches.
+- Writing V2 or V1 cards, or V2 backfill (`chara` chunk). V4 forbids it (CHANGES_V4 §2), and V3.1 output follows
+  CHANGES_V4 §12: "V2's fields are not brought back."
+- Accounts, cloud sync, card hosting or a card browser.
+- Executing code-running scripts (trigger scripts, Lua, STscript). They are kept untouched in `extensions`.
+- An accurate tokenizer. Lengths are an estimate and are labelled as such.
+
+## 2. Technology
+
+| Concern | Choice |
+|---|---|
+| Runtime | Node.js current LTS (engines field pinned to it) |
+| Language | TypeScript 7+ (native compiler) for type-checking, `strict`, ESM only |
+| Repo | pnpm workspace monorepo |
+| Web build | Vite |
+| UI | React 19, Radix primitives (headless), plain CSS with custom properties (light/dark) |
+| Text editor | CodeMirror 6 (decorator and macro language, lint gutter, autocomplete) |
+| Storage (web) | IndexedDB via `idb` |
+| Zip | `fflate` (CHARX read and write; batch export zip) |
+| Schema validation | Ajv (draft 2020-12), compiled from the V4 schemas |
+| Tests | Vitest, fast-check (property tests), Playwright (web smoke) |
+| Hosting | static build, GitHub Pages or any static host |
+
+Bundlers strip types and `tsc` type-checks. Nothing depends on TypeScript emitting the JavaScript.
+
+## 3. Repository layout
+
+```
+packages/core/          pure TypeScript; no DOM, no Node APIs; runs in browser, Worker and Node
+  src/model/            V4 types (from the schemas), Change, Diagnostic, ReadError
+  src/container/        png.ts (tEXt read/write, APNG-safe), charx.ts, json.ts, unpack.ts
+  src/detect.ts         version and form detection
+  src/lift/             one module per lift step (§5), plus lift.ts that runs them in order
+  src/down/             V4 → V3.1 conversion (§7.2)
+  src/decorators/       parse / serialize the leading @@ run; escape rules; known-decorator table
+  src/fingerprint.ts    §6.5 fingerprint
+  src/validate/         schema.ts (Ajv), lint/ (one file per rule), index.ts
+  src/write/            serialize to each target and container
+  src/decisions.ts      decision keys, apply/replay
+packages/cli/           Node bin `ccedit`, imports only @ccedit/core
+apps/web/               React app, imports only @ccedit/core
+fixtures/
+  golden/               input / expected-output pairs generated from chatbot (§10.1)
+  containers/           sample PNG, APNG, CHARX, JSON files
+schemas/                vendored copy of the V4 schemas, with SOURCE.md naming the chatbot commit
+docs/superpowers/specs/ this document and its successors
+```
+
+The core is the single place where card knowledge lives. The CLI and the web app hold no conversion or validation
+logic of their own.
+
+## 4. Data model
+
+### 4.1 The working form
+
+The editor works on **one in-memory form: the V4 card** (`CardV4`, typed to match `card-v4.0.schema.json`). Every
+input is lifted to V4 on load. Every output is serialized from V4. No UI code handles a V2 or V3 shape.
+
+Unknown fields at any depth, and all of `extensions`, are carried as opaque JSON values and written back unchanged
+(§3.4, §3.5).
+
+### 4.2 A loaded card
+
+```ts
+interface LoadedCard {
+  source: {
+    fileName: string;
+    bytes: Uint8Array;              // original file, never modified
+    container: 'json' | 'png' | 'apng' | 'charx';
+    payloads: Payload[];            // every card payload found, with its location (chunk name / zip path)
+    chosen: PayloadLocation;        // the one lifted
+    form: SourceForm;               // 'v1' | 'v2' | 'v3' | 'v3+3.1' | 'v2-labelled+3.1' | 'v4'
+    specVersion: [number, number] | null;
+  };
+  card: CardV4;                     // current state, after decisions and edits
+  report: UpgradeReport;            // changes made by lift
+  decisions: Record<ChangeId, Decision>;
+  history: Patch[];                 // undo/redo (web)
+}
+```
+
+### 4.3 Change records
+
+```ts
+type ChangeKind = 'mechanical' | 'judgement' | 'loss' | 'info';
+
+interface Change {
+  id: ChangeId;                 // stable within a report
+  step: LiftStepName;           // e.g. 'lorebook.secondary-keys'
+  kind: ChangeKind;
+  path: string;                 // JSON Pointer into the V4 card (or into the source for losses)
+  before: unknown;              // value in the source form
+  after: unknown;               // value applied
+  specRef: string;              // e.g. '§13.4'
+  message: string;              // one human sentence
+  alternatives?: Candidate[];   // for judgements: what Reject applies; [0] is the default reject
+}
+interface Candidate { label: string; apply: JsonPatch; }
+type Decision = { choice: 'accept' } | { choice: 'reject'; candidate: number } | { choice: 'edit'; patch: JsonPatch };
+```
+
+- **mechanical:** required by §13 with a single correct result (for example `x-risu-asset` → `inline`, a missing
+  `enabled` → `true`). Applied, listed, and needs no decision.
+- **judgement:** the converter chose among readings (for example SillyTavern `selectiveLogic` or a numeric
+  `position` from Appendix F, `nsfw` tag → `rating: "adult"`, point-of-view tags → `user_pov`). Applied
+  provisionally. **Reject** applies `alternatives[0]`, which by default keeps the original value under
+  `extensions.ccedit.original` at the same relative path, so nothing is lost.
+- **loss:** source data that cannot be carried (for example `secondary_keys` with `selective: false`, which V3
+  ignores, §13.4). Listed with the original value, and also kept under `extensions.ccedit.original`, unless the user
+  removes it there.
+- **info:** anything else worth knowing (stale `chara` chunk ignored, `null` dropped, wrong-typed value read as
+  absent).
+
+`extensions.ccedit` is this editor's own namespace (§3.5). It is written only when there is something to keep, and
+the user can clear it from the Meta tab.
+
+### 4.4 Diagnostics
+
+```ts
+interface Diagnostic {
+  rule: string;                 // 'schema' or a lint rule id
+  severity: 'error' | 'warning' | 'info';
+  path: string;                 // JSON Pointer; for content text, also a character range
+  range?: [number, number];
+  specRef?: string;
+  message: string;
+  fix?: { label: string; patch: (card: CardV4) => JsonPatch };
+}
+```
+
+## 5. Reading and lifting
+
+```
+bytes ─► unpack ─► detect ─► lift ─► CardV4 + UpgradeReport
+```
+
+### 5.1 unpack
+
+- **PNG/APNG:** walk the chunks, verify CRCs, collect `tEXt` chunks named `chara`, `ccv3` and `ccv4` (base64 UTF-8
+  JSON). Also collect `chara-ext-asset_:{path}` chunks (V3 assets stored in PNG, referenced as `__asset:{path}`, §4.2). APNG frame chunks are left alone.
+- **CHARX:** unzip, read `card_v4.json` and `card.json`, and index the asset files under their `embeded://` paths
+  (V3's spelling is kept).
+- **JSON:** a card object, a V2/V3/V4 lorebook file, or a bare `character_book`.
+- **Choice of payload:** `ccv4` / `card_v4.json` wins whenever present, and the other payloads are recorded only
+  (§4.2, §4.3). Without one, `ccv3` wins over `chara`. A disagreeing lower payload produces an *info* change
+  ("file also holds an older card that differs; it was ignored").
+- Failures raise a typed `ReadError` (`'bad-crc' | 'bad-zip' | 'bad-json' | 'no-card' | 'bad-base64'`) carrying the
+  file name. The bytes are kept.
+
+### 5.2 detect
+
+- `spec` value, `spec_version` compared as two whole numbers (§3.2; an unsplittable value is read as `x.0` of its
+  major version and noted).
+- 3.1 keys are found by their presence, whatever `spec_version` and `spec` say (§13.1, CHANGES_V4 §11).
+- A V1 card is recognised by the top-level V1 fields with no `spec`.
+
+### 5.3 lift steps
+
+Each step is a pure function `(card, ctx) → { card, changes }`. Steps run in this order and are ported from
+`v3_as_v4` / `v4_entry` in `../chatbot/companion/card_v4.py` (the spec-only layer; Annwyl's wrappers `as_v31` and
+`from_v31` are not ported).
+
+| # | Step | What it does | §  | Kind |
+|---|---|---|---|---|
+| 1 | `v1-to-v2` | wrap V1 fields into `data`, default V2 fields | App. D | mechanical |
+| 2 | `nulls-and-types` | drop `null`; read wrong-typed values as absent | 2.3 | info |
+| 3 | `defaults` | give every required field its stated default | 2.3, 5 | mechanical |
+| 4 | `v31-keys` | move 3.1 keys from `extensions` to fields (CHANGES_V4 §3.2); `talkativeness` string → number | 13.2 | mechanical; judgement if a string doesn't parse |
+| 5 | `tags-rating` | `nsfw` tag → `rating: "adult"` when no rating is set | 13.3 | judgement |
+| 6 | `tags-pov` | point-of-view tags → `user_pov.genders`, compared with an existing key | 13.3 | judgement |
+| 7 | `risu-license` | `extensions.risuai.license` → `license` when none | App. F | judgement |
+| 8 | `notes-multilingual` | `creator_notes_multilingual` → locales (on a card with none), primary-subtag rule | 13.2 | mechanical |
+| 9 | `placeholders` | `<BOT>`, `<CHAR>`, `<USER>` (any case) → `{{char}}`, `{{user}}` in every text field, greeting and entry | 13.2 | mechanical |
+| 10 | `lorebook.ids` | assign missing or duplicate entry `id`s | 8.2, 13.4 | mechanical |
+| 11 | `lorebook.defaults` | `use_regex` false, `enabled` true, `insertion_order` 0 | 8.2 | mechanical |
+| 12 | `lorebook.decorators-gather` | gather decorators into one leading run | 9.1, 13.4 | mechanical |
+| 13 | `lorebook.position` | `before_char` / `after_char` → `@@position` line | 13.4 | mechanical; judgement for numeric positions (App. F) |
+| 14 | `lorebook.secondary-keys` | `secondary_keys` + `selective` → first `@@additional_keys`, with `\,` / `\\` escaping; ST `selectiveLogic` per App. F | 13.4 | mechanical for spec V3 semantics; judgement where ST's logic is read; loss when V3 ignores the keys |
+| 15 | `lorebook.risu-decorators` | `@@end` → `@@depth 0`; `@@priority N` → `priority` | 13.4 | mechanical |
+| 16 | `lorebook.entry-locales` | entry `extensions.localizations` → `localizations`; `secondary_keys` → `additional_keys` | 8.6 | mechanical |
+| 17 | `assets` | `x-risu-asset` → `inline`; `asset_info` → `lang`/`variant_of`; PNG-chunk assets stored as embedded assets | 7.3, 7.6, 4.2 | mechanical |
+| 18 | `scripts` | ST `extensions.regex_scripts` and Risu `customScripts` → `scripts` where they fit (App. F); the rest stays where it was | 11 | judgement |
+| 19 | `variables` | Risu `defaultVariables` → `variables` | 12 | mechanical |
+| 20 | `label` | `spec: "chara_card_v4"`, `spec_version: "4.0"` | 3.1 | mechanical |
+
+Step 18 never runs a pattern. Patterns are only compiled (§9.3 of this document).
+
+When the source is already V4, only steps 2, 3, 10 and 11 run (reader duties, CHANGES_V4 §14). A V4 card that carries
+removed forms (§3.4) also runs the step that converts them, with an *info* change saying the card was malformed.
+
+## 6. Editing
+
+### 6.1 Decorators
+
+`core/decorators` parses the leading `@@` run of `content` (§9.1) into an ordered list:
+
+```ts
+type DecoratorLine =
+  | { kind: 'known'; name: KnownDecorator; args: string[]; fallbacks: DecoratorLine[]; raw: string }
+  | { kind: 'unknown'; name: string; args: string[]; fallbacks: DecoratorLine[]; raw: string };
+```
+
+- A known-decorator table holds every decorator of §9.3: its name, argument shape (none, int, list, enum), allowed
+  values and the order rule for placement and forcing decorators.
+- `serialize(lines, body)` writes the run back. A line the user didn't touch keeps its `raw` text byte-for-byte. Only
+  edited lines are re-emitted in canonical form, so opening and saving an entry never rewrites it.
+- List values use the §9.1 escapes (`\,`, `\\`).
+
+**Web controls** for an entry: position, depth / instruct depth / reverse forms (with the §9.3 order), role, a list
+of `@@additional_keys` conditions (each line is its own condition), `@@exclude_keys` / `@@exclude_keys_all`,
+probability, recursion (`@@recursive` / `@@unrecursive` / `@@no_recursive_search`), word matching, and the forcing
+decorators (`@@activate`, `@@dont_activate`, and the after-match pair). Unknown and rarely used decorators appear as
+editable raw lines below the form. The CodeMirror view of `content` is one toggle away. Both views edit the same
+`DecoratorLine[]` and stay in sync.
+
+### 6.2 Locales and fingerprints
+
+`fingerprint(text)` follows §6.5 and is ported from `card_v4.py`. For every locale field and translated entry, the
+editor computes whether `base_hash` / `meta.base_hashes` still match the base text. A mismatch is a
+`stale-translation` warning. "Mark as up to date" re-hashes after the user has checked the translation.
+
+### 6.3 Everything else
+
+Fields, greetings, assets, scripts and variables are plain structured forms over `CardV4`. Every edit is a JSON
+Patch, which is what undo/redo, autosave and decision replay are built on.
+
+## 7. Writing
+
+### 7.1 V4
+
+- `spec: "chara_card_v4"`, `spec_version: "4.0"`, every required field, no `null`, no removed form, no legacy asset
+  type, every entry with an `id` (CHANGES_V4 §14, "To write").
+- **JSON:** the card object, 2-space indented.
+- **PNG/APNG:** the original image chunks, with every existing `chara` / `ccv3` / `ccv4` / `chara-ext-asset_:*` chunk
+  removed and one `ccv4` `tEXt` chunk inserted before `IEND`. Image data is never re-encoded. A card with no source
+  image uses the `main` icon asset, or the user picks a PNG.
+- **CHARX:** `card_v4.json` plus the asset files. Any `card.json` from the source is removed unless the companion is
+  chosen.
+
+### 7.2 V3.1 (down-conversion)
+
+Ported from `v4_as_v3` / `entry_as_v3`, following CHANGES_V4 §12:
+
+- V4 fields with a 3.1 key go back to `extensions`. `rating: "adult"` also adds the `nsfw` tag, `user_pov` adds the
+  point-of-view tags, `inline` → `x-risu-asset`, and asset `lang` / `variant_of` → `extensions.asset_info`.
+- Fields with no place in V3 (`content_warnings`, `characters_adult`, `appearance`, `picture_prompt`, `voice`, asset
+  `alt`/`rating`/`credit`/`license`, lorebook `localizations`, a locale's `additional_keys`) are kept under
+  `extensions.ccedit.v4` by default. Per export, the user can drop them instead.
+- Fingerprints are dropped. `scripts` are written in SillyTavern and/or RisuAI form where they fit (App. F),
+  `variables` as Risu `defaultVariables`.
+- Decorators stay as they are. `position`, `secondary_keys` and `selective` are **not** restored.
+- `spec_version` is `"3.1"` when a 3.1 key or `{{lang}}` is present, and `"3.0"` otherwise (CHANGES_V4 §12).
+- The down-conversion produces its own `Change[]` (kinds *loss* and *info*). It is shown in the export dialog before
+  writing and included in the CLI report.
+- Containers: JSON; PNG with a `ccv3` chunk only; CHARX with `card.json` only.
+
+### 7.3 V4 with a V3.1 companion
+
+Both of the above in one file: PNG with `ccv4` and `ccv3` chunks, or CHARX with `card_v4.json` and `card.json`. The
+companion is **regenerated from the current V4 card on every write** and never copied from the source, so the two
+can't disagree (§4.2). JSON has no companion form; the option is disabled for JSON.
+
+### 7.4 Invariants (tested)
+
+- `lift(writeV4(card))` deep-equals `card` and produces no changes other than *info*.
+- Every unknown key in the input appears in the V4 output.
+- `validate(writeV4(card))` has no schema errors for any card produced by `lift`.
+
+## 8. Validation and lint
+
+Validation runs on the V4 card after every change (debounced 300 ms in the web app, in a Worker).
+
+- **Schema:** Ajv compiled from the vendored schemas. Errors are mapped to `Diagnostic` with the failing JSON Pointer.
+- **Lint rules** (each its own module, `(card) → Diagnostic[]`, with an optional quick fix):
+
+| Rule | Severity | § | Fix |
+|---|---|---|---|
+| `decorator-after-body`: an `@@` line after body text | warning | 9.1 | move it into the leading run |
+| `decorator-unescaped-comma`: an item contains a literal comma that the author clearly meant as one key | warning | 9.1 | escape it |
+| `decorator-unknown-no-fallback` | info | 9.2 | none |
+| `decorator-bad-value`: wrong argument shape for a known decorator | error | 9.3 | none |
+| `decorator-in-translation` | warning | 8.6 | remove from the translated content |
+| `stale-translation` | warning | 6.5, 8.6 | none ("mark up to date" is a separate action) |
+| `legacy-placeholder`: `<BOT>`, `<CHAR>`, `<USER>` | warning | 13.2 | rewrite |
+| `duplicate-standard-extension`: a standard value repeated in `extensions` | info | 3.2 | remove from `extensions` |
+| `entry-id-missing-or-duplicate` | error | 8.2 | assign |
+| `main-icon-count` | error | 7.4 | none |
+| `asset-rating-exceeds-card` | warning | 7.8 | raise the card's rating |
+| `inline-missing-alt` | info | 7.8, 10.3 | none |
+| `script-pattern-invalid`: not a valid ECMAScript `/pattern/flags` | error | 11 | none |
+| `regex-key-invalid`: lorebook key with `use_regex` that doesn't compile | error | 8.3 | none |
+| `unresolved-judgement`: an upgrade change still awaiting a decision | warning | 2.6 | none |
+
+The rule set is open. Adding a rule means adding one file and registering it.
+
+## 9. Web app
+
+### 9.1 Workspace
+
+- IndexedDB stores each `LoadedCard`: the original bytes, the current card, the report, the decisions and the history.
+  It survives reloads. The user can remove a card, or reset it to its original (re-lift from the bytes).
+- Files arrive by drop, file picker or paste (JSON). Many at once.
+- Autosave on every change. Undo and redo per card.
+- No network requests carry card data. The production build is checked for this by a Playwright test that fails on
+  any request beyond the app's own static files.
+
+### 9.2 Layout
+
+Three columns (card list, editor, review/problems). On narrow screens they collapse into tabs.
+
+- **Card list:** name, thumbnail, `source form → V4`, counts of unresolved judgements and errors. Filters: needs
+  review, has errors, by source form. Multi-select for batch export.
+- **Editor tabs:**
+  - *Character:* text fields with a macro highlighter and a token estimate.
+  - *Greetings:* first, alternate and group greetings with drag reorder and promote to first.
+  - *Lorebook:* a virtualised entry list with search, plus the entry pane (§6.1).
+  - *Assets.*
+  - *Scripts:* with a pattern tester.
+  - *Variables.*
+  - *Locales:* per-locale overrides with stale markers.
+  - *Meta & rating:* rating, content warnings, `characters_adult`, license, `user_pov`, narration, voice, and the
+    `extensions.ccedit` namespace.
+  - *Raw JSON:* read-only, with an "edit raw" mode that validates before applying.
+- **Review panel:** changes grouped by step. Mechanical changes are collapsed; judgements are expanded with a
+  before/after view (an inline text diff for strings, values for structure) and Accept / Reject / Edit buttons.
+  Clicking a change opens the field. "Accept all in this step." "Export decisions" writes a decisions file (§10.2).
+- **Problems panel:** diagnostics sorted by severity, each linked to its field, with its quick fix.
+- **Export dialog:** target (V4, V4 + V3.1 companion, V3.1), container (JSON, PNG, CHARX), keep or drop V4-only data
+  for V3.1, the down-conversion change list, and a warning (not a block) when judgements are unresolved or errors
+  remain. Exporting several cards produces a zip.
+
+### 9.3 Script pattern tester
+
+User-supplied patterns run only in a dedicated Worker with a 250 ms time limit. The Worker is terminated on timeout,
+and the UI reports "pattern too slow". The core never runs a pattern against text during conversion or validation;
+it only compiles it.
+
+## 10. CLI
+
+```
+ccedit inspect  <file…>                     container, payloads, source form, version, field summary
+ccedit validate <file…> [--json]            schema + lint; exit 1 when any error
+ccedit upgrade  <in…> -o <dir>              lift and write
+        --target v4 | v4+v31 | v31          (default v4)
+        --format json | png | charx | same  (default same)
+        --guesses accept | reject | fail    (default fail)
+        --decisions <file.json>
+        --v4-only keep | drop               (for v31 targets; default keep)
+        --report <file.json | file.md>
+ccedit export   <in…> -o <dir> --target …   write a V4 card to another target or container (no lift beyond reader duties)
+```
+
+- Inputs may be files, directories (non-recursive unless `-r`) or globs.
+- `--guesses fail`: a card with an unresolved judgement is not written, and is listed with its judgements. Exit code
+  2 if any card was skipped for this reason.
+- A `ReadError` on one file is reported and the batch continues. Exit code 1 at the end.
+- Output file names keep the input's base name. Existing files are not overwritten without `--force`.
+- `--report` writes the `UpgradeReport` for every card as JSON, or as a Markdown table per card.
+
+### 10.1 Decisions
+
+A decisions file maps **decision keys** to `Decision`s. A key is `step + path + sha256(canonical JSON of before)`, so a
+decision applies to another card only where the same step met the same value at the same place. The web app exports
+one, and `--decisions` replays it, before `--guesses` handles whatever is left.
+
+## 11. Error handling
+
+| Situation | Behaviour |
+|---|---|
+| Unreadable file | `ReadError`; web: card shown as broken with the reason, bytes kept; CLI: reported, batch continues |
+| `null` or a wrong-typed value | read as absent (§2.3); *info* change |
+| A step throws (a bug) | the card is marked "upgrade failed at step N", the original bytes stay available, the error is shown with the step name; never a partial silent result |
+| Asset referenced but missing | *loss* change on load; `asset-missing` diagnostic |
+| Script pattern can't compile | kept as written; `script-pattern-invalid` error |
+| IndexedDB unavailable (private mode) | the app works in memory and shows a banner that nothing persists |
+| Export with unresolved judgements or errors | allowed, after a warning listing them |
+
+## 12. Testing
+
+### 12.1 Golden fixtures from the Python converter
+
+- A script in the chatbot repo, `scripts/gen_ccedit_golden.py`, runs `v3_as_v4` and `v4_as_v3` (and `fingerprint`)
+  from `companion/card_v4.py` over a corpus of input cards, and writes `{name}.in.json`, `{name}.v4.json` and
+  `{name}.v31.json`, plus a `MANIFEST.json` recording the chatbot commit.
+- The corpus covers every row of CHANGES_V4 §11 and every lift step: V1, V2, V3, V3 + 3.1, V2-labelled + 3.1, the
+  ST/Risu oddities of Appendix F, escaping edge cases, and `creator_notes_multilingual` variants. Inputs come from the
+  chatbot test suites (`tests/test_card_v4_convert.py` and others), plus new hand-written cases.
+- The outputs are committed to `fixtures/golden/`. A Vitest suite asserts that the TS lift (with all judgements
+  accepted) and the TS down-conversion match exactly. Where the TS editor intentionally differs, for example in the
+  `extensions.ccedit` namespace, the difference is listed in `fixtures/golden/DIFFERENCES.md` and the test normalises
+  only that path.
+- When SPEC_V4 or `card_v4.py` changes, the fixtures are regenerated, and any disagreement shows up as a failing test.
+
+### 12.2 Other tests
+
+- Unit tests per lift step, per lint rule, for decorator parse/serialize (including byte-stable round trips of
+  untouched lines) and for PNG chunk handling (CRC, APNG frames untouched).
+- Property tests (fast-check): the invariants of §7.4; serialize ∘ parse is the identity on decorator runs; escaping
+  round-trips arbitrary keys.
+- Container tests on real sample files in `fixtures/containers/`, only from cards whose licence allows it or written
+  for the purpose.
+- CLI: end-to-end tests on a temp directory (exit codes, `--guesses`, `--decisions`, no overwrite without `--force`).
+- Web: Playwright smoke test (load an old PNG, review one judgement, export V4 + companion, re-load and see zero
+  changes), plus the no-network test of §9.1.
+
+## 13. Phasing
+
+1. **Core + CLI.** Containers (JSON, PNG/APNG read and write, CHARX read), detect, all lift steps, report, schema
+   validation, V4 JSON and PNG write, golden fixtures, `inspect` / `validate` / `upgrade --target v4`. This is enough
+   to batch-upgrade a back catalogue.
+2. **Web MVP.** Workspace, card list, review panel, Character / Greetings / Lorebook tabs (with decorator controls
+   and CodeMirror), problems panel, V4 export.
+3. **Completeness.** V3.1 down-conversion and companion, CHARX write, Assets / Scripts / Variables / Locales / Meta
+   tabs, the full lint set, the pattern tester, decisions export and `--decisions`, batch export zip.
+
+Each phase gets its own implementation plan.
+
+## 14. Open questions
+
+None blocking. To revisit after phase 1:
+
+- Whether chatbot should eventually call the TS core instead of keeping its own converter (rejected for now,
+  2026-11-22).
+- A real tokenizer option, if estimates prove misleading.
