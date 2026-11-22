@@ -91,25 +91,43 @@ input is lifted to V4 on load. Every output is serialized from V4. No UI code ha
 Unknown fields at any depth, and all of `extensions`, are carried as opaque JSON values and written back unchanged
 (§3.4, §3.5).
 
-### 4.2 A loaded card
+### 4.2 A stored card
+
+**Cards rest as V4.** Lifting happens once, at import. From then on the stored record *is* a V4 card, and the
+editor, autosave, validation and export work on it directly. Nothing re-derives the card from the source file during
+editing.
 
 ```ts
-interface LoadedCard {
-  source: {
-    fileName: string;
-    bytes: Uint8Array;              // original file, never modified
-    container: 'json' | 'png' | 'apng' | 'charx';
-    payloads: Payload[];            // every card payload found, with its location (chunk name / zip path)
-    chosen: PayloadLocation;        // the one lifted
-    form: SourceForm;               // 'v1' | 'v2' | 'v3' | 'v3+3.1' | 'v2-labelled+3.1' | 'v4'
-    specVersion: [number, number] | null;
+interface StoredCard {
+  card: CardV4;                     // the card: a valid V4 card object, exactly what a V4 JSON export would write
+  binaries: {                       // what a card object can't hold but PNG/CHARX export needs
+    image?: Uint8Array;             // source PNG/APNG with all card chunks stripped (image data untouched)
+    assets: Record<string, Uint8Array>; // embedded asset files by embeded:// path
   };
-  card: CardV4;                     // current state, after decisions and edits
+  upgrade?: UpgradeSidecar;         // present only while the import still has something to say
+}
+
+interface UpgradeSidecar {
+  fileName: string;
+  container: 'json' | 'png' | 'apng' | 'charx';
+  form: SourceForm;                 // 'v1' | 'v2' | 'v3' | 'v3+3.1' | 'v2-labelled+3.1' | 'v4'
+  specVersion: [number, number] | null;
+  payloads: PayloadSummary[];       // every card payload found and its location (chunk name / zip path)
   report: UpgradeReport;            // changes made by lift
-  decisions: Record<ChangeId, Decision>;
-  history: Patch[];                 // undo/redo (web)
+  pending: ChangeId[];              // judgements not yet decided
+  decisions: Record<ChangeId, Decision>; // kept for "export decisions" (§10.1)
+  originalBytes?: Uint8Array;       // the imported file, for "reset to original"; dropped by "finish review"
 }
 ```
+
+- **Decisions write into the card.** Accepting a judgement leaves the card as it is (the provisional value is
+  already there). Rejecting or editing applies the candidate's JSON Patch to `card` and records the decision. There
+  is no overlay to merge at read time.
+- **The sidecar shrinks to nothing.** When no judgements are pending, the user can choose "finish review", which
+  drops `originalBytes` and the report and leaves a plain V4 card plus its binaries. A card imported as V4 with no
+  changes never gets a sidecar.
+- **Undo/redo** history is session memory, not part of the stored record.
+- The CLI uses the same lift result transiently (`card` + `binaries` + report) and stores nothing.
 
 ### 4.3 Change records
 
@@ -329,8 +347,9 @@ The rule set is open. Adding a rule means adding one file and registering it.
 
 ### 9.1 Workspace
 
-- IndexedDB stores each `LoadedCard`: the original bytes, the current card, the report, the decisions and the history.
-  It survives reloads. The user can remove a card, or reset it to its original (re-lift from the bytes).
+- IndexedDB stores each `StoredCard` (§4.2): a V4 card, its binaries, and an upgrade sidecar only while review is
+  open. It survives reloads. The user can remove a card, or, while `originalBytes` is kept, reset it to its original
+  (the only time a stored card is lifted again).
 - Files arrive by drop, file picker or paste (JSON). Many at once.
 - Autosave on every change. Undo and redo per card.
 - No network requests carry card data. The production build is checked for this by a Playwright test that fails on
@@ -401,7 +420,7 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 |---|---|
 | Unreadable file | `ReadError`; web: card shown as broken with the reason, bytes kept; CLI: reported, batch continues |
 | `null` or a wrong-typed value | read as absent (§2.3); *info* change |
-| A step throws (a bug) | the card is marked "upgrade failed at step N", the original bytes stay available, the error is shown with the step name; never a partial silent result |
+| A step throws (a bug) | nothing is stored as a card; web: the file is listed as "upgrade failed at step N" with its bytes so it can be retried after a fix; the error is shown with the step name; never a partial silent result |
 | Asset referenced but missing | *loss* change on load; `asset-missing` diagnostic |
 | Script pattern can't compile | kept as written; `script-pattern-invalid` error |
 | IndexedDB unavailable (private mode) | the app works in memory and shows a banner that nothing persists |
