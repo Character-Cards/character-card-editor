@@ -1,0 +1,37 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
+/** §6.5: NFC, line feeds only, spaces and tabs at line ends removed; first 16 hex chars of SHA-256. */
+export function fingerprint(text: unknown): string {
+  let t = typeof text === "string" ? text : "";
+  t = t.normalize("NFC").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  t = t.split("\n").map((line) => line.replace(/[ \t]+$/, "")).join("\n");
+  return bytesToHex(sha256(new TextEncoder().encode(t))).slice(0, 16);
+}
+
+const LANGUAGE_TAG = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a-z\d]{5,8}|\d[a-z\d]{3}))*$/i;
+
+/** language_tag: a BCP 47 tag in its usual case, or null. */
+export function languageTag(tag: string): string | null {
+  const t = tag.trim();
+  if (!LANGUAGE_TAG.test(t)) return null;
+  const [first = "", ...rest] = t.split("-");
+  const fixed = rest.map((p) =>
+    p.length === 4 && /^[a-z]+$/i.test(p) ? p[0]!.toUpperCase() + p.slice(1).toLowerCase()
+    : p.length === 2 ? p.toUpperCase()
+    : p.toLowerCase(),
+  );
+  return [first.toLowerCase(), ...fixed].join("-");
+}
+
+const OLD_CHAR = /<(?:bot|char)>/gi;
+const OLD_USER = /<user>/gi;
+/** macros_for (§13.2 step 7): V3's placeholders as V4 macros; nothing else in angle brackets. */
+export const macros = (text: string): string => text.replace(OLD_CHAR, "{{char}}").replace(OLD_USER, "{{user}}");
+
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+/** A number written as plain decimal text (Python float() for the forms cards use), or undefined. */
+export function parseNumber(text: string): number | undefined {
+  const t = text.trim();
+  return DECIMAL.test(t) ? Number(t) : undefined;
+}
