@@ -1,0 +1,113 @@
+import { describe, expect, test } from "vitest";
+import { v4Entry, type EntryContext } from "../src/lift/entry.ts";
+import { convertBook } from "../src/lift/book.ts";
+import { withoutOwn } from "./helpers/without-own.ts";
+import { Recorder } from "../src/recorder.ts";
+import { clone, isObject, type Json, type JsonObject } from "../src/json.ts";
+
+const ctx = (over: Partial<EntryContext> = {}): EntryContext => ({
+  taken: new Set(), spoken: new Set(), n: 1, path: "/data/character_book/entries/0", rec: new Recorder(), fromV4: false, ...over,
+});
+
+describe("v4Entry matches card_v4.py", () => {
+  test("gathering, second keys with escapes, position", () => {
+    const e = { keys: ["a", 1], content: "@@depth 3\n\n@@role system\nText", secondary_keys: ["x, y", "b\\c"], selective: true, position: "after_char" };
+    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
+      content: "@@depth 3\n@@role system\n@@additional_keys x\\, y,b\\\\c\n@@position after_char\n\nText",
+      enabled: true, extensions: {}, id: "entry-1", insertion_order: 0, keys: ["a"], use_regex: false,
+    });
+  });
+  test("@@end after @@depth, slug id, @@priority after body stays text", () => {
+    const e = { content: "@@depth 2\n@@end\nhi\n@@priority 4", comment: "Old Keep!" };
+    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
+      comment: "Old Keep!", content: "@@depth 0\n\nhi\n@@priority 4", enabled: true, extensions: {}, id: "old-keep",
+      insertion_order: 0, keys: [], use_regex: false,
+    });
+  });
+  test("@@end before @@depth, first @@priority wins, regex entry drops second keys", () => {
+    const e = { content: "@@end\n@@depth 2\n@@priority 2.5\n@@priority 9\nbody", name: "N", secondary_keys: "a, b", selective: false, use_regex: true };
+    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
+      content: "@@depth 2\n\nbody", enabled: true, extensions: {}, id: "n", insertion_order: 0, keys: [], name: "N",
+      priority: 2.5, use_regex: true,
+    });
+  });
+  test("new second keys go before existing ones; entry locales move out of extensions", () => {
+    const e = {
+      content: "@@additional_keys z\nbody", secondary_keys: ["q"], selective: true, id: 5,
+      extensions: { localizations: { fr: { content: "@@depth 1\n\n<BOT> fr", secondary_keys: ["fq"] } }, other: null },
+    };
+    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
+      content: "@@additional_keys q\n@@additional_keys z\n\nbody", enabled: true, extensions: { other: null }, id: 5,
+      insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "{{char}} fr" } }, use_regex: false,
+    });
+  });
+  test("taken id gets a new one; placeholders", () => {
+    const e = { content: "plain <USER>", id: "a" };
+    expect(withoutOwn(v4Entry(e, ctx({ taken: new Set(["a"]), n: 7 })))).toEqual({
+      content: "plain {{user}}", enabled: true, extensions: {}, id: "entry-7", insertion_order: 0, keys: [], use_regex: false,
+    });
+  });
+  test("existing @@position wins; null and wrong-typed defaults", () => {
+    const e = { content: "@@position before_char\nx", position: "before_char", enabled: null, insertion_order: true };
+    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
+      content: "@@position before_char\n\nx", enabled: true, extensions: {}, id: "entry-1", insertion_order: 0, keys: [], use_regex: false,
+    });
+  });
+});
+
+describe("losses are kept and recorded", () => {
+  test("dropped second keys, numeric position, bad priority, non-string keys", () => {
+    const c = ctx();
+    const out = v4Entry({ keys: ["k", 2], content: "@@priority high\nx", secondary_keys: ["q"], selective: false, position: 1 }, c);
+    expect((out.extensions as JsonObject).ccedit).toEqual({
+      original: {
+        "/keys": ["k", 2],
+        "/secondary_keys": ["q"],
+        "/selective": false,
+        "/position": 1,
+        "/content": ["@@priority high"],
+      },
+    });
+    const losses = c.rec.changes.filter((ch) => ch.kind === "loss").map((ch) => ch.step);
+    expect(losses).toEqual(["lorebook.defaults", "lorebook.secondary-keys", "lorebook.position", "lorebook.risu-decorators"]);
+  });
+  test("input is not mutated", () => {
+    const e = { keys: ["a"], content: "<BOT>", extensions: { localizations: { fr: { content: "x" } } } };
+    const before = clone(e);
+    v4Entry(e, ctx());
+    expect(e).toEqual(before);
+  });
+});
+
+describe("fromV4", () => {
+  test("content untouched when nothing is added", () => {
+    expect(v4Entry({ id: "x", keys: [], content: "@@end\n<BOT>" }, ctx({ fromV4: true })).content).toBe("@@end\n<BOT>");
+  });
+  test("only reader duties and removed fields", () => {
+    const e = { id: "x", keys: [], content: "@@end\n\n@@depth 2\n<BOT>", position: "before_char", extensions: { localizations: { a: 1 } } };
+    const out = withoutOwn(v4Entry(e, ctx({ fromV4: true })));
+    expect(out).toEqual({
+      id: "x", keys: [], content: "@@end\n@@position before_char\n\n@@depth 2\n<BOT>", use_regex: false, enabled: true,
+      insertion_order: 0, extensions: { localizations: { a: 1 } },
+    });
+  });
+});
+
+describe("convertBook", () => {
+  test("non-object entries, spoken ids, book fields", () => {
+    const rec = new Recorder();
+    const book: JsonObject = {
+      name: null, scan_depth: null, token_budget: 500,
+      entries: [{ keys: ["a"], content: "A", comment: "The Keep" }, { id: "the-keep", keys: ["b"], content: "B" }, "junk", { id: true, keys: [], content: "F", comment: "" }],
+    };
+    const out = convertBook(book, rec, "/data/character_book", false);
+    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual(["the-keep-2", "the-keep", "entry-3"]);
+    expect("name" in out).toBe(false);
+    expect("scan_depth" in out).toBe(false);
+    expect(out.token_budget).toBe(500);
+    expect((withoutOwn(out) as JsonObject).extensions).toEqual({});
+    expect(rec.changes.some((c) => c.kind === "loss" && c.path === "/data/character_book/entries")).toBe(true);
+    expect(((out.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/entries/2": "junk" });
+    expect(book.extensions).toBeUndefined();
+  });
+});
