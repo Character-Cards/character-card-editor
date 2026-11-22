@@ -41,7 +41,12 @@ export function applyPatch<T extends Json>(doc: T, ops: readonly PatchOp[]): T {
     const last = segs.pop();
     if (last === undefined) throw new PatchError("A patch cannot replace the whole document");
     let parent: Json | undefined = out;
-    for (const seg of segs) parent = Array.isArray(parent) ? parent[Number(seg)] : isObject(parent) ? parent[seg] : undefined;
+    for (const seg of segs) {
+      if (Array.isArray(parent)) parent = parent[Number(seg)];
+      else if (isObject(parent) && Object.hasOwn(parent, seg)) parent = parent[seg];
+      else parent = undefined;
+    }
+    if (last === "__proto__" && op.op !== "remove") throw new PatchError(`Refusing to set __proto__ in ${op.path}`);
     if (Array.isArray(parent)) {
       const index = last === "-" ? parent.length : Number(last);
       if (!Number.isInteger(index) || index < 0 || index > parent.length) throw new PatchError(`Bad index in ${op.path}`);

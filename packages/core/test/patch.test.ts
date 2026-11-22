@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyPatch, getAt, pointer, setOrRemove } from "../src/patch.ts";
+import { PatchError, applyPatch, getAt, pointer, setOrRemove } from "../src/patch.ts";
 
 describe("pointer", () => {
   test("escapes ~ and /", () => expect(pointer("data", "a/b", "c~d", 3)).toBe("/data/a~1b/c~0d/3"));
@@ -21,6 +21,19 @@ describe("applyPatch", () => {
   });
   test("replace of a missing key throws", () => {
     expect(() => applyPatch(doc, [{ op: "replace", path: "/data/nope", value: 1 }])).toThrow(/does not exist/);
+  });
+  test("prototype keys are never walked or set", () => {
+    for (const op of ["add", "replace"] as const) {
+      expect(() => applyPatch({}, [{ op, path: "/__proto__/x", value: 1 }])).toThrow(PatchError);
+      expect(() => applyPatch({}, [{ op, path: "/__proto__", value: { x: 1 } }])).toThrow(PatchError);
+    }
+    expect(() => applyPatch({}, [{ op: "add", path: "/constructor/prototype/x", value: 1 }])).toThrow(PatchError);
+    expect(({} as any).x).toBeUndefined();
+    const target = {};
+    try {
+      applyPatch(target, [{ op: "add", path: "/__proto__", value: { x: 1 } }]);
+    } catch {}
+    expect(Object.getPrototypeOf(target)).toBe(Object.prototype);
   });
   test("getAt and setOrRemove", () => {
     expect(getAt(doc, "/data/tags/1")).toBe("y");
