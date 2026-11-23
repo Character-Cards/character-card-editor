@@ -418,3 +418,68 @@ describe("waiting for the lock is bounded", () => {
     }
   });
 });
+
+describe("round 2: queue per card, restore timeout, shared pictures", () => {
+  test("an addAsset called while a reset runs lands on the reset card or leaves nothing", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    class SlowReplace extends MemoryStore {
+      override async replaceCard(...args: Parameters<MemoryStore["replaceCard"]>) {
+        await gate;
+        return super.replaceCard(...args);
+      }
+    }
+    const store = new SlowReplace();
+    let n = 0;
+    const ws = await Workspace.open({ store, uuid: () => `id-${++n}`, autosaveMs: 10 });
+    await ws.importFiles([jsonFile("j.json", v3Card())]);
+    const resetting = ws.reset("id-1");
+    await new Promise((r) => setTimeout(r, 10));
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1, 2]), type: "emotion" }).then(() => "ok", () => "rejected");
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    await resetting;
+    const outcome = await adding;
+    await ws.flush();
+    const keys = Object.keys((await store.getBinaries("id-1")).assets);
+    const card = (await store.getRecord("id-1"))!;
+    const listed = JSON.stringify(card.card);
+    if (outcome === "ok") for (const k of keys) expect(listed).toContain(k);
+    else expect(keys).toEqual([]);
+  });
+
+  test("restore rethrows the lock timeout instead of recording a failed card and waiting again", async () => {
+    const source = await withCards(2);
+    const { bytes } = await source.ws.backup();
+    const { ws } = await withCards(2); // both ids clash
+    ws.setWriteCheck(() => true);
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      const restoring = ws.restore(bytes, async () => {
+        asked++;
+        ws.pauseWrites(); // the lock starts a check that never ends
+        return "replace";
+      });
+      const settled = expect(restoring).rejects.toThrow("The editing lock didn't answer; try again.");
+      await vi.advanceTimersByTimeAsync(LOCK_WAIT_MS + 1);
+      await settled;
+      expect(asked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a shared picture is counted again once the step that shared it has been dropped", () => {
+    const MiB = 1024 * 1024;
+    const [a1, a2, a3] = [new Uint8Array(MiB), new Uint8Array(MiB), new Uint8Array(MiB)];
+    const step = (label: string, before: Uint8Array | undefined, after: Uint8Array): HistoryEntry => ({ ops: [], inverse: [], label, decisions: [], image: { before, after } });
+    const h = new History(2);
+    const [A, B, C] = [step("A", undefined, a1), step("B", a1, a2), step("C", a2, a3)];
+    h.push(A);
+    h.push(B);
+    h.push(C); // A is dropped; B's before (a1) is still alive through B
+    expect(h.size).toBe(2);
+    expect(h.bytes).toBe(entryBytes(B) + entryBytes(C) - MiB); // a2 shared by B and C, a1 by B alone
+  });
+});

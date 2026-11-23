@@ -41,12 +41,8 @@ export interface WorkspaceOptions {
 interface Working {
   record: CardRecord;
   history: History;
-  /** The card's asset operations run one after another through this chain. */
-  queue: Promise<unknown>;
   /** Binary keys chosen this session (taken before their file is written). */
   reserved: Set<string>;
-  /** Asset operations of this card running or queued; a copy with any is not idle (evictIdle). */
-  busy: number;
 }
 
 /**
@@ -67,6 +63,14 @@ export class WorkspaceError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "WorkspaceError";
+  }
+}
+
+/** The editing lock's check didn't end within LOCK_WAIT_MS. */
+export class LockWaitError extends WorkspaceError {
+  constructor() {
+    super("The editing lock didn't answer; try again.");
+    this.name = "LockWaitError";
   }
 }
 
@@ -102,6 +106,10 @@ export class Workspace {
   /** Undo histories of cards whose working copy was evicted (evictIdle), back in use when the card is read again.
    * The History object also identifies the evicted copy: a change still running on it may take it back (#change). */
   readonly #parked = new Map<CardId, History>();
+  /** Each card's asset operations (and reset) go one after another through its queue. */
+  readonly #queues = new Map<CardId, Promise<void>>();
+  /** Operations running or queued per card; a card with any is not idle (evictIdle). */
+  readonly #busy = new Map<CardId, number>();
   /** restore / reset waiting for resumeWrites() (the lock's check after a stall). */
   #resumed: (() => void)[] = [];
   /** The card list, read from the store once at open (and on reload), then kept current by every change here. */
@@ -191,7 +199,7 @@ export class Workspace {
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
-    const w: Working = { record, history: this.#parked.get(id) ?? new History(), queue: Promise.resolve(), reserved: new Set(), busy: 0 };
+    const w: Working = { record, history: this.#parked.get(id) ?? new History(), reserved: new Set() };
     this.#parked.delete(id);
     this.#open.set(id, w);
     return w;
@@ -363,10 +371,17 @@ export class Workspace {
 
   /** Run `fn` after the card's earlier asset operations: they go one at a time, so two never choose the same key. */
   async #exclusive<T>(id: CardId, fn: (w: Working) => Promise<T>): Promise<T> {
-    const w = await this.#require(id);
-    w.busy++;
-    const run = w.queue.then(() => fn(w));
-    w.queue = run.then(() => undefined, () => undefined).finally(() => { w.busy--; });
+    // The queue belongs to the card, not to one Working: a reset replaces the Working, and an operation queued
+    // behind it must run on the card as the reset left it, so the Working is looked up when its turn comes.
+    this.#busy.set(id, (this.#busy.get(id) ?? 0) + 1);
+    const run = (this.#queues.get(id) ?? Promise.resolve()).then(async () => fn(await this.#require(id)));
+    const done: Promise<void> = run.then(() => undefined, () => undefined).finally(() => {
+      const n = (this.#busy.get(id) ?? 1) - 1;
+      if (n > 0) this.#busy.set(id, n);
+      else this.#busy.delete(id);
+      if (this.#queues.get(id) === done) this.#queues.delete(id);
+    });
+    this.#queues.set(id, done);
     return run;
   }
 
@@ -594,7 +609,7 @@ export class Workspace {
 
   async #resetNow(id: CardId): Promise<void> {
     const generation = this.#removals.get(id) ?? 0;
-    const old = await this.#require(id);
+    await this.#require(id);
     const removed = (): boolean => (this.#removals.get(id) ?? 0) !== generation;
     const lifted = liftOriginal(await this.#original(id));
     const fresh = recordOf(id, lifted, this.#now());
@@ -614,7 +629,7 @@ export class Workspace {
     if (removed()) return;
     this.#autosave.forget(id);
     this.#parked.delete(id);
-    this.#open.set(id, { record, history: new History(), queue: old.queue, reserved: new Set(), busy: 0 });
+    this.#open.set(id, { record, history: new History(), reserved: new Set() });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
@@ -746,7 +761,7 @@ export class Workspace {
           }
           await this.#store.putCard(card);
         } catch (e) {
-          if (e instanceof NotEditorError) throw e;
+          if (e instanceof NotEditorError || e instanceof LockWaitError) throw e;
           result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
           continue;
         }
@@ -845,7 +860,7 @@ export class Workspace {
       };
       const timer = globalThis.setTimeout(() => {
         this.#resumed = this.#resumed.filter((w) => w !== wake);
-        reject(new WorkspaceError("The editing lock didn't answer; try again."));
+        reject(new LockWaitError());
       }, LOCK_WAIT_MS);
       this.#resumed.push(wake);
     });
@@ -866,7 +881,7 @@ export class Workspace {
     const kept = new Set([...keep, ...this.#autosave.unsaved()]);
     const evicted: CardId[] = [];
     for (const [id, w] of this.#open) {
-      if (kept.has(id) || w.busy > 0) continue;
+      if (kept.has(id) || (this.#busy.get(id) ?? 0) > 0) continue;
       this.#open.delete(id);
       this.#parked.set(id, w.history);
       evicted.push(id);

@@ -100,7 +100,15 @@ export class History {
     this.#undo.push({ entry, bytes });
     this.#bytes += bytes;
     while (this.#undo.length > this.#cap || (this.#bytes > this.#maxBytes && this.#undo.length > 1)) {
-      this.#bytes -= this.#undo.shift()!.bytes;
+      const gone = this.#undo.shift()!;
+      this.#bytes -= gone.bytes;
+      // The next step may share its `before` with the buffer that just left: it keeps it alive, so it counts it now.
+      const next = this.#undo[0];
+      const kept = gone.entry.image?.after;
+      if (next && kept !== undefined && next.entry.image?.before === kept) {
+        next.bytes += kept.byteLength;
+        this.#bytes += kept.byteLength;
+      }
     }
   }
 
