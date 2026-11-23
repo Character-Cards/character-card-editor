@@ -1,0 +1,87 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "comment": "The Keep",
+          "content": "A",
+          "enabled": true,
+          "extensions": {},
+          "id": "the-keep-2",
+          "insertion_order": 0,
+          "keys": [
+            "a"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "B",
+          "enabled": true,
+          "extensions": {},
+          "id": "the-keep",
+          "insertion_order": 0,
+          "keys": [
+            "b"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "C",
+          "enabled": true,
+          "extensions": {},
+          "id": 7,
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "D",
+          "enabled": true,
+          "extensions": {},
+          "id": "dup",
+          "insertion_order": 0,
+          "keys": [],
+          "name": "Dup",
+          "use_regex": false
+        },
+        {
+          "content": "E",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-5",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "comment": "",
+          "content": "F",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-6",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        }
+      ],
+      "extensions": {}
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Ids",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

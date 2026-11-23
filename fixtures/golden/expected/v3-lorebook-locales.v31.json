@@ -1,0 +1,50 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "content": "{{char}} sees a tower",
+          "enabled": true,
+          "extensions": {
+            "localizations": {
+              "fr": {
+                "content": "{{char}} voit une tour",
+                "keys": [
+                  "clé"
+                ],
+                "secondary_keys": [
+                  "tour"
+                ]
+              }
+            },
+            "other": null
+          },
+          "id": "entry-1",
+          "insertion_order": 0,
+          "keys": [
+            "tower"
+          ],
+          "use_regex": false
+        }
+      ],
+      "extensions": {}
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "EntryLoc",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

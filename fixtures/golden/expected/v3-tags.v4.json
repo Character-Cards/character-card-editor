@@ -1,0 +1,35 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Tags",
+    "personality": "",
+    "post_history_instructions": "",
+    "rating": "adult",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": [
+      "NSFW",
+      "Female POV",
+      "male pov",
+      "fantasy"
+    ],
+    "user_pov": {
+      "genders": [
+        "female",
+        "male",
+        "nonbinary"
+      ],
+      "role": "traveller"
+    }
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

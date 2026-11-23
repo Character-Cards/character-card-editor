@@ -1,0 +1,30 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "Hallo",
+    "description": "",
+    "extensions": {
+      "localizations": {
+        "language": "de-AT",
+        "locales": {
+          "en": {
+            "creator_notes": "Hi"
+          }
+        }
+      }
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Notes",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

@@ -1,0 +1,42 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "content": "@@position after_char\n\nlore",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-1",
+          "insertion_order": 10,
+          "keys": [
+            "x"
+          ],
+          "use_regex": false
+        }
+      ],
+      "extensions": {}
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "depth_prompt": {
+      "depth": 4,
+      "prompt": ""
+    },
+    "description": "An old card",
+    "extensions": {},
+    "first_mes": "Hello {{user}}",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Two",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": [],
+    "talkativeness": 0.5
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

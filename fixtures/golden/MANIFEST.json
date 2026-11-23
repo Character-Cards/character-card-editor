@@ -1,0 +1,25 @@
+{
+  "card_v4_locally_changed": false,
+  "chatbot_commit": "a739fff3",
+  "inputs": [
+    "v2-card.json",
+    "v2-labelled-31.json",
+    "v3-assets.json",
+    "v3-book-fields.json",
+    "v3-lorebook-decorators.json",
+    "v3-lorebook-ids.json",
+    "v3-lorebook-locales.json",
+    "v3-lorebook-position.json",
+    "v3-lorebook-secondary.json",
+    "v3-minimal.json",
+    "v3-notes-multilingual.json",
+    "v3-notes-with-locales.json",
+    "v3-nulls-and-types.json",
+    "v3-placeholders.json",
+    "v3-st-risu-extensions.json",
+    "v3-tags-no-key.json",
+    "v3-tags.json",
+    "v3-talkativeness-bad.json",
+    "v31-keys.json"
+  ]
+}

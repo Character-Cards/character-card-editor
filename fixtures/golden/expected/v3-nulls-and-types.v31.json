@@ -1,0 +1,32 @@
+{
+  "data": {
+    "alternate_greetings": [
+      "one",
+      "",
+      "three"
+    ],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {
+      "myapp": {
+        "x": null
+      }
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": [
+      "a"
+    ],
+    "unknown_field": null
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

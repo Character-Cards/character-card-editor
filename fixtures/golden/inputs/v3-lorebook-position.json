@@ -1,0 +1,1 @@
+{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Pos","character_book":{"entries":[{"keys":[],"content":"a","position":"before_char"},{"keys":[],"content":"@@position after_desc\nb","position":"before_char"},{"keys":[],"content":"c","position":"after_char"},{"keys":[],"content":"d","position":1},{"keys":[],"content":"e","position":""}]}}}

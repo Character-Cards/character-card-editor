@@ -1,0 +1,40 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "description": "Book",
+      "entries": [
+        {
+          "content": "a",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-1",
+          "insertion_order": 0,
+          "keys": [
+            "a"
+          ],
+          "use_regex": false
+        }
+      ],
+      "extensions": {},
+      "recursive_scanning": false,
+      "token_budget": 500
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Book",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

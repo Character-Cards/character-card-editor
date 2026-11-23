@@ -1,0 +1,29 @@
+{
+  "data": {
+    "alternate_greetings": [
+      "{{char}} waves",
+      ""
+    ],
+    "appearance": "{{char}} is tall",
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "<BOT> unchanged in notes",
+    "depth_prompt": {
+      "depth": 2,
+      "prompt": "{{char}} depth"
+    },
+    "description": "{{char}} and {{char}} meet {{user}} by the <door>",
+    "extensions": {},
+    "first_mes": "{{user}}!",
+    "group_only_greetings": [],
+    "mes_example": "<START>\n{{char}}: hi",
+    "name": "P",
+    "personality": "{{char}}",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

@@ -8,7 +8,7 @@
     "build": "tsc -b packages/core packages/cli",
     "typecheck": "tsc -b packages/core packages/cli && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json",
     "test": "vitest run",
-    "golden": "python3 -I tools/golden/gen_golden.py --chatbot ../chatbot",
+    "golden": "python3 -I tools/golden/gen_golden.py",
     "vendor-schemas": "node tools/vendor-schemas.mjs ../chatbot"
   },
   "devDependencies": {

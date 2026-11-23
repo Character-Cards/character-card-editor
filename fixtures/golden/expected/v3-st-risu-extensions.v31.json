@@ -1,0 +1,67 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "content": "The gate",
+          "enabled": true,
+          "extensions": {
+            "depth": 3,
+            "display_index": 2,
+            "excludeRecursion": true,
+            "group": "g1",
+            "position": 4,
+            "probability": 80,
+            "role": 0,
+            "selectiveLogic": 1,
+            "sticky": 2,
+            "useProbability": true
+          },
+          "id": "entry-1",
+          "insertion_order": 0,
+          "keys": [
+            "gate"
+          ],
+          "use_regex": false
+        }
+      ],
+      "extensions": {
+        "risu_fullWordMatching": true
+      }
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {
+      "fav": true,
+      "risuai": {
+        "customScripts": [
+          {
+            "ableFlag": true,
+            "comment": "s",
+            "flag": "g",
+            "in": "a",
+            "out": "b",
+            "type": "editinput"
+          }
+        ],
+        "defaultVariables": "mood=happy\nlevel=1",
+        "utilityBot": false
+      },
+      "world": "w"
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "StRisu",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

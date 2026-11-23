@@ -1,0 +1,92 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "content": "@@additional_keys tower\\, old,back\\\\slash\n\nx",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-1",
+          "insertion_order": 0,
+          "keys": [
+            "k"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "@@additional_keys a,b\n\ny",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-2",
+          "insertion_order": 0,
+          "keys": [
+            "k"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "z",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-3",
+          "insertion_order": 0,
+          "keys": [
+            "k"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "r",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-4",
+          "insertion_order": 0,
+          "keys": [
+            "/k/"
+          ],
+          "use_regex": true
+        },
+        {
+          "content": "@@additional_keys first\n@@additional_keys z\n\nbody",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-5",
+          "insertion_order": 0,
+          "keys": [
+            "k"
+          ],
+          "use_regex": false
+        },
+        {
+          "content": "e",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-6",
+          "insertion_order": 0,
+          "keys": [
+            "k"
+          ],
+          "use_regex": false
+        }
+      ],
+      "extensions": {}
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Second",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

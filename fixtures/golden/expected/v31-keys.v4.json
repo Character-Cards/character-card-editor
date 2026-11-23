@@ -1,0 +1,76 @@
+{
+  "data": {
+    "alternate_greetings": [
+      "Hi",
+      "Hello"
+    ],
+    "assets": [
+      {
+        "ext": "png",
+        "lang": "en",
+        "name": "main",
+        "type": "icon",
+        "uri": "ccdefault:"
+      }
+    ],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "depth_prompt": {
+      "depth": 4,
+      "prompt": "Stay {{char}}."
+    },
+    "description": "{{char}} waves",
+    "extensions": {
+      "myapp": {
+        "keep": true
+      }
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "language": "en-GB",
+    "license": {
+      "id": "CC-BY-4.0"
+    },
+    "localizations": {
+      "fr": {
+        "alternate_greetings": [
+          "",
+          "Salut"
+        ],
+        "description": "{{char}} salue",
+        "meta": {
+          "base_hashes": {
+            "alternate_greetings": [
+              "",
+              "0123456789abcdef"
+            ]
+          },
+          "origin": "author"
+        }
+      }
+    },
+    "mes_example": "",
+    "name": "Locale",
+    "narration": {
+      "person": "second",
+      "tense": "present"
+    },
+    "personality": "",
+    "post_history_instructions": "",
+    "rating": "mature",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": [
+      "female pov"
+    ],
+    "talkativeness": 0.7,
+    "user_pov": {
+      "genders": [
+        "female"
+      ]
+    }
+  },
+  "spec": "chara_card_v4",
+  "spec_version": "4.0"
+}

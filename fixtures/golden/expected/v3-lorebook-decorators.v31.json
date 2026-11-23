@@ -1,0 +1,109 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_book": {
+      "entries": [
+        {
+          "content": "@@depth 2\n@@role system\n\nText\n@@scan_depth 3",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-1",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "@@depth 0\n\nhi",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-2",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "@@depth 2\n\nhi",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-3",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "x",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-4",
+          "insertion_order": 0,
+          "keys": [],
+          "priority": 5,
+          "use_regex": false
+        },
+        {
+          "content": "x",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-5",
+          "insertion_order": 0,
+          "keys": [],
+          "priority": 2.5,
+          "use_regex": false
+        },
+        {
+          "content": "x",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-6",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "@@activate\n@@@dont_activate\n\nbody  ",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-7",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "@@depth 1\n\nbody",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-8",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        },
+        {
+          "content": "@@depth 3",
+          "enabled": true,
+          "extensions": {},
+          "id": "entry-9",
+          "insertion_order": 0,
+          "keys": [],
+          "use_regex": false
+        }
+      ],
+      "extensions": {}
+    },
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {},
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Deco",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

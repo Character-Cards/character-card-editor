@@ -1,0 +1,28 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {
+      "narration": {
+        "person": "third"
+      },
+      "rating": "adult"
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Relabelled",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": [
+      "nsfw"
+    ]
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

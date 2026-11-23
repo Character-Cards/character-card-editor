@@ -1,0 +1,44 @@
+{
+  "data": {
+    "alternate_greetings": [],
+    "assets": [
+      {
+        "ext": "png",
+        "name": "smile",
+        "type": "inline",
+        "uri": "embeded://assets/other/images/smile.png"
+      },
+      {
+        "ext": "png",
+        "name": "main",
+        "type": "icon",
+        "uri": "ccdefault:"
+      }
+    ],
+    "character_version": "",
+    "creator": "",
+    "creator_notes": "",
+    "description": "",
+    "extensions": {
+      "asset_info": [
+        {
+          "lang": "fr",
+          "name": "smile",
+          "type": "inline",
+          "variant_of": "grin"
+        }
+      ]
+    },
+    "first_mes": "",
+    "group_only_greetings": [],
+    "mes_example": "",
+    "name": "Assets",
+    "personality": "",
+    "post_history_instructions": "",
+    "scenario": "",
+    "system_prompt": "",
+    "tags": []
+  },
+  "spec": "chara_card_v3",
+  "spec_version": "3.1"
+}

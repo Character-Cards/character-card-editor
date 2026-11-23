@@ -1,0 +1,30 @@
+[
+  [
+    "",
+    "e3b0c44298fc1c14"
+  ],
+  [
+    "x",
+    "2d711642b726b044"
+  ],
+  [
+    "Café \t\r\nline2  ",
+    "0621821214e87ef7"
+  ],
+  [
+    "a\rb",
+    "7e18f737311b2dc3"
+  ],
+  [
+    "trailing tab\t\nnext",
+    "a9f07b0172d36fa1"
+  ],
+  [
+    "émoji 🙂",
+    "f460a24622e7cfe9"
+  ],
+  [
+    "  leading kept\n",
+    "3db6cd41ae4b240a"
+  ]
+]

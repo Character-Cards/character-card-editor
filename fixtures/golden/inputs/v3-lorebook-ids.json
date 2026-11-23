@@ -1,0 +1,1 @@
+{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Ids","character_book":{"entries":[{"keys":["a"],"content":"A","comment":"The Keep"},{"id":"the-keep","keys":["b"],"content":"B"},{"id":7,"keys":[],"content":"C"},{"id":7,"keys":[],"content":"D","name":"Dup"},{"keys":[],"content":"E"},"not an entry",{"id":true,"keys":[],"content":"F","comment":""}]}}}
