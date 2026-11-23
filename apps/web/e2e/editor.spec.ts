@@ -64,7 +64,7 @@ async function exportOne(page: Page, cardName: string, format: "JSON" | "PNG" | 
   await cardList(page).getByText(cardName, { exact: true }).click();
   await actions(page).getByRole("button", { name: "Export…" }).click();
   const dialog = page.getByRole("dialog", { name: "Export cards" });
-  await expect(dialog.getByText(cardName, { exact: false }).first()).toBeVisible();
+  await expect(dialog.getByText(`1 card: ${cardName}.`)).toBeVisible();
   await dialog.getByLabel(format, { exact: true }).check();
   const downloaded = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Export", exact: true }).click();
@@ -154,6 +154,8 @@ test("import, review, edit and undo, export, back up, reload, restore", async ({
     const result = panel.getByRole("status", { name: "Test result" });
     await expect(result).toBeVisible();
     await expect(result.getByText("1 match")).toBeVisible();
+    // The default script replaces "example" with nothing.
+    await expect(result.locator("pre.pattern-output")).toHaveText("an  here");
     expect(errors).toEqual([]);
     await page.getByRole("tab", { name: "Character" }).click();
   });
