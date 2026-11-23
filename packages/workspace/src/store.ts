@@ -20,6 +20,8 @@ export interface Store {
   getRecord(id: CardId): Promise<CardRecord | undefined>;
   getOriginal(id: CardId): Promise<OriginalRecord | undefined>;
   getBinaries(id: CardId): Promise<Binaries>;
+  /** Only the picture (binaries key IMAGE_KEY), or undefined; reads no asset. */
+  getImage(id: CardId): Promise<Uint8Array | undefined>;
   findBySha256(sha256: string): Promise<CardId | undefined>;
   putCard(card: StoredCard): Promise<void>;
   putRecord(record: CardRecord): Promise<void>;

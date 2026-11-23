@@ -71,6 +71,8 @@ export class Workspace {
   readonly #open = new Map<CardId, Working>();
   readonly #autosave: Autosave;
   readonly #removals = new Map<CardId, number>();
+  /** The card list, read from the store once at open (and on reload), then kept current by every change here. */
+  #summaries = new Map<CardId, CardSummary>();
 
   private constructor(store: Store, options: WorkspaceOptions) {
     this.#store = store;
@@ -83,7 +85,14 @@ export class Workspace {
 
   /** A workspace over `options.store`, or over openStore() (IndexedDB, else memory). */
   static async open(options: WorkspaceOptions = {}): Promise<Workspace> {
-    return new Workspace(options.store ?? (await openStore()), options);
+    const workspace = new Workspace(options.store ?? (await openStore()), options);
+    await workspace.#loadSummaries();
+    return workspace;
+  }
+
+  async #loadSummaries(): Promise<void> {
+    const list = await this.#store.listSummaries();
+    this.#summaries = new Map(list.map((s) => [s.id, s]));
   }
 
   get mode(): StorageMode {
@@ -103,10 +112,9 @@ export class Workspace {
     return this.#events.on(listener);
   }
 
-  /** The card list: stored summaries, with the working copy's for open cards; sorted by name, then id. */
+  /** The card list (kept in memory, not re-read), with the working copy's summary for open cards; sorted by name, then id. */
   async summaries(): Promise<CardSummary[]> {
-    const stored = await this.#store.listSummaries();
-    return stored.map((s) => this.#open.get(s.id)?.record.summary ?? s).sort(bySummary);
+    return [...this.#summaries.values()].map((s) => this.#open.get(s.id)?.record.summary ?? s).sort(bySummary);
   }
 
   async card(id: CardId): Promise<CardRecord | undefined> {
@@ -119,6 +127,11 @@ export class Workspace {
 
   async binaries(id: CardId): Promise<Binaries> {
     return this.#store.getBinaries(id);
+  }
+
+  /** The card's picture only (thumbnails): no asset is read. */
+  async image(id: CardId): Promise<Uint8Array | undefined> {
+    return this.#store.getImage(id);
   }
 
   async usage(): Promise<{ used: number; quota: number } | undefined> {
@@ -157,6 +170,7 @@ export class Workspace {
     if (!w) return;
     const { summary: old, ...rest } = w.record;
     w.record = { ...w.record, summary: summarize(rest, old) };
+    this.#summaries.set(id, w.record.summary);
     try {
       await this.#store.putRecord(w.record);
     } finally {
@@ -168,6 +182,7 @@ export class Workspace {
   #change(id: CardId, w: Working, card: JsonObject, sidecar: UpgradeSidecar | undefined, entry?: HistoryEntry): void {
     const record = withUpgrade({ ...w.record, card }, sidecar);
     w.record = { ...record, summary: { ...record.summary, updatedAt: this.#now() } };
+    this.#summaries.set(id, w.record.summary);
     if (entry) w.history.push(entry);
     this.#events.emit({ type: "cardChanged", id });
     this.#autosave.schedule(id);
@@ -194,6 +209,7 @@ export class Workspace {
         const now = this.#now();
         const { record, binaries } = recordOf(id, lifted, now);
         await this.#store.putCard({ record, original: originalOf(lifted, file.bytes, now), binaries });
+        this.#summaries.set(id, record.summary);
         result.imported.push(id);
       } catch (e) {
         result.failed.push({ fileName: file.name, reason: `The workspace couldn't store it: ${message(e)}` });
@@ -328,10 +344,13 @@ export class Workspace {
     await this.#autosave.flush(id);
     // Removed while we waited: don't write or resurrect it.
     if (removed()) return;
+    // No autosave of the old copy may land over the replacement while it is written.
+    this.#autosave.forget(id);
     await this.#store.replaceCard(record, binaries);
     if (removed()) return;
     this.#autosave.forget(id);
     this.#open.set(id, { record, history: new History() });
+    this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
   }
@@ -353,10 +372,13 @@ export class Workspace {
     this.#writable();
     const w = await this.#require(id);
     const chosen = new Set(entries.map((e) => e.path));
-    const fresh = diff(w.record.card, liftOriginal(await this.#original(id)).doc).filter((e) => chosen.has(e.path));
-    const ops = takeOps(w.record.card, fresh);
+    const lifted = liftOriginal(await this.#original(id)).doc;
+    // Read after the await: an edit made meanwhile is part of the card the diff is taken against.
+    const card = w.record.card;
+    const fresh = diff(card, lifted).filter((e) => chosen.has(e.path));
+    const ops = takeOps(card, fresh);
     if (!ops.length) return;
-    const { doc, inverse } = applyWithInverse(w.record.card, ops);
+    const { doc, inverse } = applyWithInverse(card, ops);
     this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: "Take from re-upgrade", decisions: [] });
   }
 
@@ -417,8 +439,11 @@ export class Workspace {
             continue;
           }
         }
-        // An autosave of the old working copy must land before the replacement, not after it.
-        if (replacing) await this.#autosave.flush(id);
+        if (replacing) {
+          // An autosave of the old working copy must land before the replacement, never after it.
+          await this.#autosave.flush(id);
+          this.#autosave.forget(id);
+        }
         await this.#store.putCard(card);
       } catch (e) {
         result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
@@ -430,6 +455,7 @@ export class Workspace {
         this.#open.delete(id);
         this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
       }
+      this.#summaries.set(card.record.id, card.record.summary);
       result.imported.push(card.record.id);
       this.#events.emit({ type: "cardChanged", id: card.record.id });
     }
@@ -444,6 +470,7 @@ export class Workspace {
       this.#autosave.forget(id);
       this.#open.delete(id);
       this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
+      this.#summaries.delete(id);
     }
     await this.#store.remove(ids);
     this.#events.emit({ type: "listChanged" });
@@ -455,15 +482,35 @@ export class Workspace {
    * Emits listChanged, and cardChanged for each card that was open.
    */
   async reload(): Promise<void> {
+    // Synchronous up to the first await: nothing stale can be written once reload() has been called.
     const ids = [...this.#open.keys()];
     for (const id of ids) this.#autosave.forget(id);
     this.#open.clear();
+    await this.#loadSummaries();
     this.#events.emit({ type: "listChanged" });
     for (const id of ids) this.#events.emit({ type: "cardChanged", id });
   }
 
-  /** Write every pending autosave now (switching cards, page hidden, before a hand-over). */
+  /** Write every pending autosave now (switching cards, page hidden, before a hand-over). Writes nothing while paused. */
   async flush(): Promise<void> {
     await this.#autosave.flush();
+  }
+
+  /**
+   * Hold every autosave back (the lock is checking whether another tab took over): edits still apply in memory and
+   * their cards stay "pending", but nothing is written until resumeWrites(), which schedules them.
+   */
+  pauseWrites(): void {
+    this.#autosave.pause();
+  }
+
+  resumeWrites(): void {
+    this.#autosave.resume();
+  }
+
+  /** Asked right before each autosave write; returning false holds it back like pauseWrites() (the web app passes
+   * a check of its editor lock, so a write due right after a stall waits for the lock's check). */
+  setWriteCheck(check: (() => boolean) | undefined): void {
+    this.#autosave.setCheck(check);
   }
 }

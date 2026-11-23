@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from "idb";
 import { CORE_VERSION, type Binaries } from "@ccedit/core";
-import { binariesFrom, binaryEntries, type Store } from "./store.ts";
+import { binariesFrom, binaryEntries, IMAGE_KEY, type Store } from "./store.ts";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StoredCard } from "./types.ts";
 
 export const DB_NAME = "ccedit";
@@ -191,6 +191,10 @@ export class IdbStore implements Store {
   async getBinaries(id: CardId): Promise<Binaries> {
     const rows = await this.#db.getAllFromIndex("binaries", "byCard", id);
     return binariesFrom(rows.map((r) => [r.key, r.bytes]));
+  }
+
+  async getImage(id: CardId): Promise<Uint8Array | undefined> {
+    return (await this.#db.get("binaries", [id, IMAGE_KEY]))?.bytes;
   }
 
   async findBySha256(sha256: string): Promise<CardId | undefined> {

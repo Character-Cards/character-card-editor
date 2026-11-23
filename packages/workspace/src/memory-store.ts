@@ -1,5 +1,5 @@
 import type { Binaries } from "@ccedit/core";
-import { binariesFrom, binaryEntries, type Store } from "./store.ts";
+import { binariesFrom, binaryEntries, IMAGE_KEY, type Store } from "./store.ts";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StoredCard } from "./types.ts";
 
 /** A Store in memory: for tests, and when the browser won't keep data. Values are cloned in and out, as IndexedDB does. */
@@ -26,6 +26,11 @@ export class MemoryStore implements Store {
 
   async getBinaries(id: CardId): Promise<Binaries> {
     return binariesFrom(structuredClone([...(this.#binaries.get(id) ?? new Map<string, Uint8Array>())]));
+  }
+
+  async getImage(id: CardId): Promise<Uint8Array | undefined> {
+    const image = this.#binaries.get(id)?.get(IMAGE_KEY);
+    return image && structuredClone(image);
   }
 
   async findBySha256(sha256: string): Promise<CardId | undefined> {

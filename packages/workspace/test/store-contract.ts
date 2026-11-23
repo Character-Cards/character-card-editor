@@ -13,7 +13,21 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.getRecord("x")).toBeUndefined();
       expect(await store.getOriginal("x")).toBeUndefined();
       expect(await store.getBinaries("x")).toEqual({ assets: {} });
+      expect(await store.getImage("x")).toBeUndefined();
       expect(await store.findBySha256("nope")).toBeUndefined();
+    });
+
+    test("getImage gives the picture only, as a copy", async () => {
+      const store = await make();
+      const withImage = storedCard("a", { image: true, assets: { "__asset:x": new Uint8Array([0, 255]) } });
+      await store.putCard(withImage);
+      await store.putCard(storedCard("b", { assets: { "__asset:y": new Uint8Array([1]) } }));
+      const image = await store.getImage("a");
+      expect(image).toBeInstanceOf(Uint8Array);
+      expect(image).toEqual(withImage.binaries.image);
+      image![0] = 123;
+      expect(await store.getImage("a")).toEqual(withImage.binaries.image);
+      expect(await store.getImage("b")).toBeUndefined();
     });
 
     test("putCard stores record, original and binaries; Uint8Array survives", async () => {
