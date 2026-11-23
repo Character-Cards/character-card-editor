@@ -39,7 +39,7 @@ interface ContextValue {
   /** Bumped after the workspace re-reads the store (taking the editor role back from another tab). */
   generation: number;
   selection: SelectionApi;
-  registerFlush(fn: () => Promise<void> | void): () => void;
+  registerFlush(fn: () => Promise<void> | void, discard?: () => void): () => void;
   flushEdits(): Promise<void>;
 }
 
@@ -57,10 +57,12 @@ export interface WorkspaceProviderProps {
    * null: no lock, this tab is the editor (tests). */
   lock: EditorLock | null;
   children: ReactNode;
+  /** Set to the function that commits every buffered field draft (the lock's beforeHandOver calls it before workspace.flush()). */
+  flushRef?: { current: (() => Promise<void>) | null };
   initialSelection?: { selected: CardId[]; current: CardId | undefined };
 }
 
-export function WorkspaceProvider({ workspace, lock, children, initialSelection }: WorkspaceProviderProps) {
+export function WorkspaceProvider({ workspace, lock, children, flushRef, initialSelection }: WorkspaceProviderProps) {
   const [lockState, setLockState] = useState<LockState>(lock ? "read-only" : "editor");
   const [lockReady, setLockReady] = useState(lock === null);
   const [saveStates, setSaveStates] = useState<ReadonlyMap<CardId, SaveState>>(new Map());
@@ -68,6 +70,7 @@ export function WorkspaceProvider({ workspace, lock, children, initialSelection 
   const [sel, setSel] = useState<Selection>({ current: initialSelection?.current, tab: "character", path: undefined, nonce: 0 });
   const [selected, setSelectedState] = useState<CardId[]>(initialSelection?.selected ?? []);
   const flushers = useRef(new Set<() => Promise<void> | void>());
+  const discarders = useRef(new Set<() => void>());
 
   useEffect(() => {
     if (!lock) return;
@@ -83,6 +86,7 @@ export function WorkspaceProvider({ workspace, lock, children, initialSelection 
       // autosaves that must not overwrite the other tab's edits. reload() drops them unwritten and re-reads the store.
       // (Editing controls are disabled at once through useLock().readOnly.)
       if (s === "read-only") {
+        for (const d of [...discarders.current]) d(); // buffered drafts are dropped, never committed
         void workspace.reload().then(() => { if (live) setGeneration((g) => g + 1); });
       }
       previous = s;
@@ -135,11 +139,17 @@ export function WorkspaceProvider({ workspace, lock, children, initialSelection 
     return () => document.removeEventListener("visibilitychange", onHide);
   }, [workspace]);
 
-  const registerFlush = useCallback((fn: () => Promise<void> | void) => {
+  const registerFlush = useCallback((fn: () => Promise<void> | void, discard?: () => void) => {
     flushers.current.add(fn);
-    return () => { flushers.current.delete(fn); };
+    if (discard) discarders.current.add(discard);
+    return () => { flushers.current.delete(fn); if (discard) discarders.current.delete(discard); };
   }, []);
   const flushEdits = useCallback(async () => { await Promise.all([...flushers.current].map((fn) => fn())); }, []);
+  useEffect(() => {
+    if (!flushRef) return;
+    flushRef.current = flushEdits;
+    return () => { flushRef.current = null; };
+  }, [flushRef, flushEdits]);
   const takeOver = useCallback(() => lock?.takeOver(), [lock]);
 
   const selection = useMemo<SelectionApi>(() => ({
@@ -245,7 +255,7 @@ export function useSelection(): SelectionApi {
 }
 
 /** For buffered fields: register a function that commits the field's pending text now (before undo, card switch). */
-export function useFlushRegistry(): { register(fn: () => Promise<void> | void): () => void; flush(): Promise<void> } {
+export function useFlushRegistry(): { register(fn: () => Promise<void> | void, discard?: () => void): () => void; flush(): Promise<void> } {
   const { registerFlush, flushEdits } = useCtx();
   return useMemo(() => ({ register: registerFlush, flush: flushEdits }), [registerFlush, flushEdits]);
 }

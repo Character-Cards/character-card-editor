@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryStore, Workspace } from "@ccedit/workspace";
+import { useEffect } from "react";
+import { EditorLock, MemoryStore, Workspace } from "@ccedit/workspace";
 import { App } from "../src/App.tsx";
 import { NEWER_BANNER } from "../src/banners/StorageBanner.tsx";
 import { ErrorBoundary } from "../src/ErrorBoundary.tsx";
 import { Columns } from "../src/layout/Columns.tsx";
-import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
+import { WorkspaceProvider, broadcastLockChannel, useFlushRegistry } from "../src/state/WorkspaceContext.tsx";
 import { importCard, openWorkspace, testLock, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
@@ -117,5 +118,40 @@ describe("losing the lock", () => {
     expect(one.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(true);
     await waitFor(async () => expect(((await workspace.card(id))!.card as { data: { name: string } }).data.name).toBe("Aria"));
     expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Aria");
+  });
+
+  test("buffered drafts are dropped, not committed, when the lock is lost", async () => {
+    const commit = vi.fn();
+    const discard = vi.fn();
+    function Probe() {
+      const { register } = useFlushRegistry();
+      useEffect(() => register(commit, discard), [register]);
+      return null;
+    }
+    const name = `ccedit-lock-drafts-${Math.random()}`;
+    const mine = testLock(name);
+    render(<WorkspaceProvider workspace={await openWorkspace()} lock={mine}><Probe /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    const other = testLock(name);
+    await other.start();
+    other.takeOver();
+    await waitFor(() => expect(discard).toHaveBeenCalled());
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  test("on a hand-over, pending edits are written before the other tab becomes the editor", async () => {
+    const store = new MemoryStore();
+    const workspace = await Workspace.open({ store, autosaveMs: 60_000 });
+    const id = await importCard(workspace, v2Card());
+    render(<App workspace={workspace} />); // the page's own lock over BroadcastChannel("ccedit-lock")
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false), { timeout: 8000 });
+    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Pending" }], "Rename");
+    expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Aria");
+    const other = new EditorLock(broadcastLockChannel("ccedit-lock"), { heartbeatMs: 20, timeoutMs: 60 });
+    await other.start();
+    other.takeOver();
+    await waitFor(() => expect(other.state).toBe("editor"));
+    expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Pending");
+    other.stop();
   });
 });

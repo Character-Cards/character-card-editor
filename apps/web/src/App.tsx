@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EditorLock, Workspace, type LockChannel } from "@ccedit/workspace";
 import { WorkspaceProvider, broadcastLockChannel, useCard, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
@@ -23,6 +23,7 @@ export interface AppProps {
 export function App({ workspace: given, lock: givenLock }: AppProps) {
   const [opened, setOpened] = useState<{ workspace: Workspace; lock: EditorLock | null } | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
+  const flushRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +36,7 @@ export function App({ workspace: given, lock: givenLock }: AppProps) {
         if (givenLock !== undefined) lock = givenLock;
         else {
           channel = broadcastLockChannel("ccedit-lock");
-          lock = new EditorLock(channel, { beforeHandOver: () => workspace.flush() });
+          lock = new EditorLock(channel, { beforeHandOver: async () => { await flushRef.current?.(); await workspace.flush(); } });
         }
         setOpened({ workspace, lock });
       } catch (e) {
@@ -51,7 +52,7 @@ export function App({ workspace: given, lock: givenLock }: AppProps) {
   if (failure) return <p role="alert" className="fatal">The workspace couldn't be opened: {failure}</p>;
   if (!opened) return <p className="loading" role="status">Opening the workspace…</p>;
   return (
-    <WorkspaceProvider workspace={opened.workspace} lock={opened.lock}>
+    <WorkspaceProvider workspace={opened.workspace} lock={opened.lock} flushRef={flushRef}>
       <Shell />
     </WorkspaceProvider>
   );
