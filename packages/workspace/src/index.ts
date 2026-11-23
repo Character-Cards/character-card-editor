@@ -4,3 +4,7 @@ export { MemoryStore } from "./memory-store.ts";
 export { IdbStore, ReadOnlyStoreError, StoreClosedError, copyForward, MIGRATIONS, SCHEMA_VERSION, DB_NAME, type Migration, type IdbStoreOptions } from "./idb-store.ts";
 export { openStore, requestPersist, PROBE_DB, type OpenStoreOptions } from "./open.ts";
 export { summarize } from "./summary.ts";
+export { Emitter } from "./events.ts";
+export { History, HISTORY_CAP, applyWithInverse, type HistoryEntry, type DecisionStep, type DecisionState } from "./history.ts";
+export { Autosave, type Timers } from "./autosave.ts";
+export { Workspace, ReadOnlyWorkspaceError, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
