@@ -111,4 +111,67 @@ describe("ExportDialog", () => {
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     expect(JSON.parse(new TextDecoder().decode(vi.mocked(download).mock.calls[0]![1])).data.description).toBe("Typed just now.");
   });
+
+  test("the target defaults by format: V4 for JSON (V4 + V3.1 disabled), V4 + V3.1 for PNG and CHARX", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    expect(within(dialog).getByLabelText("V4")).toHaveProperty("checked", true);
+    expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("disabled", true);
+    await user.click(within(dialog).getByLabelText("PNG"));
+    expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("checked", true);
+    expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("disabled", false);
+    await user.click(within(dialog).getByLabelText("CHARX"));
+    expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("checked", true);
+    await user.click(within(dialog).getByLabelText("JSON"));
+    expect(within(dialog).getByLabelText("V4")).toHaveProperty("checked", true);
+  });
+
+  test("a lorebook-only selection can't choose V4 + V3.1", async () => {
+    const { ws, ids } = await setup([["book.json", BOOK]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText("Lorebooks are written as JSON only.");
+    expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("disabled", true);
+    expect(within(dialog).getByLabelText("V3.1")).toHaveProperty("disabled", false);
+  });
+
+  test("V3.1 lists each card's down-conversion changes before Export; Drop makes them losses; the file is .v31.", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await ws.edit(ids[0]!, [{ op: "add", path: "/data/content_warnings", value: ["violence"] }], "Add warning");
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    expect(within(dialog).queryByRole("region", { name: "Export changes" })).toBeNull();
+    await user.click(within(dialog).getByLabelText("V3.1"));
+    const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
+    await waitFor(() => expect(within(changes).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Kept/));
+    expect(within(dialog).getByLabelText(/Keep it/)).toHaveProperty("checked", true);
+    await user.click(within(dialog).getByLabelText("Drop it"));
+    await waitFor(() => expect(within(dialog).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Loss/));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const [name, bytes] = vi.mocked(download).mock.calls[0]!;
+    expect(name).toBe("minimal.v31.json");
+    const written = JSON.parse(new TextDecoder().decode(bytes));
+    expect(written.spec).toBe("chara_card_v3");
+    expect(written.data.content_warnings).toBeUndefined();
+    expect(written.data.extensions.ccedit?.v4).toBeUndefined();
+  });
+
+  test("a card with nothing V3.1 can't carry says so", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    const before = await ws.previewExport(ids[0]!, { format: "json", target: "v31" });
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByLabelText("V3.1"));
+    const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
+    if (before.length === 0) expect(await within(changes).findByText("Nothing changes.")).toBeTruthy();
+    else await waitFor(() => expect(within(changes).getAllByRole("listitem")).toHaveLength(before.length));
+  });
 });

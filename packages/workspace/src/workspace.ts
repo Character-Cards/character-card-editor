@@ -1,9 +1,9 @@
-import { applyPatch, diff, liftFile, ReadError, type Binaries, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp } from "@ccedit/core";
+import { applyPatch, diff, liftFile, ReadError, v4AsV3, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
 import { decisionsFileOf, encodeDecisions } from "./decisions.ts";
 import { Emitter } from "./events.ts";
-import { exportCards, type ExportItem } from "./export.ts";
+import { exportCards, itemOutput, type ExportItem } from "./export.ts";
 import { History, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
 import { openStore } from "./open.ts";
 import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
@@ -391,8 +391,16 @@ export class Workspace {
     this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: "Take from re-upgrade", decisions: [] });
   }
 
-  /** V4 files for `ids` (working copies, so unsaved edits are included); see exportCards. */
+  /** V4 files for `ids`: exportCards with target "v4" (kept for its callers). */
   async exportV4(ids: CardId[], options: { format: OutputFormat; provenance: boolean }): Promise<ExportResult> {
+    return this.exportCards(ids, { ...options, target: "v4" });
+  }
+
+  /**
+   * Files for `ids` in `options.target` (working copies, so unsaved edits are included); see the module's
+   * exportCards. A lorebook is written as JSON, and as V4 when the target is "v4+v31".
+   */
+  async exportCards(ids: CardId[], options: { format: OutputFormat; target: Target; provenance: boolean; v4Only?: "keep" | "drop" }): Promise<ExportResult> {
     const items: ExportItem[] = [];
     const missing: ExportResult["failed"] = [];
     for (const id of ids) {
@@ -406,6 +414,17 @@ export class Workspace {
     }
     const result = exportCards(items, ids.length, options);
     return { files: result.files, failed: [...missing, ...result.failed] };
+  }
+
+  /**
+   * The down-conversion changes (info and loss) an export of this card in `options` would record, from the working
+   * copy; no bytes are written. Target "v4" (and a lorebook's "v4+v31", written as V4) has none.
+   */
+  async previewExport(id: CardId, options: { format: OutputFormat; target: Target; v4Only?: "keep" | "drop" }): Promise<Change[]> {
+    const w = await this.#require(id);
+    const { target } = itemOutput(w.record.kind, options.format, options.target);
+    if (target === "v4") return [];
+    return v4AsV3(w.record.card, w.record.kind, options.v4Only ? { v4Only: options.v4Only } : {}).changes;
   }
 
   /** Every card (working copy, original, binaries) as one zip (spec §4.4). */

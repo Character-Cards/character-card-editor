@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Dialog } from "radix-ui";
-import type { OutputFormat } from "@ccedit/core";
+import { defaultTarget, type Change, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, ExportResult } from "@ccedit/workspace";
 import { download } from "../download.ts";
 import { mediaType } from "../media-type.ts";
@@ -12,17 +12,30 @@ const FORMATS: { value: OutputFormat; label: string }[] = [
   { value: "charx", label: "CHARX" },
 ];
 
-/** Export the given cards as V4: one card downloads one file, several download one zip. */
+const TARGETS: { value: Target; label: string }[] = [
+  { value: "v4", label: "V4" },
+  { value: "v4+v31", label: "V4 + V3.1" },
+  { value: "v31", label: "V3.1" },
+];
+
+type V4Only = "keep" | "drop";
+type Preview = { id: CardId; name: string; changes: Change[] } | { id: CardId; name: string; error: string };
+
+/** Export the given cards in a chosen target: one card downloads one file, several download one zip. Before the
+ * export, each card's changes (what V3.1 can't carry: kept, or dropped as a loss) are listed. */
 export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const workspace = useWorkspace();
   const { flush } = useFlushRegistry();
   const { state: lockState } = useLock();
   const summaries = useSummaries() ?? [];
   const [format, setFormat] = useState<OutputFormat>("json");
+  const [target, setTarget] = useState<Target>(defaultTarget("json"));
+  const [v4Only, setV4Only] = useState<V4Only>("keep");
   const [provenance, setProvenance] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Preview[] | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -35,8 +48,45 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const lorebookOnly = chosen.length > 0 && chosen.every((s) => s.kind === "lorebook");
   const someLorebooks = !lorebookOnly && chosen.some((s) => s.kind === "lorebook");
   const effective: OutputFormat = lorebookOnly ? "json" : format;
+  // V4 + V3.1 has no JSON form, and lorebooks are JSON only.
+  const companionOff = effective === "json";
+  const effectiveTarget: Target = companionOff && target === "v4+v31" ? "v4" : target;
   const pending = chosen.filter((s) => s.pending > 0);
   const withErrors = chosen.filter((s) => s.errors > 0);
+  const chosenKey = chosen.map((s) => `${s.id}:${s.updatedAt}`).join(",");
+
+  const pickFormat = (f: OutputFormat) => {
+    setFormat(f);
+    setTarget(defaultTarget(f));
+  };
+
+  // What the export would record per card for the current choice (workspace.previewExport), from the working copies
+  // after the pending typing is committed.
+  useEffect(() => {
+    if (!open) {
+      setPreviews(null);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        await flush();
+      } catch {
+        /* the export itself reports a failed commit */
+      }
+      const out: Preview[] = [];
+      for (const s of chosen) {
+        try {
+          out.push({ id: s.id, name: s.name, changes: await workspace.previewExport(s.id, { format: effective, target: effectiveTarget, v4Only }) });
+        } catch (e) {
+          out.push({ id: s.id, name: s.name, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      if (live) setPreviews(out);
+    })();
+    return () => { live = false; };
+    // chosenKey stands for `chosen` (a new array each render).
+  }, [open, effective, effectiveTarget, v4Only, chosenKey, workspace, flush]);
 
   const run = async () => {
     setBusy(true);
@@ -50,7 +100,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
         await flush();
         await workspace.flush();
       }
-      const r = await workspace.exportV4(chosen.map((s) => s.id), { format: effective, provenance });
+      const r = await workspace.exportCards(chosen.map((s) => s.id), { format: effective, target: effectiveTarget, provenance, v4Only });
       for (const file of r.files) download(file.name, file.bytes, mediaType(file.name));
       setResult(r);
     } catch (e) {
@@ -81,18 +131,69 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
                   value={f.value}
                   checked={effective === f.value}
                   disabled={lorebookOnly && f.value !== "json"}
-                  onChange={() => setFormat(f.value)}
+                  onChange={() => pickFormat(f.value)}
                 />
                 {f.label}
               </label>
             ))}
             {lorebookOnly && <p>Lorebooks are written as JSON only.</p>}
-            {someLorebooks && <p>Lorebooks in the selection are written as JSON.</p>}
+            {someLorebooks && <p>Lorebooks in the selection are written as JSON{target === "v4+v31" ? ", as V4" : ""}.</p>}
           </fieldset>
+          <fieldset>
+            <legend>Target</legend>
+            {TARGETS.map((t) => (
+              <label key={t.value}>
+                <input
+                  type="radio"
+                  name="export-target"
+                  value={t.value}
+                  checked={effectiveTarget === t.value}
+                  disabled={t.value === "v4+v31" && companionOff}
+                  onChange={() => setTarget(t.value)}
+                />
+                {t.label}
+              </label>
+            ))}
+            {companionOff && <p className="hint">V4 + V3.1 needs PNG or CHARX: JSON has no companion form.</p>}
+          </fieldset>
+          {effectiveTarget !== "v4" && (
+            <fieldset>
+              <legend>V4-only data</legend>
+              <label>
+                <input type="radio" name="export-v4only" value="keep" checked={v4Only === "keep"} onChange={() => setV4Only("keep")} />
+                Keep it in the V3.1 card (under extensions.ccedit.v4)
+              </label>
+              <label>
+                <input type="radio" name="export-v4only" value="drop" checked={v4Only === "drop"} onChange={() => setV4Only("drop")} />
+                Drop it
+              </label>
+            </fieldset>
+          )}
           <label>
             <input type="checkbox" checked={provenance} onChange={(e) => setProvenance(e.target.checked)} />
             Record where each card came from (provenance)
           </label>
+          {(effectiveTarget !== "v4" || previews?.some((p) => "error" in p || p.changes.length > 0)) && (
+            <section aria-label="Export changes" className="export-preview">
+              <h3>What the export changes</h3>
+              {previews === null ? <p role="status">Checking…</p> : previews.map((p) => (
+                <section key={p.id} aria-label={`Changes for ${p.name}`}>
+                  <h4>{p.name}</h4>
+                  {"error" in p ? <p role="alert">{p.error}</p>
+                    : p.changes.length === 0 ? <p>Nothing changes.</p>
+                    : (
+                      <ul>
+                        {p.changes.map((c) => (
+                          <li key={c.id} className={`change-${c.kind}`}>
+                            <strong>{c.kind === "loss" ? "Loss" : "Kept"}</strong> <code>{c.path}</code>: {c.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                </section>
+              ))}
+            </section>
+          )}
           {pending.length > 0 && (
             <p role="status" className="warning">
               Warning: judgements still need review in {pending.map((s) => s.name).join(", ")}. They export with the

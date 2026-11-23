@@ -1,6 +1,6 @@
 import { zipSync, type Zippable } from "fflate";
 import { STORED } from "./backup.ts";
-import { outputName, writeV4, type Binaries, type JsonObject, type OutputFormat } from "@ccedit/core";
+import { outputName, writeCard, type Binaries, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
@@ -30,21 +30,41 @@ export function uniqueName(name: string, taken: Set<string>): string {
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+export interface ExportOptions {
+  format: OutputFormat;
+  provenance: boolean;
+  /** Default "v4". */
+  target?: Target;
+  /** What a V3.1 target does with V4-only data (core v4AsV3); default "keep". */
+  v4Only?: "keep" | "drop";
+}
+
+/** The format and target an item is written with: a lorebook is JSON only, and has no V4 + V3.1 form (it gets V4). */
+export function itemOutput(kind: "card" | "lorebook", format: OutputFormat, target: Target): { format: OutputFormat; target: Target } {
+  if (kind === "card") return { format, target };
+  return { format: "json", target: target === "v4+v31" ? "v4" : target };
+}
+
 /**
- * V4 files for the items: `<base>.v4.<ext>` each (lorebooks always JSON). One requested card gives its file; several
- * give one zip. A card that can't be written (WriteError or anything else) is listed in `failed`; the rest export.
+ * Files for the items in the chosen target: `<base>.<target>.<ext>` each (lorebooks always JSON). One requested card
+ * gives its file; several give one zip. A card that can't be written (WriteError or anything else) is listed in
+ * `failed`; the rest export.
  */
-export function exportCards(items: readonly ExportItem[], requested: number, options: { format: OutputFormat; provenance: boolean }): ExportResult {
+export function exportCards(items: readonly ExportItem[], requested: number, options: ExportOptions): ExportResult {
   const written: { name: string; bytes: Uint8Array }[] = [];
   const failed: ExportResult["failed"] = [];
   const taken = new Set<string>();
   for (const item of items) {
-    const format: OutputFormat = item.kind === "lorebook" ? "json" : options.format;
+    const { format, target } = itemOutput(item.kind, options.format, options.target ?? "v4");
     try {
-      const { bytes } = writeV4(item.card, item.binaries, format, options.provenance
-        ? { provenance: { sha256: item.original.sha256, fileName: item.original.fileName, form: item.original.form, converter: item.original.converter } }
-        : {});
-      written.push({ name: uniqueName(outputName(item.original.fileName, item.kind, format), taken), bytes });
+      const { bytes } = writeCard(item.card, item.binaries, format, {
+        target,
+        ...(options.v4Only ? { v4Only: options.v4Only } : {}),
+        ...(options.provenance
+          ? { provenance: { sha256: item.original.sha256, fileName: item.original.fileName, form: item.original.form, converter: item.original.converter } }
+          : {}),
+      });
+      written.push({ name: uniqueName(outputName(item.original.fileName, item.kind, format, target), taken), bytes });
     } catch (e) {
       failed.push({ id: item.id, name: item.name, reason: reason(e) });
     }
