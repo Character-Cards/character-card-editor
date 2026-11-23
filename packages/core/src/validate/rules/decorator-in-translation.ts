@@ -1,4 +1,4 @@
-import { parseRun, withLines } from "../../decorator-run.ts";
+import { bodyText, parseRun } from "../../decorator-run.ts";
 import { dictOf, isObject } from "../../json.ts";
 import type { Diagnostic } from "../../model.ts";
 import { pointer } from "../../patch.ts";
@@ -29,10 +29,13 @@ export const decoratorInTranslation: LintRule = {
     }
     return out;
   },
-  /** Removes the leading run (and the empty lines after it) from that translation. */
+  /** Removes the leading run and the empty lines after it from that translation. None when the text left would
+   * start with `@@`: only a blank line before it keeps it text, and a fixed translation never starts with one. */
   fix(doc, kind, d) {
     const at = entryFor(doc, kind, d.path);
     const hit = at && found(at.path, at.entry.localizations).find(([, p]) => p === d.path);
-    return hit ? [{ op: "replace", path: d.path, value: withLines(parseRun(hit[2]), []).body }] : undefined;
+    if (!hit) return undefined;
+    const text = bodyText(parseRun(hit[2]));
+    return text.startsWith("@@") ? undefined : [{ op: "replace", path: d.path, value: text }];
   },
 };

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
 import { liftedNotes, povTags, readPov } from "../src/lift/pov.ts";
 
 test("readPov", () => {
@@ -20,4 +21,11 @@ test("liftedNotes", () => {
     locales: { en: { creator_notes: "Hi" } },
     shown: "Hallo",
   });
+});
+
+test("pov.ts: no local shadows the own() helper, and liftedNotes' comment names its parameter", () => {
+  const source = readFileSync(new URL("../src/lift/pov.ts", import.meta.url), "utf8");
+  expect(source).not.toMatch(/\b(?:const|let|var)\s+own\b/);
+  expect(source).not.toMatch(/\(`own`,/);
+  expect(source).toMatch(/\(`ownLang`, a primary subtag/);
 });

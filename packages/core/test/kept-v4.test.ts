@@ -87,3 +87,41 @@ test("kept pointers into the book's or an entry's own namespace are refused too"
   expect((entry.extensions as JsonObject | undefined)?.ccedit).toBeUndefined();
   expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss", "loss"]);
 });
+
+test("an extensions/ccedit pair inside a third-party extension is not the editor's namespace: it comes back", () => {
+  const { doc, report } = liftJson(v3({
+    character_book: { entries: [{ keys: ["k"], content: "c", extensions: { theirs: { extensions: {} } } }], extensions: { theirs: { extensions: {} } } },
+    extensions: {
+      myapp: { extensions: {} },
+      ccedit: { v4: {
+        "/data/extensions/myapp/extensions/ccedit": { kept: 1 },
+        "/data/character_book/extensions/theirs/extensions/ccedit": "book",
+        "/data/character_book/entries/0/extensions/theirs/extensions/ccedit": "entry",
+      } },
+    },
+  }));
+  const data = dataOf(doc);
+  const book = data.character_book as JsonObject;
+  const entry = (book.entries as JsonObject[])[0]!;
+  expect(((data.extensions as JsonObject).myapp as JsonObject).extensions).toEqual({ ccedit: { kept: 1 } });
+  expect(((book.extensions as JsonObject).theirs as JsonObject).extensions).toEqual({ ccedit: "book" });
+  expect(((entry.extensions as JsonObject).theirs as JsonObject).extensions).toEqual({ ccedit: "entry" });
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["mechanical", "mechanical", "mechanical"]);
+  expect((data.extensions as JsonObject).ccedit).toBeUndefined();
+});
+
+test("a standalone lorebook's own and its entries' namespaces are refused; a third-party pair is not", () => {
+  const { doc, report } = liftJson({ spec: "lorebook_v3", data: {
+    entries: [{ keys: ["k"], content: "c", extensions: { theirs: {} } }],
+    extensions: { ccedit: { v4: {
+      "/data/entries/0/extensions/ccedit/original": "no", "/data/extensions/ccedit/source": "no",
+      "/data/entries/0/extensions/theirs/ccedit": "fine",
+    } } },
+  } });
+  const entry = ((dataOf(doc).entries as JsonObject[])[0]!);
+  expect((entry.extensions as JsonObject).theirs).toEqual({ ccedit: "fine" });
+  expect(((entry.extensions as JsonObject).ccedit as JsonObject | undefined)?.original).toBeUndefined();
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => [c.path, c.kind])).toEqual([
+    ["/data/entries/0/extensions/ccedit/original", "loss"], ["/data/entries/0/extensions/theirs/ccedit", "mechanical"], ["/data/extensions/ccedit/source", "loss"],
+  ]);
+});

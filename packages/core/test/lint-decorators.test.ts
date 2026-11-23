@@ -32,6 +32,15 @@ describe("decorator-after-body (warning, §9.1)", () => {
     const fixed = fixAll(withEntries(entry({ content: "\nText\n@@activate" })), ID);
     expect(contentOf(fixed)).toBe("@@activate\n\nText");
   });
+  test("quick fix never makes a moved line the active one of a repeated name: it goes after the run's own (§9.1: the first is used)", () => {
+    const fixed = fixAll(withEntries(entry({ content: "@@depth 2\n@@role user\n\nText\n@@depth 4\n@@role system\nMore" })), ID);
+    expect(contentOf(fixed)).toBe("@@depth 2\n@@role user\n@@depth 4\n@@role system\n\nText\nMore");
+    const first = (name: string) => parseRun(contentOf(fixed) as string).lines.find((l) => l.name === name)!.args;
+    expect([first("depth"), first("role")]).toEqual([["2"], ["user"]]);
+    // With no run, the late lines keep their order, so the first one written is still the first one read.
+    const fresh = fixAll(withEntries(entry({ content: "Text\n@@depth 4\n@@depth 5" })), ID);
+    expect(parseRun(contentOf(fresh) as string).lines.map((l) => l.args)).toEqual([["4"], ["5"]]);
+  });
   test("quick fix in a standalone lorebook", () => {
     const fixed = fixAll(book(entry({ content: "Text\n@@depth 1" })), ID, "lorebook");
     expect(((fixed.data as JsonObject).entries as JsonObject[])[0]!.content).toBe("@@depth 1\n\nText");
@@ -61,8 +70,18 @@ describe("decorator-unescaped-comma (warning, §9.1)", () => {
   test("quick fix escapes the comma and leaves the other lines as written", () => {
     const doc = withEntries(entry({ keys: ["the old, ruined tower"], content: "@@depth  2\n@@additional_keys castle, the old, ruined tower\n\nText" }));
     const fixed = fixAll(doc, ID);
-    expect(contentOf(fixed)).toBe("@@depth  2\n@@additional_keys castle,the old\\, ruined tower\n\nText");
+    expect(contentOf(fixed)).toBe("@@depth  2\n@@additional_keys castle, the old\\, ruined tower\n\nText");
     expect(parseRun(contentOf(fixed) as string).lines[1]!.args).toEqual(["castle", "the old, ruined tower"]);
+  });
+  test("quick fix edits only the affected item: empty items, spacing, escapes and fallbacks elsewhere stay byte for byte", () => {
+    const line = "@@additional_keys castle🐉,, keep ,the old, ruined tower , a\\\\b,x\\,y";
+    const doc = withEntries(entry({ keys: ["the old, ruined tower"], content: `${line}\r\n@@@exclude_keys  moat ,the old, ruined tower\r\n\r\nText` }));
+    const fixed = fixAll(doc, ID);
+    expect(contentOf(fixed)).toBe(
+      "@@additional_keys castle🐉,, keep ,the old\\, ruined tower , a\\\\b,x\\,y\r\n@@@exclude_keys  moat ,the old\\, ruined tower\r\n\r\nText");
+    const run = parseRun(contentOf(fixed) as string);
+    expect(run.lines[0]!.args).toEqual(["castle🐉", "keep", "the old, ruined tower", "a\\b", "x,y"]);
+    expect(run.lines[0]!.fallbacks[0]!.args).toEqual(["moat", "the old, ruined tower"]);
   });
   test("quick fix of a regex item", () => {
     const doc = withEntries(entry({ use_regex: true, keys: ["/x/"], content: "@@exclude_keys /a{1,3}/i,/b/\nText" }));
@@ -128,10 +147,17 @@ describe("decorator-in-translation (warning, §8.6)", () => {
     expect(loc).toEqual({ fr: { content: "Texte" }, de: { content: "Gut" } });
     expect(validate(fixed, "card")).toEqual([]);
   });
-  test("quick fix keeps text that only looks like decorators after the run ended", () => {
-    const fixed = fixAll(translated("@@a\n\n@@keep this text"), ID);
-    const loc = (((fixed.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.localizations as JsonObject;
-    expect((loc.fr as JsonObject).content).toBe("\n@@keep this text");
-    expect(found(fixed, ID)).toEqual([]);
+  test("a fixed translation never starts with a blank line", () => {
+    for (const content of ["@@depth 4\n\n\nTexte", "@@depth 4\r\n\r\nTexte", "@@depth 4\n  \nTexte\n\nSuite", "@@depth 4\nTexte"]) {
+      const fixed = fixAll(translated(content), ID);
+      const loc = (((fixed.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.localizations as JsonObject;
+      expect((loc.fr as JsonObject).content).toMatch(/^Texte/);
+    }
+  });
+  test("no quick fix when the text after the run starts with @@: without a blank line before it a reader would drop it as decorators", () => {
+    const doc = translated("@@a\n\n@@keep this text");
+    const d = found(doc, ID);
+    expect(d).toHaveLength(1);
+    expect(quickFix(doc, "card", d[0]!)).toBeUndefined();
   });
 });

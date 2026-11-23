@@ -208,6 +208,15 @@ describe("unresolved-judgement (warning) and validate's pending option", () => {
       { rule: ID, severity: "warning", path: "/data/scripts", specRef: "§2.6", message: "An upgrade judgement still awaits a decision (appendix-f.scripts:/data/scripts#2); accept, reject or edit it in Review." },
     ]);
   });
+  test("a real trailing #number in the path is kept; only the Recorder's repeat suffix (#2 and up) is dropped", () => {
+    const doc = card({ variables: { "hp#1": "1", "turn#3": "x" } });
+    const paths = (pending: string[]) => found(doc, ID, "card", { pending }).map((d) => d.path);
+    expect(paths(["v:/data/variables/hp#1", "v:/data/variables/turn#3", "v:/data/variables/turn#3#2", "v:/data/scripts#2", "v:/data/tags#10"]))
+      .toEqual(["/data/variables/hp#1", "/data/variables/turn#3", "/data/variables/turn#3", "/data/scripts", "/data/tags"]);
+  });
+  test("an id without a path points at the whole document (\"\"), not at the key \"\" (\"/\")", () => {
+    expect(found(card(), ID, "card", { pending: ["step-only", "step:", "step:#2"] }).map((d) => d.path)).toEqual(["", "", ""]);
+  });
   test("without pending (the CLI, a finished review) there is none", () => {
     expect(found(card(), ID)).toEqual([]);
     expect(found(card(), ID, "card", { pending: [] })).toEqual([]);
