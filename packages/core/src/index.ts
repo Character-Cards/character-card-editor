@@ -5,6 +5,8 @@ export * from "./model.ts";
 export { Recorder, keepOriginal, ownNamespace } from "./recorder.ts";
 export * from "./text.ts";
 export * from "./decorators.ts";
+export * from "./decorator-table.ts";
+export * from "./decorator-run.ts";
 export * from "./errors.ts";
 export * from "./container/png.ts";
 export * from "./container/unpack.ts";
