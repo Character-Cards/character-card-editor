@@ -58,8 +58,14 @@ export async function openStore(options: OpenStoreOptions = {}): Promise<Store> 
   const ms = options.timeoutMs ?? 5000;
   try {
     if (!(await within(probe(options.probeName ?? PROBE_DB), ms))) return new MemoryStore();
-    const store = await within(IdbStore.open(options), ms);
-    return store ?? new MemoryStore();
+    const opening = IdbStore.open(options);
+    const store = await within(opening, ms);
+    if (!store) {
+      // Too late: if the open succeeds after all, don't leave its connection open.
+      opening.then((s) => s.close(), () => undefined);
+      return new MemoryStore();
+    }
+    return store;
   } catch {
     return new MemoryStore();
   }

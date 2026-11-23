@@ -3,8 +3,11 @@ import type { CardId, CardRecord, CardSummary, OriginalRecord, StorageMode, Stor
 
 /**
  * Where cards rest. Every method resolves with copies: changing a returned object never changes what is stored.
- * - putCard writes the record, the original and the binaries in one transaction, replacing anything stored under
- *   the same id (including binaries the new card no longer has). If it fails, nothing of it is stored.
+ * - putCard writes a whole NEW card: record, original and binaries in one transaction. On an existing id it is only
+ *   for replacing the whole card (restore "replace" = remove + import); it must never be used to update an existing
+ *   card's record or binaries (use putRecord / replaceCard, which leave the original untouched; spec §4.2: an
+ *   originals record is written once, at import, and deleted only on removal). If it fails, nothing of it is stored
+ *   and an existing card under that id stays intact.
  * - putRecord writes only the card record (the autosave path).
  * - replaceCard writes the record and replaces all binaries in one transaction; the original is not touched.
  * - remove deletes record, original and binaries of each id; unknown ids are ignored.

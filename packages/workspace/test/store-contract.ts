@@ -61,6 +61,18 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.listSummaries()).toEqual([]);
     });
 
+    test("a failing putCard over an existing id leaves the old card intact", async () => {
+      const store = await make();
+      const old = storedCard("a", { image: true, assets: { "__asset:old": new Uint8Array([1]) } });
+      await store.putCard(old);
+      const next = storedCard("a", { name: "New", sha256: "new-sha", assets: { "__asset:new": new Uint8Array([2]) } });
+      (next.binaries.assets as Record<string, unknown>)["__asset:bad"] = () => 1;
+      await expect(store.putCard(next)).rejects.toThrow();
+      expect(await store.getRecord("a")).toEqual(old.record);
+      expect(await store.getOriginal("a")).toEqual(old.original);
+      expect(await store.getBinaries("a")).toEqual(old.binaries);
+    });
+
     test("putCard over an existing id replaces its binaries", async () => {
       const store = await make();
       await store.putCard(storedCard("a", { image: true, assets: { "__asset:old": new Uint8Array([1]) } }));
