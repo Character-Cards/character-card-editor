@@ -156,6 +156,7 @@ describe("Read-only and pending chips", () => {
     await waitFor(() => expect(mine.state).toBe("read-only"));
     for (const b of screen.getAllByRole("button", { name: /^(Move|Delete|Add|Make first)/ })) expect((b as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("textbox", { name: "First message" }).getAttribute("contenteditable")).toBe("false");
+    expect(document.querySelectorAll('.greeting[draggable="true"]').length).toBe(0);
   });
 
   test("a typed, uncommitted tag is committed by a flush (card switch) and not lost", async () => {
