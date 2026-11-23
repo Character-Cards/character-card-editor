@@ -188,8 +188,11 @@ describe("EditorLock safety", () => {
     await c.advance(500);
     expect(b.state).toBe("editor");
     frozen = false;
+    const seen: LockState[] = [];
+    a.onChange((s) => seen.push(s));
     for (const f of held.splice(0)) f();
     await c.advance(1000);
+    expect(seen).toEqual(["read-only"]);
     expect(a.state).toBe("read-only");
     expect(b.state).toBe("editor");
   });
@@ -199,7 +202,9 @@ describe("EditorLock safety", () => {
     const h = hub();
     const mk = (tabId: string, extra = {}) =>
       new EditorLock(h.channel(), { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: c.setInterval, clearInterval: c.clearInterval, tabId, ...extra });
-    const a = mk("a", { beforeHandOver: () => new Promise<void>(() => {}), handOverTimeoutMs: 20 });
+    const timeouts: { fn: () => void; ms: number }[] = [];
+    const fakeSetTimeout = ((fn: () => void, ms: number) => timeouts.push({ fn, ms })) as unknown as typeof globalThis.setTimeout;
+    const a = mk("a", { beforeHandOver: () => new Promise<void>(() => {}), handOverTimeoutMs: 20, setTimeout: fakeSetTimeout, clearTimeout: () => {} });
     void a.start();
     await c.advance(300);
     const b = mk("b");
@@ -207,7 +212,9 @@ describe("EditorLock safety", () => {
     await c.advance(100);
     b.takeOver();
     await c.settle();
-    await new Promise((r) => setTimeout(r, 60));
+    expect(timeouts.map((t) => t.ms)).toEqual([20]);
+    expect(a.state).toBe("editor");
+    timeouts[0]!.fn();
     await c.advance(100);
     expect([a.state, b.state]).toEqual(["read-only", "editor"]);
   });

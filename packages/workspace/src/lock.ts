@@ -13,6 +13,8 @@ export interface EditorLockOptions {
   now?: () => number;
   setInterval?: typeof globalThis.setInterval;
   clearInterval?: typeof globalThis.clearInterval;
+  setTimeout?: typeof globalThis.setTimeout;
+  clearTimeout?: typeof globalThis.clearTimeout;
   tabId?: string;
   /** Runs in the editing tab when another tab takes over, before it hands over (the web app passes workspace.flush). */
   beforeHandOver?: () => Promise<void>;
@@ -46,6 +48,8 @@ export class EditorLock {
   readonly #now: () => number;
   readonly #setInterval: (fn: () => void, ms: number) => unknown;
   readonly #clearInterval: (handle: unknown) => void;
+  readonly #setTimeout: (fn: () => void, ms: number) => unknown;
+  readonly #clearTimeout: (handle: unknown) => void;
   readonly #handOverTimeoutMs: number;
   readonly #beforeHandOver: (() => Promise<void>) | undefined;
   readonly #listeners = new Set<(s: LockState) => void>();
@@ -70,6 +74,10 @@ export class EditorLock {
     // Called as plain functions: a browser's window.setInterval throws when called on another object.
     this.#setInterval = (fn, ms) => si.call(globalThis, fn, ms);
     this.#clearInterval = (handle) => ci.call(globalThis, handle as Parameters<typeof globalThis.clearInterval>[0]);
+    const st = options.setTimeout ?? globalThis.setTimeout;
+    const ct = options.clearTimeout ?? globalThis.clearTimeout;
+    this.#setTimeout = (fn, ms) => st.call(globalThis, fn, ms);
+    this.#clearTimeout = (handle) => ct.call(globalThis, handle as Parameters<typeof globalThis.clearTimeout>[0]);
     this.#beforeHandOver = options.beforeHandOver;
     this.#handOverTimeoutMs = options.handOverTimeoutMs ?? 5000;
     channel.onmessage = (e) => this.#receive(e.data);
@@ -139,7 +147,11 @@ export class EditorLock {
 
   /** An editor whose own timer didn't run for timeoutMs was frozen: assume another tab replaced it. */
   #dropIfStale(): void {
-    if (this.#state === "editor" && this.#now() - this.#lastTick > this.#timeoutMs) this.#become("read-only");
+    if (this.#state === "editor" && this.#now() - this.#lastTick > this.#timeoutMs) {
+      // Not "silence": the tick that found us stale must not promote us straight back.
+      this.#lastSeen = this.#now();
+      this.#become("read-only");
+    }
   }
 
   #tick(): void {
@@ -188,14 +200,15 @@ export class EditorLock {
 
   async #handOver(to: string): Promise<void> {
     this.#handingOver = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: unknown;
     try {
-      const limit = new Promise<void>((resolve) => (timer = globalThis.setTimeout(resolve, this.#handOverTimeoutMs)));
+      // A flush still running past the limit may land after the new editor reloads (accepted, capped).
+      const limit = new Promise<void>((resolve) => (timer = this.#setTimeout(resolve, this.#handOverTimeoutMs)));
       await Promise.race([this.#beforeHandOver?.(), limit]);
     } catch {
       // The hand-over still happens; the save state shows what didn't reach storage.
     } finally {
-      if (timer !== undefined) globalThis.clearTimeout(timer);
+      if (timer !== undefined) this.#clearTimeout(timer);
     }
     this.#lastSeen = this.#now();
     this.#post({ type: "handover", tab: this.#tab, to });
