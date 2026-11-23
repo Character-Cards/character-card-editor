@@ -37,7 +37,8 @@ export async function expandInputs(paths: readonly string[], recursive: boolean,
 /** expandInputs, keeping where each directory-found file sits under its operand. */
 export async function expandInputFiles(paths: readonly string[], recursive: boolean, problems?: ExpandProblem[]): Promise<InputFile[]> {
   const out: InputFile[] = [];
-  const seen = new Set<string>();
+  /** Real path → index in `out`. */
+  const seen = new Map<string, number>();
   const fail = (path: string, e: unknown) => {
     const message = readFailure(e);
     if (message === null || !problems) throw e;
@@ -45,8 +46,14 @@ export async function expandInputFiles(paths: readonly string[], recursive: bool
   };
   const add = async (p: string, operand?: string) => {
     const real = await realpath(p);
-    if (seen.has(real)) return;
-    seen.add(real);
+    const at = seen.get(real);
+    if (at !== undefined) {
+      // A file named as an operand (directly or through a link) always wins, whatever the operand order: it is
+      // never "directory-found", so it is never skipped as an earlier output and is always guarded as an input.
+      if (operand === undefined && out[at]!.under !== undefined) out[at] = { path: p };
+      return;
+    }
+    seen.set(real, out.length);
     out.push(operand === undefined ? { path: p } : { path: p, under: relative(operand, dirname(p)) });
   };
   const walk = async (dir: string, operand: string): Promise<void> => {
