@@ -66,6 +66,7 @@ export class Workspace {
   readonly #events = new Emitter<WorkspaceEvent>();
   readonly #open = new Map<CardId, Working>();
   readonly #autosave: Autosave;
+  readonly #removals = new Map<CardId, number>();
 
   private constructor(store: Store, options: WorkspaceOptions) {
     this.#store = store;
@@ -127,8 +128,11 @@ export class Workspace {
   async #working(id: CardId): Promise<Working | undefined> {
     const open = this.#open.get(id);
     if (open) return open;
+    const generation = this.#removals.get(id) ?? 0;
     const record = await this.#store.getRecord(id);
     if (!record) return undefined;
+    // Removed while we waited: don't resurrect it.
+    if ((this.#removals.get(id) ?? 0) !== generation) return undefined;
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
@@ -176,21 +180,20 @@ export class Workspace {
         result.failed.push({ fileName: file.name, reason: e instanceof ReadError ? e.message : `The upgrade failed: ${message(e)}` });
         continue;
       }
-      const existing = await this.#store.findBySha256(lifted.source.sha256);
-      if (existing !== undefined) {
-        result.duplicates.push({ fileName: file.name, existing });
-        continue;
-      }
-      const id = this.#uuid();
-      const now = this.#now();
-      const { record, binaries } = recordOf(id, lifted, now);
       try {
+        const existing = await this.#store.findBySha256(lifted.source.sha256);
+        if (existing !== undefined) {
+          result.duplicates.push({ fileName: file.name, existing });
+          continue;
+        }
+        const id = this.#uuid();
+        const now = this.#now();
+        const { record, binaries } = recordOf(id, lifted, now);
         await this.#store.putCard({ record, original: originalOf(lifted, file.bytes, now), binaries });
+        result.imported.push(id);
       } catch (e) {
         result.failed.push({ fileName: file.name, reason: `The workspace couldn't store it: ${message(e)}` });
-        continue;
       }
-      result.imported.push(id);
     }
     if (result.imported.length) this.#events.emit({ type: "listChanged" });
     return result;
@@ -199,9 +202,10 @@ export class Workspace {
   /** Apply `ops` to the working copy as one undoable step. A bad op throws and changes nothing. */
   async edit(id: CardId, ops: PatchOp[], label: string): Promise<void> {
     this.#writable();
+    const mine = structuredClone(ops);
     const w = await this.#require(id);
-    const { doc, inverse } = applyWithInverse(w.record.card, ops);
-    this.#change(id, w, doc, w.record.upgrade, { ops: [...ops], inverse, label, decisions: [] });
+    const { doc, inverse } = applyWithInverse(w.record.card, mine);
+    this.#change(id, w, doc, w.record.upgrade, { ops: mine, inverse, label, decisions: [] });
   }
 
   async undo(id: CardId): Promise<boolean> {
@@ -238,6 +242,7 @@ export class Workspace {
     for (const id of ids) {
       this.#autosave.forget(id);
       this.#open.delete(id);
+      this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
     }
     await this.#store.remove(ids);
     this.#events.emit({ type: "listChanged" });

@@ -103,10 +103,34 @@ describe("importFiles", () => {
   test("a store that refuses the write fails that file only", async () => {
     const store = new FlakyStore();
     const { ws } = await setup(store);
-    store.failing = true;
-    const result = await ws.importFiles([jsonFile("a.json", v3Card())]);
-    expect(result.imported).toEqual([]);
+    const put = store.putCard.bind(store);
+    let calls = 0;
+    store.putCard = async (card) => {
+      if (calls++ === 0) store.failing = true;
+      try {
+        return await put(card);
+      } finally {
+        store.failing = false;
+      }
+    };
+    const result = await ws.importFiles([jsonFile("a.json", v3Card()), jsonFile("b.json", v3Card({ name: "B" }))]);
+    expect(result.failed.map((f) => f.fileName)).toEqual(["a.json"]);
     expect(result.failed[0]?.reason).toMatch(/couldn't store/);
+    expect(result.imported).toHaveLength(1);
+  });
+
+  test("a throwing store lookup fails that file only", async () => {
+    class LookupFails extends MemoryStore {
+      calls = 0;
+      override async findBySha256(sha: string) {
+        if (this.calls++ === 0) throw new Error("index broken");
+        return super.findBySha256(sha);
+      }
+    }
+    const { ws } = await setup(new LookupFails());
+    const result = await ws.importFiles([jsonFile("a.json", v3Card()), jsonFile("b.json", v3Card({ name: "B" }))]);
+    expect(result.failed.map((f) => f.fileName)).toEqual(["a.json"]);
+    expect(result.imported).toHaveLength(1);
   });
 });
 
@@ -238,4 +262,38 @@ test("remove deletes the workspace copies only", async () => {
   expect(await ws.card("id-1")).toBeUndefined();
   expect(await store.getOriginal("id-1")).toBeUndefined();
   expect((await ws.summaries()).map((s) => s.id)).toEqual(["id-2"]);
+});
+
+test("a card() read that finishes after remove() does not bring the card back", async () => {
+  class Slow extends MemoryStore {
+    gate: Promise<void> | undefined;
+    override async getRecord(id: string) {
+      const r = await super.getRecord(id);
+      if (this.gate) await this.gate;
+      return r;
+    }
+  }
+  const store = new Slow();
+  const { ws } = await setup(store);
+  await ws.importFiles([jsonFile("a.json", v3Card())]);
+  let release!: () => void;
+  store.gate = new Promise<void>((r) => (release = r));
+  const pending = ws.card("id-1");
+  await ws.remove(["id-1"]);
+  release();
+  expect(await pending).toBeUndefined();
+  store.gate = undefined;
+  await expect(ws.edit("id-1", [], "x")).rejects.toThrow(/no card/);
+});
+
+test("edit keeps its own copy of the op values", async () => {
+  const { ws } = await setup();
+  await ws.importFiles([jsonFile("a.json", v3Card())]);
+  const value = { deep: ["a"] };
+  await ws.edit("id-1", [{ op: "add", path: "/data/extra", value }], "Add");
+  value.deep.push("b");
+  expect(((await ws.card("id-1"))!.card.data as JsonObject).extra).toEqual({ deep: ["a"] });
+  await ws.undo("id-1");
+  await ws.redo("id-1");
+  expect(((await ws.card("id-1"))!.card.data as JsonObject).extra).toEqual({ deep: ["a"] });
 });
