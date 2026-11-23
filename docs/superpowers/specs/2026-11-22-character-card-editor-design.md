@@ -514,6 +514,12 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 3. **Completeness.** V3.1 down-conversion and companion, `ccedit export`, Assets / Scripts / Variables / Locales / Meta
    tabs, the full lint set, the pattern tester, `--decisions` (decisions export and the batch export zip shipped in
    phase 2). PNG and CHARX outputs default to V4 + V3.1 companion. Detailed in `2026-11-23-ccedit-phase3-design.md`.
+4. **Authoring, hardening and distribution.** Blank cards and lorebooks and a card's lorebook extracted as its own,
+   made in the web editor as records without an original (backup format 2); PNG export only with a main picture;
+   decisions-file import in the editor; every minor deferred in phase 3; the static web build as an installable,
+   offline-capable PWA (hand-written service worker); the CLI bundled with esbuild as the publishable npm package
+   `@ccedit/cli` (GPL-3.0-or-later; publishing stays a manual step). Bulk editing and duplicating a card were left
+   out. Detailed in `2026-11-23-ccedit-phase4-design.md`.
 
 Each phase gets its own implementation plan.
 

@@ -79,7 +79,7 @@ test("the Scripts tab's Test panel runs a pattern in its Worker; a runaway patte
 
   const panel = async (script: string) => {
     const pane = page.getByRole("group", { name: script });
-    await pane.getByText("Test", { exact: true }).click(); // opens the <details>
+    await pane.getByRole("button", { name: "Test", exact: true }).click(); // opens the Test panel
     return pane.getByRole("region", { name: `Test ${script}` });
   };
 

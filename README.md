@@ -9,11 +9,21 @@ companion, in JSON, PNG or CHARX.
 and refuses the whole run if one would be, replace, or write through a link to an input. No option turns this off.
 
 Phase 1 is the core library and the command line; phase 2 adds a browser editor over the same core (see Web editor);
-phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining editor tabs and the full lint set.
+phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining editor tabs and the full lint set; phase 4
+adds blank cards and lorebooks and lorebook extraction in the editor, decisions-file import there, an installable
+offline web app and an npm-ready CLI.
 
-## Build
+## Install
 
-Needs Node 26 and pnpm 10.
+Needs Node 26 or later. The CLI is the npm package `@ccedit/cli`, one file with no dependencies:
+
+```sh
+npm install --global @ccedit/cli
+ccedit --help
+npx @ccedit/cli --help      # or run it once without installing
+```
+
+From source (Node 26, pnpm 10):
 
 ```sh
 pnpm install
@@ -21,9 +31,10 @@ pnpm build
 node packages/cli/dist/main.js --help
 ```
 
-The build is plain `tsc`: the CLI and the core ship tsc-emitted JavaScript. The `ccedit` bin is
-`packages/cli/dist/main.js`. In this README, `ccedit` means `node packages/cli/dist/main.js`; to have a `ccedit`
-command, define a shell alias such as `alias ccedit="node $PWD/packages/cli/dist/main.js"` from the repository root.
+The source build is plain `tsc`. In this README, `ccedit` means the installed command, or
+`node packages/cli/dist/main.js` from a checkout; to have a `ccedit` command there, define a shell alias such as
+`alias ccedit="node $PWD/packages/cli/dist/main.js"` from the repository root. The published package is a different
+file, `packages/cli/dist/ccedit.js`: esbuild bundles the CLI and the core into it when the package is packed.
 
 ## Commands
 
@@ -139,8 +150,8 @@ converter version), unless you pass `--no-provenance`.
 ## Web editor
 
 `apps/web` is a browser editor over the same core. Import cards (drop them anywhere, use **Import**, or paste
-JSON), review each upgrade's judgements and losses, edit the card as V4, see validation problems as you type, and
-export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
+JSON) or start one with **New**, review each upgrade's judgements and losses, edit the card as V4, see validation
+problems as you type, and export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
 
 The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator controls, per-entry translations),
 **Assets** (previews, add, replace, remove, reorder, main icon), **Scripts** (each with a **Test** panel),
@@ -153,10 +164,28 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
 - A translation is **stale** whenever a fingerprint that differs from its base text exists (V4 §6.5), even when the
   translation is empty. The book-level localizations (the lorebook's own name and description) get no stale markers
   and no lint.
-
+- **New** (above the card list) makes a **Blank card** or a **Blank lorebook** and opens it on its Character (or
+  Lorebook) tab. Empty required fields, the name first, show as ordinary warnings in Problems.
+- **Extract as standalone lorebook** (Lorebook tab) copies the card's lorebook into a new lorebook: entries, their
+  ids, decorators, the book's translations and every extension unchanged, named after the book or "‹card name›
+  lorebook". The card itself is not changed. It is disabled, with the reason, when the card has no lorebook or the
+  lorebook has no entries.
+- A card made with New or Extract is marked **new** or **extracted** in the list where an imported card shows its
+  source form. It has no original file, so it has no Original tab, Download original, Reset, Re-upgrade or Review
+  panel. Undo and redo, backup and restore, remove and export work as for any card; its export is named after the
+  card (`Sir-Reginald-the-3rd.v4.json`, or `untitled.v4.json` while it has no name), and its provenance records
+  that it was made in the editor instead of a source file name.
 - **Export** offers the target as well as the format. PNG and CHARX default to V4 + V3.1; JSON to V4. Before you
   confirm, the dialog lists each card's down-conversion changes (what V3.1 keeps under `extensions.ccedit.v4`, or
-  drops when you choose **Drop it**).
+  drops when you choose **Drop it**). PNG needs a main picture: a card without one (a new card, an imported JSON
+  card) has PNG disabled with "Add a main picture in Assets to export as PNG", and JSON (V4) is chosen; CHARX
+  stays available. To add one, use **Replace file…** on the main icon in Assets.
+- **Apply decisions file…** (Review panel) reads a decisions file, the one **Export decisions** writes and
+  `ccedit upgrade --decisions` takes, and applies it to this card or to every imported card. Only judgements still
+  pending are decided, and only where the same step met the same value at the same place; each changed card gets
+  one undo step. It then says, for example, "Applied 12 of 40 decisions to 3 cards; 28 didn't match." A file that
+  isn't a decisions file, or has another version, is refused with the reason and nothing changes. The summary also
+  names any card that couldn't be changed.
 - **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
   icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements) in a
   background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
@@ -180,6 +209,23 @@ pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.htm
 - **Offline file:** open `apps/web/dist-offline/ccedit.html` straight from disk (double-click it, or a `file://`
   URL). Everything is inside that one file; copy it wherever you like. No server, no install.
 
+### Install as an app, and offline use
+
+The static folder is an installable app. Served over https (or from `localhost`), it installs a service worker
+that keeps a copy of the editor's own files, so the page also opens and works with no network. Chrome and Edge show
+**Install** in the toolbar when they offer to install it, and also have their own install button in the address
+bar; in other browsers use the browser's own install or "add to home screen" menu, where it has one. The installed
+app is the same page with the same IndexedDB data.
+
+- The worker only stores and serves the editor's own files. Cards never go over the network, so it never sees any.
+- When a new version of the static folder is on the server, a banner says "A new version of the editor is ready."
+  Nothing reloads on its own. **Reload** saves your pending typing and edits first, then switches to the new version.
+  If something couldn't be saved, it says so and doesn't reload; back up first. A read-only tab just reloads.
+- When another tab installs an update, an older tab keeps running the old version, and while offline it may not be
+  able to start its background checks until it reloads, which its own update banner offers.
+- The offline file (`ccedit.html`) has no service worker and doesn't install: browsers don't run service workers
+  from `file://`. It still opens from disk as before, with no server and no network.
+
 ### Your data stays in the browser
 
 - Cards, their review state, their pictures and the exact bytes of every imported file are kept in the browser's
@@ -187,9 +233,10 @@ pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.htm
   own files (the offline file needs inline scripts, and starts its Workers from `blob:` URLs, but blocks every
   network request), so even a stray request would be refused by the browser.
 - Edits save automatically (a few hundred milliseconds after you stop). Undo and redo (Ctrl/Cmd+Z,
-  Ctrl/Cmd+Shift+Z) work per card for the session, up to 500 steps or 64 MiB of history per card (text and pictures, each picture counted once), whichever
-  comes first (the oldest steps go first). Cards you are not looking at are dropped from memory once saved and read
-  back when you open them again; their undo history stays.
+  Ctrl/Cmd+Shift+Z) work per card for the session, up to 500 steps per card and 64 MiB of history for the whole
+  workspace (text and pictures, each picture counted once). Over that, the oldest steps of the card you used
+  longest ago go first. Cards you are not looking at are dropped from memory once saved and read back when you open
+  them again; their undo history stays.
 - **Finish review** clears that card's undo history, and asks first. **Reset** discards the edits made since import
   and clears undo, and asks first. The imported original is kept and never changed.
 - Browsers keep one shared storage area for all pages opened from `file://`, so another local HTML file could read
@@ -204,7 +251,8 @@ pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.htm
 ### Back up and restore
 
 - **Back up workspace** downloads `ccedit-backup-<yyyy-mm-dd>.zip`: every card, its review state, its pictures and
-  files, and the original files byte for byte.
+  files, and the original files byte for byte (a card made in the editor has none). Backups made before phase 4
+  still restore.
 - **Restore…** adds the cards of such a zip to the workspace. A card whose id is already there asks: **Replace** it,
   or **Keep both** (the restored copy gets a new id). Dismissing that question skips the card, and the result
   reports it as cancelled. A backup from a newer version of the editor is refused with a message.
@@ -241,13 +289,7 @@ while typing or a save is still pending asks first.
 ### Browsers
 
 Current and previous Chrome/Edge and Firefox, desktop. The Playwright suite runs both browsers against both builds
-(`pnpm e2e`, after `pnpm exec playwright install chromium firefox` once). Safari is not
-tested, and not blocked.
-
-### Not in the editor
-
-Reading a decisions file back in: replay one with `ccedit upgrade --decisions` instead. (Writing one works:
-**Export decisions** in the Review panel.)
+(`pnpm e2e`, after `pnpm exec playwright install chromium firefox` once). Safari is not tested, and not blocked.
 
 ## Layout
 
@@ -296,9 +338,26 @@ variable, else `../chatbot`. Nothing in chatbot is ever written.
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
 Playwright suite too).
 
+### Releasing
+
+Nothing in the repository publishes on its own; publishing is a manual step.
+
+1. Bump the version in every place that names it: `packages/core/src/version.ts` (`CORE_VERSION`, recorded as the
+   converter in provenance), `packages/cli/src/version.ts` (`CLI_VERSION`, printed by `ccedit --version`) and the
+   `version` of every `package.json` under `packages/` and `apps/`. A test fails if `CLI_VERSION`, the CLI's
+   package.json and `CORE_VERSION` disagree.
+2. Run `pnpm release-check`: build, type-check, both web builds, the tests, `pnpm pack-smoke` (packs the CLI, installs
+   the tarball offline into a temporary project, runs `inspect`, `upgrade` and `export` on a test PNG, and checks the
+   input is unchanged) and the Playwright suite.
+3. From `packages/cli`: `npm publish --access public`. `prepack` builds `dist/ccedit.js` first.
+
+Before the first publish, add a `repository` (and `homepage`) URL to `packages/cli/package.json` and a link to this
+README in `packages/cli/README.md`. Neither exists yet, because the repository has no public URL yet.
+
 ## Specs
 
 - Design: `docs/superpowers/specs/2026-11-22-character-card-editor-design.md`
 - Web editor (phase 2): `docs/superpowers/specs/2026-11-22-ccedit-phase2-web-design.md`
 - V3.1 output and editor completeness (phase 3): `docs/superpowers/specs/2026-11-23-ccedit-phase3-design.md`
+- Authoring, hardening and distribution (phase 4): `docs/superpowers/specs/2026-11-23-ccedit-phase4-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`
