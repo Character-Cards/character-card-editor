@@ -30,11 +30,16 @@ describe("a source that already carries extensions.ccedit", () => {
     const lifted = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "C", extensions: { ccedit: "mine", talkativeness: "lots" } } });
     expect(steps(lifted)).toEqual([["loss", "/data/extensions/ccedit"]]);
     expect(ext(lifted.doc.data as JsonObject).ccedit).toEqual({ original: { "/data/extensions/ccedit": "mine", "/data/extensions/talkativeness": "lots" } });
+    // The change records what was put there, before the lift merged further kept values in.
+    const change = lifted.report.changes.find((c) => c.step === "ccedit-namespace")!;
+    expect([change.before, change.after]).toEqual(["mine", { original: { "/data/extensions/ccedit": "mine" } }]);
   });
   test("a non-object original is kept as a loss", () => {
     const lifted = liftJson(v4({ extensions: { ccedit: { original: [1, 2] } } }));
     expect(steps(lifted)).toEqual([["loss", "/data/extensions/ccedit/original"]]);
     expect(ext(lifted.doc.data as JsonObject).ccedit).toEqual({ original: { "/data/extensions/ccedit/original": [1, 2] } });
+    const change = lifted.report.changes.find((c) => c.step === "ccedit-namespace")!;
+    expect([change.before, change.after]).toEqual([[1, 2], { "/data/extensions/ccedit/original": [1, 2] }]);
   });
   test("lorebooks and entries: kept relative to their own book or entry; an entry's source is not provenance", () => {
     const lifted = liftJson({

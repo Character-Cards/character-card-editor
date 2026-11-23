@@ -22,7 +22,7 @@ function tidyHolder(holder: JsonObject, at: string, keyBase: string, rec: Record
   let next: JsonObject;
   if (!isObject(own)) {
     next = { original: { [`${keyBase}${pointer("extensions", "ccedit")}`]: clone(own) } };
-    rec.add({ step: "ccedit-namespace", kind: "loss", path: here, before: own, after: {}, specRef: "§4.3",
+    rec.add({ step: "ccedit-namespace", kind: "loss", path: here, before: own, after: clone(next), specRef: "§4.3",
       message: "extensions.ccedit (this editor's namespace) wasn't an object; the value is kept in extensions.ccedit.original." });
   } else {
     next = { ...own };
@@ -30,7 +30,7 @@ function tidyHolder(holder: JsonObject, at: string, keyBase: string, rec: Record
     if (own.original !== undefined && !isObject(own.original)) {
       next.original = { [`${keyBase}${pointer("extensions", "ccedit", "original")}`]: clone(own.original) };
       changed = true;
-      rec.add({ step: "ccedit-namespace", kind: "loss", path: `${here}/original`, before: own.original, after: {}, specRef: "§4.3",
+      rec.add({ step: "ccedit-namespace", kind: "loss", path: `${here}/original`, before: own.original, after: clone(next.original!), specRef: "§4.3",
         message: "extensions.ccedit.original wasn't an object; the value is kept under its own pointer in a new map." });
     }
     if (dropSource && Object.hasOwn(next, "source")) {
