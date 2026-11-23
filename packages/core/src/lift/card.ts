@@ -41,22 +41,38 @@ export function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
 }
 
 /** F10: top-level keys of the source file that the converter doesn't define are kept under `holder`'s
- * extensions.ccedit.original, keyed by their pointer from the source root, and recorded as a loss. */
-export function keepTopLevel(src: JsonObject, holder: JsonObject, holderPath: string, rec: Recorder): void {
-  const extra = Object.keys(src).filter((k) => !WRAPPER_KEYS.includes(k));
-  if (!extra.length) return;
-  const dropped: JsonObject = {};
-  for (const k of extra) {
+ * extensions.ccedit.original, keyed by their pointer from the source root, and recorded as a loss. A V1 field
+ * that repeats its data counterpart (SillyTavern's V2 duplicates) is only noted. */
+export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder): void {
+  const srcData = dictOf(src.data);
+  const same: string[] = [];
+  for (const k of Object.keys(src)) {
+    if (WRAPPER_KEYS.includes(k)) continue;
+    if (V1_FIELDS.includes(k) && deepEqual(src[k], srcData[k])) {
+      same.push(k);
+      continue;
+    }
     keepOriginal(holder, pointer(k), clone(src[k]!));
-    dropped[k] = src[k]!;
+    rec.add({ step: "unknown-keys", kind: "loss", path: pointer(k), before: src[k]!, after: undefined, specRef: "§13.2",
+      message: `The top-level key ${k} has no place in V4 and was removed. It is kept in extensions.ccedit.` });
   }
-  rec.add({ step: "unknown-keys", kind: "loss", path: holderPath, before: dropped, after: undefined, specRef: "§13.2",
-    message: `Top-level keys of the file that have no place in V4 were removed: ${extra.join(", ")}. They are kept in extensions.ccedit.` });
+  if (same.length) {
+    rec.add({ step: "unknown-keys", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
+      message: `Top-level keys that repeat data's own were ignored: ${same.join(", ")}.` });
+  }
+}
+
+/** Where each converted data object's fields sit in the source file: "/data", or "" for a V1 card. */
+const BASE = new WeakMap<JsonObject, string>();
+/** keepOriginal for a card's data, keyed from the SOURCE ROOT: `rel` is the pointer inside the data object. */
+function keep(data: JsonObject, rel: string, value: Json): void {
+  keepOriginal(data, (BASE.get(data) ?? "/data") + rel, value);
 }
 
 /** The card's data copied, with nulls of fields V4 defines dropped (§2.3). */
-function copyData(src: JsonObject, rec: Recorder): JsonObject {
+function copyData(src: JsonObject, rec: Recorder, base: string): JsonObject {
   const data: JsonObject = {};
+  BASE.set(data, base);
   const nulls: string[] = [];
   for (const [k, v] of Object.entries(src)) {
     if (v === null && V4_FIELDS.has(k)) nulls.push(k);
@@ -75,7 +91,7 @@ function ensureExtensions(data: JsonObject, rec: Recorder): boolean {
   if (isObject(ext0)) return false;
   data.extensions = {};
   if (ext0 === undefined) return true;
-  keepOriginal(data, "/extensions", ext0);
+  keep(data, "/extensions", ext0);
   rec.add({ step: "nulls-and-types", kind: "loss", path: "/data/extensions", before: ext0, after: {}, specRef: "§2.3",
     message: "The card's extensions weren't an object and were read as empty." });
   return false;
@@ -92,7 +108,7 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
     data[key] = withoutNulls(data[key]!);
   }
   const wrong = (key: string, value: Json) => {
-    keepOriginal(data, `/${key}`, value);
+    keep(data, `/${key}`, value);
     rec.add({ step: "nulls-and-types", kind: "loss", path: `/data/${key}`, before: value, after: data[key]!, specRef: "§2.3",
       message: `${key} wasn't the right kind of value and was read as absent.` });
   };
@@ -127,6 +143,11 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder): void {
   if (!("creator_notes_multilingual" in data)) return;
   const notes = data.creator_notes_multilingual!;
   delete data.creator_notes_multilingual;
+  if (notes === null) {
+    rec.add({ step: "nulls-and-types", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "§2.3",
+      message: "A null creator_notes_multilingual was read as absent." });
+    return;
+  }
   if (isObject(notes) && Object.keys(locales).length === 0) {
     const own = (typeof data.language === "string" ? data.language : "").split("-")[0]!;
     const lifted = liftedNotes(notes, own);
@@ -135,7 +156,7 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder): void {
     rec.add({ step: "notes-multilingual", kind: "mechanical", path: "/data/localizations", before: notes, after: lifted.locales,
       specRef: "§13.2 step 4", message: "creator_notes_multilingual became locales holding creator_notes." });
   } else {
-    keepOriginal(data, "/creator_notes_multilingual", notes);
+    keep(data, "/creator_notes_multilingual", notes);
     rec.add({ step: "notes-multilingual", kind: "loss", path: "/data", before: notes, after: undefined, specRef: "§13.2 step 4",
       message: "creator_notes_multilingual was removed: the card has locales, and a reader of such a card doesn't read the map." });
   }
@@ -169,7 +190,7 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder)
       message: "An asset_info item became lang and variant_of on its asset." });
   }
   if (unplaced.length) {
-    keepOriginal(data, "/extensions/asset_info", unplaced);
+    keep(data, "/extensions/asset_info", unplaced);
     rec.add({ step: "v31-keys", kind: "loss", path: "/data/assets", before: unplaced, after: undefined, specRef: "§13.3",
       message: "asset_info items that name no asset of the card were dropped." });
   }
@@ -179,7 +200,7 @@ function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean): void
   const book = data.character_book;
   if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4);
   else if (book !== undefined) {
-    keepOriginal(data, "/character_book", book);
+    keep(data, "/character_book", book);
     delete data.character_book;
     rec.add({ step: "nulls-and-types", kind: "loss", path: "/data/character_book", before: book, after: undefined, specRef: "§2.3",
       message: "character_book wasn't an object and was dropped." });
@@ -214,10 +235,10 @@ function keepUnreadLocalizations(data: JsonObject, raw: Json | undefined, rec: R
 }
 
 /** v3_as_v4 (card_v4.py:278-357): a V3 card (with 3.1's keys) as Card V4, recording each change. */
-export function v3AsV4(card: JsonObject, rec: Recorder): JsonObject {
+export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObject {
   rec.add({ step: "label", kind: "mechanical", path: "/spec", before: card.spec ?? null, after: "chara_card_v4", specRef: "§13.2 step 1",
     message: "The card is labelled chara_card_v4, spec_version 4.0." });
-  const data = copyData(dictOf(card.data), rec);
+  const data = copyData(dictOf(card.data), rec, base);
   const extensionsMissing = ensureExtensions(data, rec);
 
   // 3.1's keys (card_v4.py:286-290): their nulls removed; every other key copied as it is.
@@ -234,7 +255,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder): JsonObject {
   data.extensions = ext;
 
   tidy(data, rec, extensionsMissing ? ["extensions"] : []);
-  keepTopLevel(card, data, "/data/extensions", rec);
+  keepTopLevel(card, data, rec);
 
   // §13.3: the keys move to their fields.
   const std = Object.fromEntries(Object.entries(ext).filter(([k]) => STANDARD_EXT.has(k)));
@@ -244,7 +265,15 @@ export function v3AsV4(card: JsonObject, rec: Recorder): JsonObject {
   const locales: JsonObject = {};
   for (const [tag, found] of Object.entries(dictOf(home.locales))) if (isObject(found)) locales[tag] = { ...found };
   for (const key of V4_STANDARD) {
-    if (ext[key] !== undefined && ext[key] !== null) data[key] = ext[key]!;
+    if (ext[key] !== undefined && ext[key] !== null) {
+      const had = data[key];
+      if (had !== undefined && !deepEqual(had, ext[key])) {
+        keep(data, `/${key}`, had);
+        rec.add({ step: "v31-keys", kind: "loss", path: `/data/${key}`, before: had, after: ext[key]!, specRef: "§13.3",
+          message: `data.${key} was replaced by extensions.${key}, which 3.1 reads first.` });
+      }
+      data[key] = ext[key]!;
+    }
     delete ext[key];
   }
   if (Object.keys(std).length) {
@@ -254,7 +283,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder): JsonObject {
   if (typeof data.talkativeness === "string") {
     const n = parseNumber(data.talkativeness);
     if (n === undefined) {
-      keepOriginal(data, "/extensions/talkativeness", data.talkativeness);
+      keep(data, "/extensions/talkativeness", data.talkativeness);
       rec.add({ step: "v31-keys", kind: "loss", path: "/data/talkativeness", before: data.talkativeness, after: undefined,
         specRef: "§13.3", message: `talkativeness ${JSON.stringify(data.talkativeness)} isn't a number and was dropped.` });
       delete data.talkativeness;
@@ -331,11 +360,11 @@ function rewritePlaceholders(data: JsonObject, locales: JsonObject, rec: Recorde
 
 /** A V4 card as a V4 reader takes it (§2.3, §3.2, CHANGES_V4 §14 "To read"). extensions is not touched. */
 export function readV4(card: JsonObject, version: [number, number] | null, rec: Recorder): JsonObject {
-  const data = copyData(dictOf(card.data), rec);
+  const data = copyData(dictOf(card.data), rec, "/data");
   if (data.localizations !== undefined) data.localizations = indexedNulls(data.localizations)!;
   const extensionsMissing = ensureExtensions(data, rec);
   tidy(data, rec, extensionsMissing ? ["extensions"] : []);
-  keepTopLevel(card, data, "/data/extensions", rec);
+  keepTopLevel(card, data, rec);
   if ("creator_notes_multilingual" in data) {
     rec.add({ step: "removed-forms", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "§3.4",
       message: "The V4 card carried creator_notes_multilingual, a form V4 removed; it was converted as a V3 card's would be." });
@@ -356,7 +385,7 @@ export function readV4(card: JsonObject, version: [number, number] | null, rec: 
   }
   placeAssetInfo(data, undefined, rec);
   convertCardBook(data, rec, true);
-  if (version && (version[0] > 4 || version[1] > 0)) {
+  if (version && (version[0] > 4 || (version[0] === 4 && version[1] > 0))) {
     rec.add({ step: "version", kind: "info", path: "/spec_version", before: card.spec_version ?? null, after: "4.0", specRef: "§3.2",
       message: `The card was made for V${version.join(".")}; this editor knows 4.0. What it doesn't know is kept as it is.` });
   }

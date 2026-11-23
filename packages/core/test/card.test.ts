@@ -59,14 +59,14 @@ describe("losses", () => {
     const { doc, report } = liftJson({ spec: "chara_card_v3", data: { name: "Q", extensions: { talkativeness: "lots" } } });
     const data = doc.data as JsonObject;
     expect("talkativeness" in data).toBe(false);
-    expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/extensions/talkativeness": "lots" } });
+    expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/data/extensions/talkativeness": "lots" } });
     expect(report.changes.some((c) => c.kind === "loss" && c.step === "v31-keys")).toBe(true);
   });
   test("notes map on a card with locales", () => {
     const { doc } = liftJson({ spec: "chara_card_v3", data: { name: "N", creator_notes_multilingual: { en: "Hi" }, extensions: { localizations: { locales: { es: { name: "Hola" } } } } } });
     const data = doc.data as JsonObject;
     expect(data.localizations).toEqual({ es: { name: "Hola" } });
-    expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/creator_notes_multilingual": { en: "Hi" } } });
+    expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/data/creator_notes_multilingual": { en: "Hi" } } });
   });
   test("notes map on a card without locales", () => {
     const { doc } = liftJson({ spec: "chara_card_v3", data: { name: "N", creator_notes: "Hallo (alt)", creator_notes_multilingual: { en: "Hi", de: "Hallo" }, extensions: { localizations: { language: "de-AT" } } } });
@@ -168,5 +168,46 @@ describe("unknown data survives (F10)", () => {
     const data = doc.data as JsonObject;
     expect(data.localizations).toEqual({ en: { creator_notes: "Hi" } });
     expect(((data.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/data/localizations": "x" });
+  });
+});
+
+describe("fix round 1", () => {
+  const originals = (doc: JsonObject) => ((doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject;
+  test("mistyped data fields and top-level duplicates do not collide", () => {
+    const { doc, report } = liftJson({ spec: "chara_card_v2", name: "Top", tags: ["t"], data: { name: 42, tags: ["a", 7] } });
+    expect(originals(doc)).toEqual({ original: { "/data/name": 42, "/data/tags": ["a", 7], "/name": "Top", "/tags": ["t"] } });
+    expect(report.changes.filter((c) => c.step === "unknown-keys" && c.kind === "loss").map((c) => c.path)).toEqual(["/name", "/tags"]);
+  });
+  test("a V1 field repeating data's own is only noted", () => {
+    const { doc, report } = liftJson({ spec: "chara_card_v2", name: "N", description: "other", data: { name: "N", description: "d" } });
+    expect(originals(doc)).toEqual({ original: { "/description": "other" } });
+    expect(report.changes.some((c) => c.kind === "info" && c.step === "unknown-keys")).toBe(true);
+  });
+  test("an extension value replacing a data value keeps the data value", () => {
+    const { doc, report } = liftJson({ spec: "chara_card_v3", data: { name: "N", rating: "adult", extensions: { rating: "teen" } } });
+    expect((doc.data as JsonObject).rating).toBe("teen");
+    expect(originals(doc)).toEqual({ original: { "/data/rating": "adult" } });
+    expect(report.changes.some((c) => c.kind === "loss" && c.path === "/data/rating")).toBe(true);
+  });
+  test("a version of another major is judged by the major", () => {
+    const old = liftJson({ spec: "chara_card_v4", spec_version: "3.5", data: { name: "N" } });
+    expect(old.report.changes.some((c) => c.step === "version")).toBe(false);
+    const newer = liftJson({ spec: "chara_card_v4", spec_version: "5.0", data: { name: "N" } });
+    expect(newer.report.changes.some((c) => c.step === "version")).toBe(true);
+  });
+  test("a null creator_notes_multilingual is not a loss", () => {
+    const { doc, report } = liftJson({ spec: "chara_card_v3", data: { name: "N", creator_notes_multilingual: null } });
+    expect("creator_notes_multilingual" in (doc.data as JsonObject)).toBe(false);
+    expect(((doc.data as JsonObject).extensions as JsonObject).ccedit).toBeUndefined();
+    expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
+  });
+  test("a lorebook_v4 wrapper is read as V4", () => {
+    const { doc, kind, report } = liftJson({ spec: "lorebook_v4", spec_version: "4.0", extra: 1, data: { entries: [{ keys: [], content: "@@end\n<BOT>" }] } });
+    expect(kind).toBe("lorebook");
+    expect(doc.spec).toBe("lorebook_v4");
+    const e = ((doc.data as JsonObject).entries as JsonObject[])[0]!;
+    expect(e.content).toBe("@@end\n<BOT>");
+    expect(report.changes.some((c) => c.step === "label")).toBe(false);
+    expect(report.changes.some((c) => c.kind === "loss" && c.path === "/extra")).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObj
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
   const data = convertBook(book, rec, "/data", form === "lorebook-v4");
-  if (wrapped) keepTopLevel(src, data, "/data/extensions", rec);
+  if (wrapped) keepTopLevel(src, data, rec);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
 }
 
@@ -41,7 +41,7 @@ export function liftJson(json: unknown, _options: LiftOptions = {}): LiftResult 
       rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
         message: "A V2 card: read as V3 (group_only_greetings and use_regex get their defaults)." });
     }
-    doc = v3AsV4(detected.form === "v1" ? v1AsV3(src, rec) : src, rec);
+    doc = detected.form === "v1" ? v3AsV4(v1AsV3(src, rec), rec, "") : v3AsV4(src, rec);
   }
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
 }

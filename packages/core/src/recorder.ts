@@ -16,8 +16,10 @@ export class Recorder {
   }
 }
 
-/** Keep a value the conversion drops, under the holder's own `extensions.ccedit.original`, keyed by its pointer
- * relative to the holder in the source (spec §4.3, "loss"). */
+/** Keep a value the conversion drops, under the holder's own `extensions.ccedit.original` (spec §4.3, "loss").
+ * Key rule: a card's map (data.extensions.ccedit.original) is keyed from the SOURCE ROOT ("/data/name", "/name",
+ * "/data/extensions/talkativeness"; a V1 card has no data, so "/name"). A lorebook's or an entry's map is keyed
+ * relative to that source book or entry. */
 export function keepOriginal(holder: JsonObject, sourcePointer: string, value: Json): void {
   if (!isObject(holder.extensions)) holder.extensions = {};
   const ext = holder.extensions as JsonObject;
