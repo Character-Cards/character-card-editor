@@ -1,0 +1,57 @@
+import { useEffect, useRef } from "react";
+import { Tabs } from "radix-ui";
+import type { CardId } from "@ccedit/workspace";
+import { useCard, useSelection } from "../state/WorkspaceContext.tsx";
+import { focusField, type EditorTab } from "../state/selection.ts";
+import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { CharacterTab } from "./CharacterTab.tsx";
+import { GreetingsTab } from "./GreetingsTab.tsx";
+import { RawJsonTab } from "./RawJsonTab.tsx";
+import { OriginalTab } from "./OriginalTab.tsx";
+
+const CARD_TABS: readonly { tab: EditorTab; label: string }[] = [
+  { tab: "character", label: "Character" },
+  { tab: "greetings", label: "Greetings" },
+  { tab: "raw", label: "Raw JSON" },
+  { tab: "original", label: "Original" },
+];
+const LOREBOOK_TABS = CARD_TABS.filter((t) => t.tab === "raw" || t.tab === "original");
+
+/** The editor tabs of §5.2 for one card. The tab follows the selection; opening a field focuses it. */
+export function EditorTabs({ id }: { id: CardId }) {
+  const record = useCard(id);
+  const selection = useSelection();
+  const content = useRef<HTMLDivElement>(null);
+
+  const tabs = record?.kind === "lorebook" ? LOREBOOK_TABS : CARD_TABS;
+  const tab = tabs.some((t) => t.tab === selection.tab) ? selection.tab : tabs[0]!.tab;
+
+  // Bring the selected field into view once its tab (and, in the lorebook, its entry) has rendered.
+  useEffect(() => {
+    const path = selection.path;
+    if (path === undefined || !record) return;
+    const t = setTimeout(() => { if (content.current) focusField(content.current, path); }, 50);
+    return () => clearTimeout(t);
+  }, [selection.nonce, selection.path, record !== undefined, tab]);
+
+  if (!record) return <p role="status">Loading…</p>;
+  return (
+    <Tabs.Root className="editor-tabs" value={tab} onValueChange={(v) => selection.setTab(v as EditorTab)}>
+      <Tabs.List aria-label="Editor tabs" className="tab-list">
+        {tabs.map((t) => <Tabs.Trigger key={t.tab} value={t.tab}>{t.label}</Tabs.Trigger>)}
+      </Tabs.List>
+      <div ref={content}>
+        {tabs.map((t) => (
+          <Tabs.Content key={t.tab} value={t.tab}>
+            <ErrorBoundary name={t.label}>
+              {t.tab === "character" ? <CharacterTab id={id} />
+                : t.tab === "greetings" ? <GreetingsTab id={id} />
+                : t.tab === "raw" ? <RawJsonTab id={id} />
+                : <OriginalTab id={id} />}
+            </ErrorBoundary>
+          </Tabs.Content>
+        ))}
+      </div>
+    </Tabs.Root>
+  );
+}

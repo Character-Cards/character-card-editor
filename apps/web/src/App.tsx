@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EditorLock, Workspace, type LockChannel } from "@ccedit/workspace";
-import { WorkspaceProvider, broadcastLockChannel, pageLock, useCard, useSelection } from "./state/WorkspaceContext.tsx";
+import { WorkspaceProvider, broadcastLockChannel, pageLock, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
 import { Columns } from "./layout/Columns.tsx";
 import { StatusBar } from "./layout/StatusBar.tsx";
@@ -11,6 +11,7 @@ import { StorageBanner } from "./banners/StorageBanner.tsx";
 import { LockNotice } from "./banners/LockNotice.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Toolbar } from "./Toolbar.tsx";
+import { EditorTabs } from "./editor/EditorTabs.tsx";
 
 export interface AppProps {
   /** Tests pass a workspace over MemoryStore; the page passes none and Workspace.open() picks the store. */
@@ -60,11 +61,8 @@ export function App({ workspace: given, lock: givenLock }: AppProps) {
 
 function EditorArea() {
   const { current } = useSelection();
-  const record = useCard(current);
   if (current === undefined) return <p className="empty">Select a card in the list, or import one.</p>;
-  if (!record) return <p role="status">Loading…</p>;
-  const name = record.card.data && typeof record.card.data === "object" && !Array.isArray(record.card.data) ? record.card.data.name : undefined;
-  return <h2>{typeof name === "string" && name !== "" ? name : "(no name)"}</h2>;
+  return <EditorTabs key={current} id={current} />;
 }
 
 function SidePanel() {
