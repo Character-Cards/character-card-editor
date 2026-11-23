@@ -28,3 +28,7 @@ export {
 } from "./write/write.ts";
 export { splitPattern, patternProblem } from "./validate/pattern.ts";
 export { entryBaseText, entryBaseHash, baseField, cardBaseHash } from "./base-hash.ts";
+export {
+  FOLDER_META, FolderError, folderDigest, packFolder, unpackCard,
+  type FolderContainer, type FolderFiles, type FolderMeta, type FolderProblem, type FolderProblemCode,
+} from "./folder/index.ts";

@@ -27,6 +27,10 @@ describe("core purity", () => {
     });
   }
 
+  test("covers folder/", () => {
+    expect(files(src).map((f) => f.slice(src.length).replaceAll("\\", "/"))).toContain("folder/index.ts");
+  });
+
   test("a comment mention passes", () => {
     expect(violations("// V4 document. uses process. and Buffer\n/* window.x */\nconst a = 1;")).toEqual([]);
   });
