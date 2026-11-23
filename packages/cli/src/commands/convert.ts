@@ -189,7 +189,8 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
         // container the folder records (what pack's default writes) has no place for it, as for a direct output.
         const container = folderContainer(lifted.source.container);
         const refused = format !== "folder" ? pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target)
-          : pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, container, defaultTarget(container));
+          : pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, container, defaultTarget(container))
+            ?.replace("use --format png", "use upgrade or export --format png");
         if (refused) {
           items.push({ ...base, status: "failed", error: refused, changes: [] });
           continue;
@@ -248,7 +249,15 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
           container: folderContainer(lifted.source.container),
           ...(opts.provenance ? { source: { fileName: lifted.source.fileName, sha256: lifted.source.sha256 } } : {}),
         };
-        await writeFolder(plan, unpackCard(doc, lifted.kind, binaries, meta));
+        // A lorebook has no picture, but a PNG that holds one gives the lift an image: left out, and said so.
+        const { image: dropped, ...kept } = binaries;
+        if (lifted.kind === "lorebook" && dropped) {
+          item.changes = [...item.changes, {
+            id: "cli.folder:image", step: "write.binaries", kind: "loss", path: "image", before: "image", after: undefined, specRef: "phase 5 §2",
+            message: `The source picture (${dropped.length} bytes) has no place in a lorebook folder and was left out; the original file still has it.`,
+          }];
+        }
+        await writeFolder(plan, unpackCard(doc, lifted.kind, lifted.kind === "lorebook" ? kept : binaries, meta));
         item.output = plan.path;
         item.diagnostics = validate(doc, lifted.kind);
         continue;

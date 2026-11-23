@@ -86,6 +86,37 @@ describe("a picture is never dropped silently", () => {
   });
 });
 
+describe("a lorebook stored in a PNG", () => {
+  test("upgrade --format folder leaves the picture out and reports the loss; pack and diff then agree", async () => {
+    const w = await workspace();
+    const src = join(w.inDir, "lbook.png");
+    await writeFile(src, makePng([cardChunk("ccv3", { spec: "lorebook_v3", data: { name: "B", entries: [] } })]));
+    const dir = join(w.root, "folders");
+    const report = join(w.root, "r.json");
+    const up = await cliKeeping([src], "upgrade", src, "-o", dir, "--format", "folder", "--report", report);
+    expect(up.code).toBe(0);
+    const items = (JSON.parse(await readFile(report, "utf8")) as { items: { changes: { step: string; kind: string; path: string }[] }[] }).items;
+    expect(items[0]!.changes).toContainEqual(expect.objectContaining({ step: "write.binaries", kind: "loss", path: "image" }));
+    const folder = join(dir, "lbook.v4");
+    expect(await ls(folder)).not.toContain("picture.png");
+    const files = await treeFiles(dir);
+    const packed = await cliKeeping([src, ...files], "pack", folder, "-o", w.outDir);
+    expect(packed.code).toBe(0);
+    const out = (await treeFiles(w.outDir))[0]!;
+    expect((await cliKeeping([src, ...files, out], "diff", folder, out)).code).toBe(0);
+  });
+
+  test("unpack --image's refusal says to use upgrade or export --format png", async () => {
+    const w = await workspace();
+    const image = join(w.root, "face.png");
+    await writeFile(image, makePng([textChunk("Comment", "face")]));
+    const json = join(w.inDir, "four.json");
+    await v4File(json);
+    const r = await cliKeeping([json, image], "unpack", json, "-o", w.outDir, "--image", image);
+    expect(r.out).toContain("json output has no place for the picture; use upgrade or export --format png");
+  });
+});
+
 describe("--format folder, pack and diff keep a picture for every container", () => {
   test.each([["charx", "ccdefault"], ["apng", "apng"]])("a %s source round-trips: upgrade --format folder, pack, diff exit 0", async (kind) => {
     const w = await workspace();

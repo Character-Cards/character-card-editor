@@ -211,6 +211,11 @@ describe("a picture in a lorebook folder", () => {
     files.set("picture.png", makePng([]));
     expect(() => packFolder(files)).toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: "picture.png", code: "stray-file" })] }));
   });
+
+  test("unpackCard refuses a lorebook that has a picture, so core never writes such a folder", () => {
+    expect(() => unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: {}, image: makePng([]) }, { container: "png" }))
+      .toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: "image", code: "bad-marker" })] }));
+  });
 });
 
 describe("text files", () => {

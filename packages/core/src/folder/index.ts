@@ -213,7 +213,8 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     }
   }
 
-  if (binaries.image) files.set(PICTURE, binaries.image);
+  if (binaries.image && kind === "lorebook") problem("image", "bad-marker", "A lorebook has no picture, so a lorebook folder can't hold one (pack would not accept it).");
+  else if (binaries.image) files.set(PICTURE, binaries.image);
   for (const [key, bytes] of Object.entries(binaries.assets)) {
     const path = assetPath(key);
     if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".").`);
