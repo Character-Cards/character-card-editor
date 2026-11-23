@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  bodyText, EXCLUSIVE_PAIRS, getAt, type Json, joinList, knownDecorator, parseRun, serializeRun, splitList, withBodyText,
+  bodyText, EXCLUSIVE_PAIRS, getAt, isObject, type Json, joinList, knownDecorator, parseRun, serializeRun, splitList, withBodyText,
   type DecoratorRun, type KnownDecoratorName,
 } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
@@ -96,11 +96,11 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
         return false;
       }
       const latest = getAt(record.card, path);
-      if (typeof latest !== "string") {
-        setEditError("This entry's content is gone; nothing was written.");
+      if (!isObject(getAt(record.card, path.replace(/\/content$/, "")))) {
+        setEditError("This entry is gone; nothing was written.");
         return false;
       }
-      const before = latest;
+      const before = typeof latest === "string" ? latest : "";
       const next = serializeRun(change(parseRun(before)));
       setEditError(undefined);
       if (next !== before) await edit([{ op: "add", path, value: next }], label);

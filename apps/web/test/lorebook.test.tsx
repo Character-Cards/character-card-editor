@@ -318,20 +318,33 @@ describe("direct guards of the decorator form", () => {
     await waitFor(() => expect((screen.getByRole("textbox", { name: "Add decorator line" }) as HTMLInputElement).value).toBe(""));
   });
 
-  test("with no string at the content path (entry gone, or no content) nothing is written", async () => {
+  const guarded = async (path: string, entryId: Json | undefined, entries: unknown[]) => {
     const workspace = await openWorkspace();
-    const id = await importCard(workspace, v2Card({
-      character_book: { entries: [{ id: 1, keys: ["a"], content: "x", enabled: true, insertion_order: 0, extensions: {} },
-        { id: 2, keys: ["b"], enabled: true, insertion_order: 1, extensions: {} }] },
-    }));
+    const id = await importCard(workspace, v2Card({ character_book: { entries } }));
     const before = JSON.stringify((await workspace.card(id))!.card);
     const { DecoratorControls } = await import("../src/editor/lorebook/DecoratorControls.tsx");
     const user = userEvent.setup();
-    // No entry at the path (removed): no id and no content string there.
-    await renderWithWorkspace(workspace, <DecoratorControls id={id} path="/data/character_book/entries/5/content" entryId={undefined} content="" useRegex={false} readOnly={false} />);
+    await renderWithWorkspace(workspace, <DecoratorControls id={id} path={path} entryId={entryId} content="" useRegex={false} readOnly={false} />);
     await user.type(screen.getByRole("spinbutton", { name: "Depth" }), "4");
     await user.tab();
-    expect((await screen.findByRole("alert")).textContent).toMatch(/gone|moved/);
+    return { workspace, id, before };
+  };
+  const one = { id: 1, keys: ["a"], content: "x", enabled: true, insertion_order: 0, extensions: {} };
+
+  test("a moved entry (different id) is not written to", async () => {
+    const { workspace, id, before } = await guarded("/data/character_book/entries/0/content", 99, [one]);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/moved/);
     expect(JSON.stringify((await workspace.card(id))!.card)).toBe(before);
+  });
+
+  test("a removed entry (no object at the path) is not written to", async () => {
+    const { workspace, id, before } = await guarded("/data/character_book/entries/5/content", undefined, [one]);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/gone/);
+    expect(JSON.stringify((await workspace.card(id))!.card)).toBe(before);
+  });
+
+  test("an existing entry without content takes the edit", async () => {
+    const { workspace, id } = await guarded("/data/character_book/entries/0/content", 7, [{ id: 7, keys: ["a"], enabled: true, insertion_order: 0, extensions: {} }]);
+    await waitFor(async () => expect(await at(workspace, id, "/data/character_book/entries/0/content")).toBe("@@depth 4"));
   });
 });
