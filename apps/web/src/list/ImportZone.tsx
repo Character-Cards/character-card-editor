@@ -1,55 +1,157 @@
 import { useEffect, useRef, useState } from "react";
+import { Dialog } from "radix-ui";
 import type { CardId, ImportResult } from "@ccedit/workspace";
+import { formatBytes } from "../layout/StatusBar.tsx";
 import { useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { dropEntries, readDropped, type FolderFailure, type FolderFile } from "./drop-entries.ts";
+import { FOLDER_BATCH, folderSummary, pickFolderFiles } from "./folder.ts";
 
-interface Notice { key: string; kind: "failed" | "duplicate"; fileName: string; text: string; existing?: CardId }
+interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder"; fileName: string; text: string; existing?: CardId }
+interface Ask { need: number; free: number; answer: (go: boolean) => void }
 
 const isEditable = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [contenteditable='true']") !== null);
 
-/** Import by drop anywhere, the Import button (many files) or pasted JSON (§5.1). Never asks for write access. */
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Read `files` into memory; one that can't be read fails with its reason and the rest go on. */
+async function readFiles(files: readonly File[]): Promise<{ read: { name: string; bytes: Uint8Array }[]; failed: FolderFailure[] }> {
+  const read: { name: string; bytes: Uint8Array }[] = [];
+  const failed: FolderFailure[] = [];
+  for (const f of files) {
+    try {
+      read.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+    } catch (e) {
+      failed.push({ fileName: f.name, reason: `it couldn't be read: ${message(e)}` });
+    }
+  }
+  return { read, failed };
+}
+
+/** Import by drop anywhere (files or folders), the Import button (many files), Import folder… or pasted JSON (§5.1,
+ * phase 6 §3). Never asks for write access: folders come only from a webkitdirectory input or the drop entries API. */
 export function ImportZone() {
   const workspace = useWorkspace();
   const { readOnly } = useLock();
   const selection = useSelection();
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | undefined>();
+  const [summary, setSummary] = useState<string | undefined>();
+  const [asking, setAsking] = useState<Ask | undefined>();
+  const cancelled = useRef(false);
   const seq = useRef(0);
+
+  const failedNotices = (failed: readonly FolderFailure[]): Notice[] =>
+    failed.map((f) => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason }));
+
+  /** One importFiles call; its failures and duplicates become notices. */
+  const importBatch = async (files: { name: string; bytes: Uint8Array }[]): Promise<ImportResult> => {
+    let result: ImportResult;
+    try {
+      result = await workspace.importFiles(files);
+    } catch (e) {
+      result = { imported: [], duplicates: [], failed: files.map((f) => ({ fileName: f.name, reason: message(e) })) };
+    }
+    const next: Notice[] = [
+      ...failedNotices(result.failed),
+      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: d.fileName, text: "is already in the workspace", existing: d.existing })),
+    ];
+    if (next.length) setNotices((n) => [...n, ...next]);
+    return result;
+  };
+
+  const readOnlyNotices = (names: readonly string[]) =>
+    setNotices((n) => [...n, ...failedNotices(names.map((fileName) => ({ fileName, reason: "this tab is read-only" })))]);
 
   const run = async (files: { name: string; bytes: Uint8Array }[]) => {
     if (files.length === 0) return;
     if (readOnly) {
-      setNotices((n) => [...n, ...files.map((f): Notice => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.name, text: "this tab is read-only" }))]);
+      readOnlyNotices(files.map((f) => f.name));
       return;
     }
     setBusy(true);
     let result: ImportResult;
     try {
-      result = await workspace.importFiles(files);
-    } catch (e) {
-      result = { imported: [], duplicates: [], failed: files.map((f) => ({ fileName: f.name, reason: e instanceof Error ? e.message : String(e) })) };
+      result = await importBatch(files);
     } finally {
       setBusy(false);
     }
-    const next: Notice[] = [
-      ...result.failed.map((f): Notice => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason })),
-      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: d.fileName, text: "is already in the workspace", existing: d.existing })),
-    ];
-    if (next.length) setNotices((n) => [...n, ...next]);
     const first = result.imported[0];
     if (first !== undefined) selection.selectCard(first);
   };
 
-  const fromFiles = async (list: FileList | null) => {
+  const fromFiles = async (list: FileList | readonly File[] | null) => {
     const files = [...(list ?? [])];
     await run(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
   };
 
-  // Stable listeners that always see the latest run().
-  const latest = useRef({ fromFiles, run });
-  latest.current = { fromFiles, run };
+  /** Resolves true when the cards fit in storage, or the person chose to go on anyway. No figure (memory mode): true. */
+  const fitsOrAsk = async (need: number): Promise<boolean> => {
+    let usage: { used: number; quota: number } | undefined;
+    try {
+      usage = await workspace.usage();
+    } catch {
+      usage = undefined;
+    }
+    if (usage === undefined || need <= usage.quota - usage.used) return true;
+    const free = Math.max(0, usage.quota - usage.used);
+    return new Promise((answer) => setAsking({ need, free, answer }));
+  };
+
+  /** §3: the folder's card files in batches of FOLDER_BATCH, with progress, Cancel (before the next batch) and a summary. */
+  const fromFolder = async (found: readonly FolderFile[], unreadable: readonly FolderFailure[] = []) => {
+    const pick = pickFolderFiles(found);
+    if (readOnly) {
+      readOnlyNotices([...unreadable.map((f) => f.fileName), ...pick.cards.map((f) => f.name)]);
+      return;
+    }
+    setSummary(undefined);
+    const folderNotices = pick.cardFolders.map((folder): Notice => ({ key: `n${++seq.current}`, kind: "card-folder", fileName: folder, text: "" }));
+    const start = [...failedNotices(unreadable), ...folderNotices];
+    if (start.length) setNotices((n) => [...n, ...start]);
+    if (!(await fitsOrAsk(pick.cards.reduce((n, f) => n + f.size, 0)))) {
+      setSummary("Nothing was imported.");
+      return;
+    }
+    const tally = { imported: 0, duplicates: 0, failed: unreadable.length, skipped: pick.skipped };
+    const total = pick.cards.length;
+    let done = 0;
+    let first: CardId | undefined;
+    cancelled.current = false;
+    setBusy(true);
+    try {
+      while (done < total && !cancelled.current) {
+        const batch = pick.cards.slice(done, done + FOLDER_BATCH);
+        setProgress({ done: done + batch.length, total });
+        const { read, failed } = await readFiles(batch);
+        if (failed.length) setNotices((n) => [...n, ...failedNotices(failed)]);
+        const result = read.length ? await importBatch(read) : { imported: [], duplicates: [], failed: [] };
+        tally.imported += result.imported.length;
+        tally.duplicates += result.duplicates.length;
+        tally.failed += failed.length + result.failed.length;
+        first ??= result.imported[0];
+        done += batch.length;
+      }
+    } finally {
+      setBusy(false);
+      setProgress(undefined);
+    }
+    setSummary(`${done < total ? `Cancelled after ${done} of ${total} files. ` : ""}${folderSummary(tally)}`);
+    if (first !== undefined) selection.selectCard(first);
+  };
+
+  const fromDrop = async (entries: { entry: FileSystemEntry | null; name: string }[]) => {
+    const { files, failed } = await readDropped(entries);
+    await fromFolder(files, failed);
+  };
+
+  // Stable listeners that always see the latest handlers.
+  const latest = useRef({ fromFiles, fromDrop, run });
+  latest.current = { fromFiles, fromDrop, run };
 
   useEffect(() => {
     let depth = 0;
@@ -58,11 +160,14 @@ export function ImportZone() {
     const onLeave = (e: DragEvent) => { if (hasFiles(e) && --depth <= 0) { depth = 0; setDragging(false); } };
     const onOver = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };
     const onDrop = (e: DragEvent) => {
-      if (!e.dataTransfer?.files.length) return;
+      if (!e.dataTransfer?.files.length && !e.dataTransfer?.items?.length) return;
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      void latest.current.fromFiles(e.dataTransfer.files);
+      // Entries must be taken during the event. A folder, or an item with no entry, goes the folder way.
+      const entries = dropEntries(e.dataTransfer.items);
+      if (entries?.some(({ entry }) => entry === null || entry.isDirectory)) void latest.current.fromDrop(entries);
+      else void latest.current.fromFiles(e.dataTransfer.files);
     };
     const onPaste = (e: ClipboardEvent) => {
       if (isEditable(e.target)) return;
@@ -86,6 +191,10 @@ export function ImportZone() {
   }, []);
 
   const dismiss = (key: string) => setNotices((n) => n.filter((x) => x.key !== key));
+  const answer = (go: boolean) => {
+    asking?.answer(go);
+    setAsking(undefined);
+  };
 
   return (
     <div className="import-zone">
@@ -95,15 +204,41 @@ export function ImportZone() {
       <input ref={input} type="file" multiple hidden data-testid="import-input" aria-label="Import card files"
         accept=".json,.png,.apng,.charx,application/json,image/png"
         onChange={(e) => { const files = e.target.files; void fromFiles(files).then(() => { e.target.value = ""; }); }} />
-      <span className="hint">or drop files anywhere, or paste card JSON</span>
+      <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy}>Import folder…</button>
+      {/* webkitdirectory picks a folder read-only; React has no prop for it, so it is set as an attribute. */}
+      <input ref={(el) => { folderInput.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden
+        data-testid="import-folder-input" aria-label="Import a folder of cards" disabled={readOnly}
+        onChange={(e) => {
+          const target = e.target;
+          const found = [...(target.files ?? [])].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+          target.value = "";
+          void fromFolder(found);
+        }} />
+      <span className="hint">or drop files or folders anywhere, or paste card JSON</span>
+      {progress !== undefined && (
+        <p role="status" className="import-progress">
+          Importing {progress.done} of {progress.total}…{" "}
+          <button type="button" onClick={() => { cancelled.current = true; }}>Cancel</button>
+        </p>
+      )}
+      {summary !== undefined && progress === undefined && (
+        <p role="status" className="import-summary">
+          <span>{summary}</span>{" "}
+          <button type="button" className="link" onClick={() => setSummary(undefined)}>Dismiss</button>
+        </p>
+      )}
       {notices.length > 0 && (
         <ul className="import-notices" aria-label="Import problems">
           {notices.map((n) => (
             <li key={n.key} className={`notice notice-${n.kind}`}>
               <span aria-hidden="true">{n.kind === "failed" ? "✖" : "ℹ"}</span>{" "}
-              <span>
-                <strong>{n.fileName}</strong> {n.kind === "failed" ? `couldn't be imported: ${n.text}` : n.text}
-              </span>
+              {n.kind === "card-folder" ? (
+                <span><strong>{n.fileName}</strong>: a card folder — pack it with <code>ccedit pack</code></span>
+              ) : (
+                <span>
+                  <strong>{n.fileName}</strong> {n.kind === "failed" ? `couldn't be imported: ${n.text}` : n.text}
+                </span>
+              )}
               {n.existing !== undefined && (
                 <button type="button" className="link" onClick={() => selection.selectCard(n.existing)}>Show</button>
               )}
@@ -112,7 +247,23 @@ export function ImportZone() {
           ))}
         </ul>
       )}
-      {dragging && <div className="drop-overlay" aria-hidden="true">Drop files to import</div>}
+      {dragging && <div className="drop-overlay" aria-hidden="true">Drop files or folders to import</div>}
+      <Dialog.Root open={asking !== undefined} onOpenChange={(open) => { if (!open) answer(false); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay" />
+          <Dialog.Content className="dialog">
+            <Dialog.Title>These cards may not fit</Dialog.Title>
+            <Dialog.Description>
+              The folder's cards come to {formatBytes(asking?.need ?? 0)}, and this browser's storage has about{" "}
+              {formatBytes(asking?.free ?? 0)} free. Cards that don't fit fail and are listed; the rest are imported.
+            </Dialog.Description>
+            <div className="dialog-buttons">
+              <button type="button" onClick={() => answer(false)}>Stop</button>
+              <button type="button" onClick={() => answer(true)}>Import anyway</button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

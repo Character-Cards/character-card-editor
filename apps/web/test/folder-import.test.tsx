@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ImportZone } from "../src/list/ImportZone.tsx";
+import { encode, openWorkspace, renderReadOnly, renderWithWorkspace, v1Card, v2Card } from "./helpers.tsx";
+
+afterEach(() => vi.restoreAllMocks());
+
+/** A File as a webkitdirectory input gives it: webkitRelativePath is the path under (and including) the picked folder. */
+function picked(path: string, content: Uint8Array | string = "x"): File {
+  const file = new File([content as BlobPart], path.slice(path.lastIndexOf("/") + 1));
+  Object.defineProperty(file, "webkitRelativePath", { value: path });
+  return file;
+}
+const card = (path: string, name: string) => picked(path, encode(v1Card(name)));
+const folderInput = () => screen.getByTestId("import-folder-input") as HTMLInputElement;
+const summary = () => screen.findByText(/^(Cancelled after \d+ of \d+ files\. )?Imported \d+ cards?;/);
+
+async function setup() {
+  const workspace = await openWorkspace();
+  await renderWithWorkspace(workspace, <ImportZone />);
+  return { workspace, user: userEvent.setup() };
+}
+
+describe("Import folder…", () => {
+  test("is a read-only directory input beside Import", async () => {
+    await setup();
+    const input = folderInput();
+    expect(input.type).toBe("file");
+    expect(input.hasAttribute("webkitdirectory")).toBe(true);
+    expect(input.multiple).toBe(true);
+    expect(screen.getByRole("button", { name: "Import folder…" })).toHaveProperty("disabled", false);
+  });
+
+  test("imports the cards, skips and lists the rest, and sums it up", async () => {
+    const { workspace, user } = await setup();
+    await workspace.importFiles([{ name: "old.json", bytes: encode(v1Card("Dup")) }]);
+    await user.upload(folderInput(), [
+      card("lib/b.json", "Bee"),
+      card("lib/sub/a.json", "Ay"),
+      picked("lib/dup.json", encode(v1Card("Dup"))),
+      picked("lib/broken.json", "{ not json"),
+      picked("lib/.DS_Store"),
+      picked("lib/readme.txt"),
+      picked("lib/Aria.v4/ccedit-folder.json", "{}"),
+      picked("lib/Aria.v4/card.json", "{}"),
+    ]);
+    expect((await summary()).textContent).toBe("Imported 2 cards; 1 already in the workspace; 1 failed; 4 other files skipped");
+    const names = (await workspace.summaries()).map((s) => s.name).sort();
+    expect(names).toEqual(["Ay", "Bee", "Dup"]);
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(within(problems).getByText(/a card folder — pack it with/).closest("li")!.textContent).toMatch(/lib\/Aria\.v4: a card folder — pack it with ccedit pack/);
+    expect(within(problems).getByText("broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
+    expect(within(problems).getByText("dup.json").closest("li")!.textContent).toMatch(/is already in the workspace/);
+    expect(folderInput().value).toBe("");
+  });
+
+  test("reads and imports in batches of 20, in path order, with a progress line; Cancel stops before the next batch", async () => {
+    const { workspace, user } = await setup();
+    const files = Array.from({ length: 45 }, (_, i) => card(`many/c${String(i).padStart(2, "0")}.json`, `Card ${i}`));
+    const real = workspace.importFiles.bind(workspace);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => {
+      await gate;
+      return real(batch);
+    });
+    await user.upload(folderInput(), [...files].reverse());
+    expect((await screen.findByText("Importing 20 of 45…")).getAttribute("role")).toBe("status");
+    expect(screen.getByRole("button", { name: "Import folder…" })).toHaveProperty("disabled", true);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    act(() => release());
+    expect((await summary()).textContent).toBe("Cancelled after 20 of 45 files. Imported 20 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![0].map((f) => f.name)).toEqual(files.slice(0, 20).map((f) => f.name));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  test("without Cancel every batch runs: 20, 20 and 5", async () => {
+    const { workspace, user } = await setup();
+    const spy = vi.spyOn(workspace, "importFiles");
+    await user.upload(folderInput(), Array.from({ length: 45 }, (_, i) => card(`many/c${String(i).padStart(2, "0")}.json`, `Card ${i}`)));
+    expect((await summary()).textContent).toBe("Imported 45 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(spy.mock.calls.map((c) => c[0].length)).toEqual([20, 20, 5]);
+  });
+
+  test("a file that can't be read fails with its reason and the import goes on", async () => {
+    const { user } = await setup();
+    const bad = card("lib/bad.json", "Bad");
+    Object.defineProperty(bad, "arrayBuffer", { value: () => Promise.reject(new Error("the disk went away")) });
+    await user.upload(folderInput(), [bad, card("lib/good.json", "Good")]);
+    expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped");
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(within(problems).getByText("bad.json").closest("li")!.textContent).toMatch(/couldn't be imported: it couldn't be read: the disk went away/);
+  });
+
+  test("when the cards may not fit in storage, a dialog asks first: Stop imports nothing", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    const spy = vi.spyOn(workspace, "importFiles");
+    await user.upload(folderInput(), [card("lib/a.json", "Ay"), card("lib/b.json", "Bee")]);
+    const dialog = await screen.findByRole("dialog", { name: "These cards may not fit" });
+    expect(dialog.textContent).toMatch(/this browser's storage has about 10 B free/);
+    await user.click(within(dialog).getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Nothing was imported.")).toBeTruthy();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test("…and Import anyway goes on", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    await user.upload(folderInput(), [card("lib/a.json", "Ay"), card("lib/b.json", "Bee")]);
+    await user.click(within(await screen.findByRole("dialog", { name: "These cards may not fit" })).getByRole("button", { name: "Import anyway" }));
+    expect((await summary()).textContent).toBe("Imported 2 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+  });
+
+  test("enough room, or no figure (memory mode): no dialog", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 0, quota: 10_000_000 });
+    await user.upload(folderInput(), [card("lib/a.json", "Ay")]);
+    expect((await summary()).textContent).toMatch(/^Imported 1 card;/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("read-only: Import folder… is disabled", async () => {
+    const workspace = await openWorkspace();
+    await renderReadOnly(workspace, <ImportZone />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import folder…" })).toHaveProperty("disabled", true));
+    expect(folderInput().disabled).toBe(true);
+  });
+});
+
+// The drop entries API (FileSystemEntry), faked: jsdom has none.
+type Fake = { isFile: boolean; isDirectory: boolean; name: string; fullPath: string; file?: unknown; createReader?: unknown };
+const fileEntry = (path: string, file: File): Fake => ({
+  isFile: true, isDirectory: false, name: file.name, fullPath: `/${path}`, file: (ok: (f: File) => void) => ok(file),
+});
+const dirEntry = (path: string, children: Fake[]): Fake => ({
+  isFile: false, isDirectory: true, name: path.slice(path.lastIndexOf("/") + 1), fullPath: `/${path}`,
+  // readEntries hands out a few entries per call, then [] (as browsers do).
+  createReader: () => {
+    let at = 0;
+    return { readEntries: (ok: (e: Fake[]) => void) => { const part = children.slice(at, at + 2); at += 2; ok(part); } };
+  },
+});
+const plain = (name: string, value: unknown) => new File([encode(value) as BlobPart], name);
+
+function drop(items: { entry: Fake | null; file: File | null }[]) {
+  const dataTransfer = {
+    types: ["Files"],
+    files: items.map((i) => i.file).filter((f): f is File => f !== null),
+    items: items.map((i) => ({ kind: "file", webkitGetAsEntry: () => i.entry, getAsFile: () => i.file })),
+  };
+  const e = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "dataTransfer", { value: dataTransfer });
+  act(() => void window.dispatchEvent(e));
+  return e;
+}
+
+describe("dropping a folder", () => {
+  test("walks the folder through directory readers and imports as Import folder… does", async () => {
+    const { workspace } = await setup();
+    const folder = dirEntry("lib", [
+      fileEntry("lib/a.json", plain("a.json", v1Card("Ay"))),
+      fileEntry("lib/.DS_Store", plain(".DS_Store", "")),
+      dirEntry("lib/sub", [fileEntry("lib/sub/b.json", plain("b.json", v1Card("Bee"))), fileEntry("lib/sub/c.txt", plain("c.txt", ""))]),
+      dirEntry("lib/Aria.v4", [fileEntry("lib/Aria.v4/ccedit-folder.json", plain("ccedit-folder.json", {})), fileEntry("lib/Aria.v4/card.json", plain("card.json", {}))]),
+      fileEntry("lib/d.json", plain("d.json", v1Card("Dee"))),
+    ]);
+    const e = drop([{ entry: folder, file: new File([], "lib") }]);
+    expect(e.defaultPrevented).toBe(true);
+    expect((await summary()).textContent).toBe("Imported 3 cards; 0 already in the workspace; 0 failed; 4 other files skipped");
+    expect((await workspace.summaries()).map((s) => s.name).sort()).toEqual(["Ay", "Bee", "Dee"]);
+    expect(screen.getByText(/a card folder — pack it with/).closest("li")!.textContent).toMatch(/lib\/Aria\.v4: a card folder/);
+  });
+
+  test("an item the browser gives no entry for is reported; the rest of the drop goes on", async () => {
+    const { workspace } = await setup();
+    drop([
+      { entry: null, file: new File([], "Mystery") },
+      { entry: dirEntry("lib", [fileEntry("lib/a.json", plain("a.json", v1Card("Ay")))]), file: new File([], "lib") },
+    ]);
+    expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped");
+    expect(screen.getByText("Mystery").closest("li")!.textContent).toMatch(/couldn't be imported: not a file or folder this browser can read/);
+    expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Ay"]);
+  });
+
+  test("dropped files (no folder) still import as before, with no summary line", async () => {
+    const { workspace } = await setup();
+    const spy = vi.spyOn(workspace, "importFiles");
+    const a = plain("aria.json", v2Card());
+    drop([{ entry: fileEntry("aria.json", a), file: a }]);
+    await waitFor(async () => expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Aria"]));
+    expect(spy.mock.calls.map((c) => c[0].map((f) => f.name))).toEqual([["aria.json"]]);
+    expect(screen.queryByText(/^Imported/)).toBeNull();
+  });
+
+  test("a failing directory reader fails that folder with its reason", async () => {
+    await setup();
+    const broken: Fake = { ...dirEntry("lib/locked", []), createReader: () => ({ readEntries: (_ok: unknown, fail: (e: Error) => void) => fail(new Error("permission denied")) }) };
+    drop([{ entry: dirEntry("lib", [broken, fileEntry("lib/a.json", plain("a.json", v1Card("Ay")))]), file: new File([], "lib") }]);
+    expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped");
+    expect(screen.getByText("lib/locked").closest("li")!.textContent).toMatch(/couldn't be imported: the folder couldn't be read: permission denied/);
+  });
+});
