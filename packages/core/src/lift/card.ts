@@ -1,5 +1,5 @@
 import {
-  clone, deepEqual, dictOf, indexedNulls, INDEXED_LISTS, isObject, listed, withoutNulls, type Json, type JsonObject,
+  clone, deepEqual, dictOf, indexedNulls, INDEXED_LISTS, isObject, listed, own, withoutNulls, type Json, type JsonObject,
 } from "../json.ts";
 import { pointer, setOrRemove } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
@@ -32,7 +32,7 @@ const WRAPPER_KEYS = ["spec", "spec_version", "data"];
 export function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const data: JsonObject = {};
   for (const [k, v] of Object.entries(card)) {
-    if (V1_FIELDS.includes(k)) data[k] = clone(v);
+    if (V1_FIELDS.includes(k)) own(data, k, clone(v));
     else keepOriginal(data, pointer(k), clone(v));
   }
   rec.add({ step: "v1-to-v2", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. D",
@@ -76,7 +76,7 @@ function copyData(src: JsonObject, rec: Recorder, base: string): JsonObject {
   const nulls: string[] = [];
   for (const [k, v] of Object.entries(src)) {
     if (v === null && V4_FIELDS.has(k)) nulls.push(k);
-    else data[k] = clone(v);
+    else own(data, k, clone(v));
   }
   if (nulls.length) {
     rec.add({ step: "nulls-and-types", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "§2.3",
@@ -149,8 +149,8 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder): void {
     return;
   }
   if (isObject(notes) && Object.keys(locales).length === 0) {
-    const own = (typeof data.language === "string" ? data.language : "").split("-")[0]!;
-    const lifted = liftedNotes(notes, own);
+    const ownLang = (typeof data.language === "string" ? data.language : "").split("-")[0]!;
+    const lifted = liftedNotes(notes, ownLang);
     Object.assign(locales, lifted.locales);
     if (lifted.shown !== undefined && lifted.shown !== data.creator_notes) data.creator_notes = lifted.shown;
     rec.add({ step: "notes-multilingual", kind: "mechanical", path: "/data/localizations", before: notes, after: lifted.locales,
@@ -246,11 +246,11 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObj
   const ext: JsonObject = {};
   for (const [k, v] of Object.entries(extIn)) {
     if (!STANDARD_EXT.has(k)) {
-      ext[k] = v;
+      own(ext, k, v);
       continue;
     }
     const val: Json = k === "localizations" && isObject(v) ? { ...v, locales: indexedNulls(v.locales) ?? null } : v;
-    if (val !== null) ext[k] = withoutNulls(val);
+    if (val !== null) own(ext, k, withoutNulls(val));
   }
   data.extensions = ext;
 
@@ -263,7 +263,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObj
   delete ext.localizations;
   if (typeof home.language === "string" && home.language.trim()) data.language = home.language.trim();
   const locales: JsonObject = {};
-  for (const [tag, found] of Object.entries(dictOf(home.locales))) if (isObject(found)) locales[tag] = { ...found };
+  for (const [tag, found] of Object.entries(dictOf(home.locales))) if (isObject(found)) own(locales, tag, { ...found });
   for (const key of V4_STANDARD) {
     if (ext[key] !== undefined && ext[key] !== null) {
       const had = data[key];

@@ -1,4 +1,4 @@
-import { clone, dictOf, isIdLike, isObject, listed, withoutNulls, type JsonObject } from "../json.ts";
+import { clone, dictOf, isIdLike, isObject, listed, own, withoutNulls, type JsonObject } from "../json.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { v4Entry } from "./entry.ts";
 
@@ -32,7 +32,7 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
     if (!(key in book)) continue;
     const v = book[key]!;
     if (v === null) delete book[key];
-    else book[key] = withoutNulls(v);
+    else own(book, key, withoutNulls(v));
   }
   book.extensions = dictOf(book.extensions);
   return book;

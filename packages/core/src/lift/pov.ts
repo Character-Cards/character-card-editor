@@ -1,4 +1,4 @@
-import { isObject, string, type Json, type JsonObject } from "../json.ts";
+import { isObject, own, string, type Json, type JsonObject } from "../json.ts";
 import { languageTag } from "../text.ts";
 
 const POV_TAGS: readonly (readonly [string, string])[] = [["female pov", "female"], ["male pov", "male"]];
@@ -28,14 +28,14 @@ export function readPov(tags: readonly string[], pov: Json | undefined): JsonObj
 
 /** lifted_notes (§13.2 step 4): locales from a creator_notes_multilingual map, and the text for the card's own
  * language (`own`, a primary subtag; "" for none). */
-export function liftedNotes(notes: JsonObject, own: string): { locales: JsonObject; shown: string | undefined } {
+export function liftedNotes(notes: JsonObject, ownLang: string): { locales: JsonObject; shown: string | undefined } {
   const locales: JsonObject = {};
   let shown: string | undefined;
   for (const [code, text] of Object.entries(notes)) {
     const tag = languageTag(code);
     if (!tag || !string(text)) continue;
-    if (own && tag.toLowerCase() === own.toLowerCase()) shown = string(text);
-    else locales[tag] = { creator_notes: text };
+    if (ownLang && tag.toLowerCase() === ownLang.toLowerCase()) shown = string(text);
+    else own(locales, tag, { creator_notes: text });
   }
   return { locales, shown };
 }

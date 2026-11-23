@@ -1,4 +1,4 @@
-import { clone, dictOf, isObject, type Json, type JsonObject } from "../json.ts";
+import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../json.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { decoratorName, escapeItem, gatherV3, joinContent, joinList, splitV4 } from "../decorators.ts";
@@ -62,9 +62,9 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
                 ? Object.keys(found).filter((k) => k === "secondary_keys" || k === "additional_keys").at(-1)
                 : undefined;
               keepOriginal(entry, name ? pointer("extensions", "localizations", tag, name) : pointer("localizations", tag, "additional_keys"), keys!);
-              locales[tag] = rest;
+              own(locales, tag, rest);
               moved = true;
-            } else locales[tag] = loc;
+            } else own(locales, tag, loc);
           }
           if (moved) {
             entry.localizations = locales;

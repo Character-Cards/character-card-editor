@@ -50,7 +50,11 @@ function LocalePane({ id, tag, data, loc, readOnly }: { id: CardId; tag: string;
   const hasOrigin = typeof meta.origin === "string" && meta.origin !== "";
   const setField = (key: string, label: string) => (v: string) =>
     commit((card) => setDeep(card, localeSegs(tag, ...key.split(".")), v === "" ? undefined : v, LOCALE_KEEP), `Edit ${tag} ${label.toLowerCase()}`);
-  const mark = (key: string, label: string, index?: number) => run(() => commit((card) => markCardOps(card, tag, key, index), `Mark ${tag} ${label.toLowerCase()} as up to date`));
+  const mark = (key: string, label: string, index?: number) => run(() => commit((card) => {
+    const ops = markCardOps(card, tag, key, index);
+    if (!ops.length && !dictOf(dictOf(dictOf(dictOf(card.data).localizations)[tag]).meta).origin) throw new Error("Say who made this translation first.");
+    return ops;
+  }, `Mark ${tag} ${label.toLowerCase()} as up to date`));
   const remove = () => run(() => commit((card) => {
     const all = dictOf(dictOf(card.data).localizations);
     if (!Object.hasOwn(all, tag)) return [];
@@ -126,6 +130,7 @@ export function LocalesTab({ id }: { id: CardId }) {
   const commit = useFreshEdit(id);
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
+  const [langProblem, setLangProblem] = useState<string | undefined>();
   if (!record) return <p role="status">Loading…</p>;
   const data = dictOf(record.card.data);
   const tags = localeTags(data);
@@ -153,12 +158,13 @@ export function LocalesTab({ id }: { id: CardId }) {
         onCommit={(v) => commit((card) => {
           const next = v.trim() === "" ? undefined : (languageTag(v) ?? v.trim());
           if (next !== undefined && localeTags(dictOf(card.data)).some((t) => t.toLowerCase() === next.toLowerCase())) {
-            setProblem(`There is already a ${next} locale.`);
+            setLangProblem(`There is already a ${next} locale.`);
             return [];
           }
-          setProblem(undefined);
+          setLangProblem(undefined);
           return setDeep(card, ["data", "language"], next, 1);
         }, "Set base language")} />
+      {langProblem && <p className="inline-error" role="alert" data-testid="language-problem">{langProblem}</p>}
       {language !== "" && languageTag(language) === null && <p className="inline-error">"{language}" isn't a language tag.</p>}
       {tags.length === 0 && <p className="empty">No translations.</p>}
       {tags.map((tag) => <LocalePane key={tag} id={id} tag={tag} data={data} loc={dictOf(dictOf(data.localizations)[tag])} readOnly={readOnly} />)}

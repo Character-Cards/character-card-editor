@@ -1,4 +1,4 @@
-import { clone, dictOf, isIdLike, isObject, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
+import { clone, dictOf, isIdLike, isObject, own, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { macros } from "../text.ts";
 import { decoratorName, decoratorValue, gatherV3, joinContent, joinList, splitV4, withoutDecorators } from "../decorators.ts";
@@ -40,7 +40,7 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
       nulls.push(k);
       continue;
     }
-    e[k] = ENTRY_FIELDS.has(k) && k !== "extensions" ? withoutNulls(v) : v;
+    own(e, k, ENTRY_FIELDS.has(k) && k !== "extensions" ? withoutNulls(v) : v);
   }
   if (nulls.length) {
     rec.add({ step: "nulls-and-types", kind: "info", path, before: undefined, after: undefined, specRef: "§2.3",
@@ -227,7 +227,7 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
           continue;
         }
         const loc: JsonObject = {};
-        for (const [k, v] of Object.entries(found)) loc[k === "secondary_keys" ? "additional_keys" : k] = v;
+        for (const [k, v] of Object.entries(found)) own(loc, k === "secondary_keys" ? "additional_keys" : k, v);
         if (typeof loc.content === "string") loc.content = macros(withoutDecorators(loc.content));
         held = { ...held, [tag]: loc };
       }

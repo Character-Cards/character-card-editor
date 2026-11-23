@@ -253,7 +253,10 @@ describe("base language", () => {
     await user.clear(lang);
     await user.type(lang, "FR");
     await user.click(screen.getByRole("textbox", { name: "New locale" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("There is already a fr locale.");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("There is already a fr locale.");
+    expect(alert.closest(".field-row")).toBeNull();
+    expect(alert.previousElementSibling?.getAttribute("data-path")).toBe("/data/language");
     expect(await at(workspace, id, "/data/language")).toBe("en");
   });
 });

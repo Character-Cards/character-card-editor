@@ -62,7 +62,7 @@ export function indexedNulls(locales: Json | undefined): Json | undefined {
     const meta = loc.meta;
     if (isObject(meta) && isObject(meta.base_hashes)) {
       const hashes: JsonObject = {};
-      for (const [k, v] of Object.entries(meta.base_hashes)) hashes[k] = isIndexed(k) && Array.isArray(v) ? nullsToEmpty(v) : v;
+      for (const [k, v] of Object.entries(meta.base_hashes)) own(hashes, k, isIndexed(k) && Array.isArray(v) ? nullsToEmpty(v) : v);
       loc.meta = { ...meta, base_hashes: hashes };
     }
     own(out, tag, loc);
