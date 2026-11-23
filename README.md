@@ -20,7 +20,8 @@ node packages/cli/dist/main.js --help
 ```
 
 The build is plain `tsc`: the CLI and the core ship tsc-emitted JavaScript. The `ccedit` bin is
-`packages/cli/dist/main.js`.
+`packages/cli/dist/main.js`. In this README, `ccedit` means `node packages/cli/dist/main.js`; to have a `ccedit`
+command, define a shell alias such as `alias ccedit="node $PWD/packages/cli/dist/main.js"` from the repository root.
 
 ## Commands
 
@@ -36,9 +37,19 @@ ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--guesses
 - **validate** checks V4 files, as they are, against the Card V4 schema and the lint rules.
 - **upgrade** lifts each card to V4 and writes it to `-o <dir>` (created if missing, and may be the inputs' own
   folder, since outputs never share a name with their source). `--format same` (the default) keeps the input's
-  container; lorebooks are always written as JSON. `--target v4` is the only target in phase 1 (`--target`
-  and `--decisions` are accepted but refused for anything else).
+  container, except that an `.apng` input is written as `.v4.png`; lorebooks are always written as JSON.
+  `--target v4` is the only target in phase 1 (`--target` is refused for anything else), and `--decisions` is
+  refused in phase 1.
 - `-r` reads directories recursively; without it, only the files directly inside are read.
+- Inputs are files and directories. There is no built-in glob: patterns such as `cards/*.png` are expanded by your
+  shell. On Windows `cmd`, which doesn't expand them, pass directories instead.
+- Files found in a directory keep their sub-folders under `-o` (`upgrade -r lib -o out` writes
+  `lib/a/Alice.json` as `out/a/Alice.v4.json`), so cards with the same name in different folders don't collide;
+  files named directly go straight into `-o`. If two cards would still be written to one name (for example
+  `Alice.png` and `Alice.json` with `--format json`), those two fail, naming both, and the rest are written.
+- Earlier ccedit outputs found in a directory are skipped, not upgraded again (one line each), so
+  `upgrade lib -o lib` can be re-run with `--force` to replace its earlier outputs. A file you name directly is
+  always treated as an input, and protected as one.
 
 Exit codes:
 
@@ -60,7 +71,9 @@ Every change an upgrade makes is recorded with its kind:
   SillyTavern's own lorebook settings, RisuAI scripts). By default `upgrade` skips such cards and exits 2. Use
   `--guesses accept` to keep the readings, or `--guesses reject` to undo them;
 - **loss:** something that cannot be carried, such as a value of the wrong type. It is kept under
-  `extensions.ccedit.original` in the output;
+  `extensions.ccedit.original` in the output. A file the output format has no place for (a CHARX's extra files
+  written as JSON, the picture of a PNG written as JSON, bytes after a PNG's end) is recorded as a loss too; the
+  original file still has it;
 - **info:** anything else worth knowing.
 
 Keys under `extensions.ccedit.original`: on the card, they are JSON Pointers from the root of the source file
@@ -75,9 +88,13 @@ converter version), unless you pass `--no-provenance`.
 - `--force` replaces only earlier ccedit outputs: files carrying `extensions.ccedit.source`, and ccedit
   reports. Outputs written with `--no-provenance` therefore can't be force-replaced later. `--force` never
   applies to inputs.
-- Without `--force`, an existing output stops the run. Outputs are created by linking an exclusive temporary file
-  into place, never by a replacing write, so writing needs a filesystem with hard links.
-- SillyTavern scripts with `runOnEdit: true` stay unconverted (Appendix F.3 of the spec).
+- Without `--force`, an existing output stops the run, and outputs are created by linking an exclusive temporary
+  file into place, never by a replacing write. On a filesystem without hard links an exclusive copy is used
+  instead; where neither works, that card fails with a message saying so.
+- **PNG output carries only the `ccv4` chunk.** Readers that know only V2/V3 (for example SillyTavern) will not
+  import an upgraded PNG until the V4 + V3.1 companion target ships in phase 3. Keep the originals for them.
+- **Most real SillyTavern regex scripts stay unconverted.** A script with `runOnEdit: true` has no V4 equivalent
+  (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
 - Differences between this converter and the Python reference that were accepted on purpose are listed in
   `fixtures/golden/DIFFERENCES.md`.
 
@@ -88,15 +105,16 @@ packages/core/src/
   json.ts patch.ts model.ts recorder.ts text.ts decorators.ts errors.ts detect.ts version.ts
   assets.ts                    asset helpers
   container/                   png.ts (tEXt, APNG-safe), unpack.ts (JSON, PNG/APNG, CHARX)
-  lift/                        lift.ts runs the steps; card.ts, book.ts, entry.ts, pov.ts,
+  lift/                        lift.ts runs the steps; namespace.ts, card.ts, book.ts, entry.ts, pov.ts,
                                appendix-f-card.ts, appendix-f-entries.ts; file.ts (liftFile, applyGuesses)
-  validate/                    schema.ts (Ajv), lint.ts, schemas.generated.ts (generated)
+  validate/                    index.ts (validate), schema.ts (Ajv), lint.ts, schemas.generated.ts (generated)
   write/write.ts               writeV4
   index.ts                     the public API; the core has no DOM and no Node APIs
 packages/core/test/            unit, golden and property tests; helpers/ holds shared test builders
 packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts, report.ts, commands/{inspect,validate,upgrade}.ts
 packages/cli/test/             end-to-end tests on temp directories; helpers.ts
-fixtures/golden/               inputs/, expected/ (from the Python converter), MANIFEST.json, DIFFERENCES.md
+fixtures/golden/               inputs/, expected/ (from the Python converter), MANIFEST.json, DIFFERENCES.md,
+                               fingerprint-texts.json
 schemas/                       vendored V4 JSON Schemas
 tools/                         golden/gen_golden.py, vendor-schemas.mjs
 ```

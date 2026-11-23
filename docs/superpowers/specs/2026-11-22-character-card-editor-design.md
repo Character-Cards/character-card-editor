@@ -433,8 +433,17 @@ ccedit export   <in…> -o <dir> --target …   write a V4 card to another targe
   `kaylee.v31.json`), so an output never shares a name with its source even in the same directory.
 - An existing output file (from an earlier run) is not overwritten without `--force`. `--force` replaces only an
   earlier ccedit output (a card carrying `extensions.ccedit.source`, or a ccedit report), so an output written with
-  `--no-provenance` cannot be force-replaced later. `--force` never applies to inputs. Outputs are created by
-  linking an exclusive temporary file into place, never by a replacing write.
+  `--no-provenance` cannot be force-replaced later. `--force` never applies to inputs. Without `--force`, outputs are
+  created by linking an exclusive temporary file into place (or, on a filesystem without hard links, by an exclusive
+  copy), never by a replacing write; with `--force`, an earlier output is replaced by renaming the temporary file
+  over it after re-checking it is the file the plan saw.
+- Files found by expanding a directory operand keep their folder relative to that operand under `-o`
+  (`lib/a/Alice.json` with `-o out` → `out/a/Alice.v4.json`); file operands go directly in `-o`. A collision that is
+  left fails only the colliding cards, naming each input. Earlier ccedit outputs found while expanding a directory
+  are skipped (one line each), so a run in place can be repeated with `--force`; a file named as an operand is
+  always an input.
+- The run reads in two passes: the first lifts each card only to plan its output, the second re-reads each input,
+  checks its sha256 is unchanged (else that card fails), and lifts and writes one card at a time.
 - `--report` writes the `UpgradeReport` for every card as JSON, or as a Markdown table per card.
 
 ### 10.1 Decisions
