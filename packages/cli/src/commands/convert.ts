@@ -57,13 +57,18 @@ export const outputNamePattern = (targets: readonly CardTarget[]): RegExp =>
 /** Any name ccedit gives an output, of every target and format. */
 export const OUTPUT_NAME = outputNamePattern(OUTPUT_TARGETS);
 
+/** The file name without its last extension (as Node's basename(name, extname(name))). */
+const stem = (name: string) => basename(name, extname(name));
+/** An output's name without `.<target>.<ext>`: the stem of the input it was made from. */
+const stemOf = (outputFile: string) => outputFile.replace(outputNamePattern(OUTPUT_TARGETS), "");
+
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** --decisions: read and check the file before anything else happens. A string is why it can't be used. */
 async function readDecisions(path: string): Promise<Record<string, Decision> | string> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "");
   } catch (e) {
     const message = readFailure(e);
     if (message === null) throw e;
@@ -118,14 +123,15 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   const notV4: string[] = [];
   for (const entry of gathered.entries) {
     const earlier = entry.under !== undefined && outputNamePattern(await command.earlierTargets(entry.path, opts)).test(basename(entry.path))
-      && (await isEarlierOutput(entry.path, "card"));
+      && (await isEarlierOutput(entry.path, "card", (name) => typeof name === "string" && stemOf(basename(entry.path)) === stem(name)));
     if (earlier) {
       earlierOutputs.push(entry.path);
       io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
     } else entries.push(entry);
   }
   const files = entries.map((e) => e.path);
-  const guard = await guardInputs(files);
+  // The decisions file is guarded as an input too: no output (the report included) may be, replace or link to it.
+  const guard = await guardInputs([...files, ...(opts.decisions === undefined ? [] : [opts.decisions])]);
   problems.push(...guard.problems);
   const gone = new Set(guard.problems.map((p) => p.path));
   let failed = problems.length > 0;
@@ -164,7 +170,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
 
   // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
-  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!, i.target!)), kind: "card", from: i.input }));
+  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: basename(i.input) }));
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
@@ -234,7 +240,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       lines.push(`${item.input} → ${item.output} (${item.changes.length} changes${judgements.length ? `, ${judgements.length} judgements ${decided ? `(${how})` : how}` : ""}${unmatched})`);
       for (const d of item.diagnostics) lines.push(`  ${d.severity} ${d.path} ${d.message} [${d.rule}]`);
     } else if (item.status === "skipped") {
-      lines.push(`${item.input}: skipped, ${open.length} judgement${open.length === 1 ? "" : "s"} need review (use --guesses accept or reject):`);
+      lines.push(`${item.input}: skipped, ${open.length} judgement${open.length === 1 ? "" : "s"} need review${item.notApplied?.length ? `, ${item.notApplied.length} decision${item.notApplied.length === 1 ? "" : "s"} not applied` : ""} (use --guesses accept or reject):`);
       for (const j of open) lines.push(`  ${j.path}: ${j.message}`);
     } else lines.push(`${item.input}: failed: ${item.error}`);
   }

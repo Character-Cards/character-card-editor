@@ -50,7 +50,7 @@ describe("export", () => {
     const exists = await cliKeeping([...all(w), four, twin], "export", four, "-o", w.inDir, "--target", "v31");
     expect(exists.err).toMatch(/exists \(use --force/);
     const forced = await cliKeeping([...all(w), four, twin], "export", four, "-o", w.inDir, "--target", "v31", "--force");
-    expect(forced.out).toMatch(/not an earlier ccedit output; not replaced/);
+    expect(forced.out).toMatch(/not an earlier ccedit output of four\.json; not replaced/);
     expect(await readFile(twin, "utf8")).toBe("mine");
   });
 
