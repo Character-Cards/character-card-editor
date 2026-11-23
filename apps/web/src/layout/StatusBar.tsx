@@ -1,0 +1,37 @@
+import { useEffect, useState } from "react";
+import { CORE_VERSION } from "@ccedit/core";
+import { useSaveState, useSelection, useStorageMode, useWorkspace } from "../state/WorkspaceContext.tsx";
+
+export function formatBytes(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+  return `${u === 0 ? v : v.toFixed(1)} ${units[u]}`;
+}
+
+const SAVE_TEXT = { saved: "All changes saved", pending: "Saving…", failed: "Not saved — back up the workspace" } as const;
+
+/** Storage mode, the current card's save state and storage used (§4.2). */
+export function StatusBar() {
+  const workspace = useWorkspace();
+  const mode = useStorageMode();
+  const { current: cardId } = useSelection();
+  const save = useSaveState(cardId);
+  const [usage, setUsage] = useState<{ used: number; quota: number } | undefined>();
+  useEffect(() => {
+    let live = true;
+    const load = () => void workspace.usage().then((u) => { if (live) setUsage(u); }, () => undefined);
+    load();
+    const off = workspace.on((e) => { if (e.type === "listChanged" || (e.type === "saveState" && e.state === "saved")) load(); });
+    return () => { live = false; off(); };
+  }, [workspace]);
+  return (
+    <footer className="status-bar" role="contentinfo">
+      <span>{mode === "idb" ? "Stored in this browser" : "Memory only"}</span>
+      {cardId !== undefined && <span aria-live="polite">{SAVE_TEXT[save]}</span>}
+      <span>{usage ? `Storage used: ${formatBytes(usage.used)} of ${formatBytes(usage.quota)}` : "Storage used: unknown"}</span>
+      <span data-testid="core-version">core {CORE_VERSION}</span>
+    </footer>
+  );
+}

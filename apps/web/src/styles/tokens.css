@@ -1,0 +1,75 @@
+/* Design tokens. Light by default; dark follows the system unless data-theme="light", or when data-theme="dark". */
+:root {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #efefec;
+  --text: #1d1d1b;
+  --text-muted: #5c5c57;
+  --border: #d6d6d0;
+  --accent: #2f5fb3;
+  --accent-text: #ffffff;
+  --focus: #1f6feb;
+  --warning-bg: #fff4d6;
+  --warning-text: #5c4300;
+  --error-bg: #fde7e7;
+  --error-text: #8a1c1c;
+  --info-bg: #e5effc;
+  --info-text: #1b3d72;
+  --ins-bg: #d9f2dd;
+  --del-bg: #fadcdc;
+  --macro: #7a3db8;
+  --macro-unknown: #b35a00;
+  --radius: 6px;
+  --gap: 12px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161615;
+    --surface: #1f1f1d;
+    --surface-2: #2a2a27;
+    --text: #ecece8;
+    --text-muted: #a5a59e;
+    --border: #3b3b37;
+    --accent: #7aa2f0;
+    --accent-text: #0d1a33;
+    --focus: #8cb4ff;
+    --warning-bg: #3d3110;
+    --warning-text: #f5dd9c;
+    --error-bg: #431c1c;
+    --error-text: #f6b4b4;
+    --info-bg: #1b2a44;
+    --info-text: #bcd3fa;
+    --ins-bg: #1f3d25;
+    --del-bg: #4a2222;
+    --macro: #c99af5;
+    --macro-unknown: #f0a65b;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161615;
+  --surface: #1f1f1d;
+  --surface-2: #2a2a27;
+  --text: #ecece8;
+  --text-muted: #a5a59e;
+  --border: #3b3b37;
+  --accent: #7aa2f0;
+  --accent-text: #0d1a33;
+  --focus: #8cb4ff;
+  --warning-bg: #3d3110;
+  --warning-text: #f5dd9c;
+  --error-bg: #431c1c;
+  --error-text: #f6b4b4;
+  --info-bg: #1b2a44;
+  --info-text: #bcd3fa;
+  --ins-bg: #1f3d25;
+  --del-bg: #4a2222;
+  --macro: #c99af5;
+  --macro-unknown: #f0a65b;
+}
