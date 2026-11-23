@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { getAt, type Json } from "@ccedit/core";
 import { MemoryStore } from "../src/memory-store.ts";
-import { CardReloadedError, Workspace } from "../src/workspace.ts";
+import { IMAGE_KEY } from "../src/store.ts";
+import { CardReloadedError, Workspace, WorkspaceError } from "../src/workspace.ts";
 import { jsonFile, v3Card } from "./fixtures.ts";
 
 const ICON = { type: "icon", uri: "ccdefault:", name: "main", ext: "png" };
@@ -49,6 +50,27 @@ class Gated extends MemoryStore {
   override async getBinaries(id: string) {
     this.binaryReads++;
     return super.getBinaries(id);
+  }
+}
+
+/** A Gated store whose next picture write waits for `release()` (`reached` resolves when it got there). */
+class PictureGated extends Gated {
+  #gate: Promise<void> | undefined;
+  #reached: (() => void) | undefined;
+  holdPicture(): { reached: Promise<void>; release: () => void } {
+    let release!: () => void;
+    this.#gate = new Promise<void>((r) => (release = r));
+    const reached = new Promise<void>((r) => (this.#reached = r));
+    return { reached, release };
+  }
+  override async putBinary(id: string, key: string, bytes: Uint8Array | undefined) {
+    const gate = this.#gate;
+    if (key === IMAGE_KEY && gate) {
+      this.#gate = undefined;
+      this.#reached?.();
+      await gate;
+    }
+    return super.putBinary(id, key, bytes);
   }
 }
 
@@ -231,6 +253,142 @@ describe("undo pressed during an asset operation (§3.1.4)", () => {
     expect(await at(ws, "id-1", "/data/name")).toBe("Card 1");
     expect(await at(ws, "id-1", DESCRIPTION)).toBe("A mechanic.");
     expect(await at(ws, "id-1", "/data/assets/1/name")).toBe("late");
+  });
+});
+
+describe("undo beneath newer steps stays consistent (review round 1)", () => {
+  /** Card id-1 with a picture step, an asset add held in the queue, and an undo pressed (it targets the picture step);
+   * the undo then reaches its picture write and waits there. */
+  async function undoHeldAtPictureWrite(options: { historyBytes?: number } = {}) {
+    const store = new PictureGated();
+    const { ws } = await cards(2, { store, ...options });
+    await ws.card("id-1");
+    const picture = png(20_000);
+    await ws.replaceAssetFile("id-1", 0, picture);
+    const release = store.gateNextRecord();
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1]), type: "emotion" });
+    await idle();
+    const undoing = ws.undo("id-1").then(() => "undone", (e: unknown) => e);
+    const hold = store.holdPicture();
+    release();
+    await adding;
+    await hold.reached;
+    return { ws, store, picture, undoing, hold };
+  }
+
+  test("an edit made while the picture is written back is kept; the undo is refused and the picture restored", async () => {
+    const { ws, store, picture, undoing, hold } = await undoHeldAtPictureWrite();
+    await ws.edit("id-1", rename("During undo"), "Rename");
+    hold.release();
+    expect(await undoing).toBeInstanceOf(WorkspaceError);
+    expect(await at(ws, "id-1", "/data/name")).toBe("During undo");
+    expect(await store.getImage("id-1")).toEqual(picture);
+    expect(ws.canUndo("id-1")).toBe(true);
+    expect(await at(ws, "id-1", "/data/assets/1/name")).toBe("late");
+  });
+
+  test("the step being undone dropped from the budget meanwhile: refused, card and history agree", async () => {
+    const { ws, store, picture, undoing, hold } = await undoHeldAtPictureWrite({ historyBytes: 50_000 });
+    await ws.edit("id-2", describeAs("x".repeat(60_000)), "Describe");
+    expect(ws.canUndo("id-1")).toBe(false);
+    hold.release();
+    expect(await undoing).toBeInstanceOf(WorkspaceError);
+    expect(await store.getImage("id-1")).toEqual(picture);
+    expect(await at(ws, "id-1", "/data/name")).toBe("Card 1");
+    // Only id-2's step, larger than the budget on its own, is left.
+    expect(ws.canUndo("id-1")).toBe(false);
+    expect(ws.canUndo("id-2")).toBe(true);
+  });
+
+  test("an undo pressed after another one is queued takes the newest step not yet claimed", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    await ws.card("id-1");
+    await ws.edit("id-1", rename("One"), "Rename");
+    await ws.edit("id-1", describeAs("Two"), "Describe");
+    const release = store.gateNextRecord();
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1]), type: "emotion" });
+    await idle();
+    const first = ws.undo("id-1"); // targets the description step
+    await ws.edit("id-1", rename("Three"), "Rename");
+    const second = ws.undo("id-1"); // targets the newest step, the second rename
+    release();
+    await adding;
+    expect([await first, await second]).toEqual([true, true]);
+    expect(await at(ws, "id-1", "/data/name")).toBe("One");
+    expect(await at(ws, "id-1", DESCRIPTION)).toBe("A mechanic.");
+    expect(await at(ws, "id-1", "/data/assets/1/name")).toBe("late");
+  });
+
+  test("a rebase that no longer applies throws and changes nothing", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    await ws.card("id-1");
+    await ws.edit("id-1", [{ op: "add", path: "/data/zz", value: {} }], "Add zz");
+    const release = store.gateNextRecord();
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1]), type: "emotion" });
+    await idle();
+    const undoing = ws.undo("id-1").then(() => "undone", (e: unknown) => e);
+    await ws.edit("id-1", [{ op: "add", path: "/data/zz/k", value: "v" }], "Add k");
+    release();
+    await adding;
+    const failure = await undoing;
+    expect(failure).toBeInstanceOf(WorkspaceError);
+    expect((failure as Error).message).toMatch(/can't be undone under the changes made after it/);
+    expect(await at(ws, "id-1", "/data/zz/k")).toBe("v");
+    expect(await at(ws, "id-1", "/data/assets/1/name")).toBe("late");
+    expect(await undoCount(ws, "id-1")).toBe(3);
+  });
+
+  test("when the step and a newer one both replace the picture, the newest is undone", async () => {
+    const { ws, store } = await cards(1);
+    const a = png(100);
+    const b = png(200);
+    const before = await store.getImage("id-1");
+    await ws.replaceAssetFile("id-1", 0, a);
+    const second = ws.replaceAssetFile("id-1", 0, b);
+    const undone = ws.undo("id-1");
+    await second;
+    expect(await undone).toBe(true);
+    expect(await store.getImage("id-1")).toEqual(a);
+    expect(ws.canUndo("id-1")).toBe(true);
+    expect(await ws.undo("id-1")).toBe(true);
+    expect(await store.getImage("id-1")).toEqual(before);
+  });
+
+  test("a reload while an undo is queued: the undo changes nothing", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    await ws.card("id-1");
+    await ws.edit("id-1", rename("Renamed"), "Rename");
+    await ws.flush();
+    const release = store.gateNextRecord();
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1]), type: "emotion" }).then(() => "ran", () => "rejected");
+    await idle();
+    const undoing = ws.undo("id-1").then((v) => v, () => "rejected");
+    const reloading = ws.reload();
+    release();
+    await reloading;
+    expect([false, "rejected"]).toContain(await undoing);
+    await adding;
+    expect(await at(ws, "id-1", "/data/name")).toBe("Renamed");
+    expect(ws.canUndo("id-1")).toBe(false);
+    expect(ws.historyBytes).toBe(0);
+  });
+});
+
+describe("restore replaces the queue in the same step as the generation (review round 1)", () => {
+  test("an operation queued before restore for the removed card is refused, not chained", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    const { bytes } = await ws.backup();
+    await ws.remove(["id-1"]);
+    const release = store.gateNextRecord();
+    const stale = ws.addAsset("id-1", { name: "stale.png", bytes: new Uint8Array([1]), type: "emotion" }).then(() => "ran", () => "rejected");
+    await idle();
+    await ws.restore(bytes, async () => "replace");
+    release();
+    expect(await stale).toBe("rejected");
   });
 });
 

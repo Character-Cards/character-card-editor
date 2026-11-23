@@ -46,6 +46,8 @@ export interface DecisionsApplied {
   total: number;
   cards: number;
   unmatched: number;
+  /** Cards whose apply threw (storage failed, removed meanwhile, ...): left as they were. */
+  failed: CardId[];
 }
 
 /** A card open in this session: the working copy and its undo history. */
@@ -160,8 +162,8 @@ export class Workspace {
   #tick = 0;
   /** How many times reload() ran: an edit passing an older `since` was made before the reload and is refused. */
   #reloads = 0;
-  /** Undos called and not yet run, per card: each one undoes the step that was newest when it was called. */
-  readonly #pendingUndos = new Map<CardId, number>();
+  /** Steps that undos called and not yet run will undo, per card: each undo takes the newest step not claimed. */
+  readonly #claimed = new Map<CardId, Set<HistoryEntry>>();
   /** Cards whose stored copy reset or restore "replace" is writing: no change may land on the old working copy. */
   readonly #replacing = new Set<CardId>();
 
@@ -296,7 +298,11 @@ export class Workspace {
     if (total <= this.#historyBytes) return;
     const others = [...this.#histories()].filter((h) => h !== current).sort((a, b) => (this.#used.get(a) ?? 0) - (this.#used.get(b) ?? 0));
     for (const h of others) {
-      while (total > this.#historyBytes && h.bytes > 0) total -= h.dropOldest();
+      while (total > this.#historyBytes) {
+        const freed = h.dropOldest();
+        if (freed === 0) break;
+        total -= freed;
+      }
       if (total <= this.#historyBytes) return;
     }
     while (total > this.#historyBytes) {
@@ -464,15 +470,19 @@ export class Workspace {
     this.#writable();
     const history = this.#open.get(id)?.history ?? this.#parked.get(id);
     if (!history) return false;
-    const depth = this.#pendingUndos.get(id) ?? 0;
-    const target = history.peek(depth);
-    this.#pendingUndos.set(id, depth + 1);
+    this.#used.set(history, ++this.#tick);
+    const claimed = this.#claimed.get(id) ?? new Set<HistoryEntry>();
+    const target = history.newestUnclaimed(claimed);
+    // With nothing to undo it still goes through the queue (a removal or reload meanwhile refuses it as before).
+    if (target) {
+      claimed.add(target);
+      this.#claimed.set(id, claimed);
+    }
     try {
       return await this.#exclusive(id, (w) => this.#undoNow(id, w, target));
     } finally {
-      const n = (this.#pendingUndos.get(id) ?? 1) - 1;
-      if (n > 0) this.#pendingUndos.set(id, n);
-      else this.#pendingUndos.delete(id);
+      if (target) claimed.delete(target);
+      if (claimed.size === 0 && this.#claimed.get(id) === claimed) this.#claimed.delete(id);
     }
   }
 
@@ -502,22 +512,24 @@ export class Workspace {
   }
 
   /** Undo `target` beneath the newer steps `above`: they are taken back, `target` is undone, and they are applied
-   * again (their inverses recomputed). If they no longer apply, nothing changes and it throws. */
+   * again (their inverses recomputed). If they no longer apply, or anything changed while the picture was written,
+   * nothing changes and it throws. */
   async #undoBeneath(id: CardId, w: Working, target: HistoryEntry, above: HistoryEntry[]): Promise<boolean> {
+    const startRecord = w.record;
     let card: JsonObject;
-    let rebased: HistoryEntry[];
-    let undone: HistoryEntry;
+    let inverses: PatchOp[][];
+    let undoneInverse: PatchOp[];
     try {
       let doc = w.record.card;
       for (const e of [...above].reverse()) doc = applyPatch(doc, e.inverse);
       doc = applyPatch(doc, target.inverse);
-      rebased = above.map((e) => {
+      inverses = above.map((e) => {
         const r = applyWithInverse(doc, e.ops);
         doc = r.doc;
-        return { ...e, inverse: r.inverse };
+        return r.inverse;
       });
       // Redo must still apply on top of them.
-      undone = { ...target, inverse: applyWithInverse(doc, target.ops).inverse };
+      undoneInverse = applyWithInverse(doc, target.ops).inverse;
       card = doc;
     } catch {
       throw new WorkspaceError(`"${target.label}" can't be undone under the changes made after it; nothing was undone.`);
@@ -525,11 +537,23 @@ export class Workspace {
     if (target.image) {
       this.#writesOpen();
       await this.#store.putBinary(id, IMAGE_KEY, target.image.before);
+      // Edits and decisions don't wait in the queue: re-check what the rebase was built from.
+      const now = w.history.above(target);
+      const same = w.record === startRecord && now !== undefined && now.length === above.length && now.every((e, i) => e === above[i]) && !this.#replacing.has(id);
+      if (!same) {
+        try {
+          await this.#store.putBinary(id, IMAGE_KEY, target.image.after);
+        } catch {
+          // The picture could not be put back either; the change below is still refused.
+        }
+        throw new WorkspaceError(`"${target.label}" can't be undone: the card changed meanwhile; nothing was undone.`);
+      }
     }
+    // No await from here: history first (it can't fail now), then the card.
+    w.history.undoBeneath(target, inverses, undoneInverse);
     const sidecar = w.record.upgrade && withDecisionStates(w.record.upgrade, target.decisions, "before");
     this.#change(id, w, card, sidecar);
-    w.history.undoBeneath(target, rebased, undone);
-    this.#used.set(w.history, ++this.#tick);
+    this.#trimHistories(w.history);
     if (target.image) this.#pictureChanged(id, w, target.image.before !== undefined);
     return true;
   }
@@ -836,6 +860,7 @@ export class Workspace {
     const total = Object.keys(decisions).length;
     const landed = new Set<string>();
     let cards = 0;
+    const failed: CardId[] = [];
     for (const id of ids) {
       if (this.#originOfId(id) !== "imported") continue;
       try {
@@ -844,10 +869,11 @@ export class Workspace {
         cards++;
         for (const key of used) landed.add(key);
       } catch {
-        // Removed or replaced meanwhile, or a decision that no longer applies: this card stays as it was.
+        // Removed or replaced meanwhile, storage failed, or a decision that no longer applies: this card stays as it was.
+        failed.push(id);
       }
     }
-    return { applied: landed.size, total, cards, unmatched: total - landed.size };
+    return { applied: landed.size, total, cards, unmatched: total - landed.size, failed };
   }
 
   /** Decide every pending judgement of the card whose key has a decision, as one undo step; the keys used. */
@@ -1079,14 +1105,15 @@ export class Workspace {
               this.#open.delete(id);
               this.#parked.delete(id);
               this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
+              this.#queues.delete(id);
             });
           } else {
             // An operation still queued for a card that had this id (removed since) must not run on the new one.
+            // A fresh queue with it: operations on the restored card never wait for ones queued for the old one.
             this.#removals.set(card.record.id, (this.#removals.get(card.record.id) ?? 0) + 1);
+            this.#queues.delete(card.record.id);
             await this.#store.putCard(card);
           }
-          // A fresh queue: operations on the restored card never wait for ones queued for the old one (they stop).
-          this.#queues.delete(card.record.id);
         } catch (e) {
           if (e instanceof NotEditorError || e instanceof LockWaitError) throw e;
           result.failed.push({ fileName: card.original?.fileName ?? `cards/${id}`, reason: `The workspace couldn't store it: ${message(e)}` });

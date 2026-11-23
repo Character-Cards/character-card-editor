@@ -34,7 +34,7 @@ describe("applyDecisionsFile (§3.5)", () => {
     const { ws, bytes } = await setup();
     await ws.accept("id-2", RATING); // decided already: stays accepted
     const result = await ws.applyDecisionsFile(["id-1", "id-2", "id-3", "id-4"], bytes);
-    expect(result).toEqual({ applied: 2, total: 3, cards: 3, unmatched: 1 });
+    expect(result).toEqual({ applied: 2, total: 3, cards: 3, unmatched: 1, failed: [] });
     const one = (await ws.card("id-1"))!;
     expect(one.upgrade?.decisions).toEqual({ [RATING]: { kind: "reject" }, [ENTRY1]: { kind: "edit", value: "two, edited" } });
     expect(one.upgrade?.pending).toEqual([ENTRY0]);
@@ -55,10 +55,10 @@ describe("applyDecisionsFile (§3.5)", () => {
   test("a card with nothing to apply gets no undo step; no ids at all is fine", async () => {
     const { ws, bytes } = await setup();
     await ws.applyDecisionsFile(["id-3"], bytes);
-    expect(await ws.applyDecisionsFile(["id-3", "id-4"], bytes)).toEqual({ applied: 0, total: 3, cards: 0, unmatched: 3 });
+    expect(await ws.applyDecisionsFile(["id-3", "id-4"], bytes)).toEqual({ applied: 0, total: 3, cards: 0, unmatched: 3, failed: [] });
     expect(await ws.undo("id-3")).toBe(true);
     expect(ws.canUndo("id-3")).toBe(false);
-    expect(await ws.applyDecisionsFile([], bytes)).toEqual({ applied: 0, total: 3, cards: 0, unmatched: 3 });
+    expect(await ws.applyDecisionsFile([], bytes)).toEqual({ applied: 0, total: 3, cards: 0, unmatched: 3, failed: [] });
   });
 
   test("a malformed file, or one of another version, is refused with the reason before anything changes", async () => {
@@ -82,10 +82,29 @@ describe("applyDecisionsFile (§3.5)", () => {
     await expect(ws.applyDecisionsFile(["id-1"], bytes)).rejects.toBeInstanceOf(ReadOnlyWorkspaceError);
   });
 
+  test("a card whose apply throws is reported in `failed`; the others still get theirs", async () => {
+    class Failing extends MemoryStore {
+      failFor: string | undefined;
+      override async getRecord(id: string) {
+        if (id === this.failFor) throw new Error("disk");
+        return super.getRecord(id);
+      }
+    }
+    const store = new Failing();
+    const { ws, bytes } = await setup(store);
+    await ws.flush();
+    ws.evictIdle([]);
+    store.failFor = "id-2";
+    const result = await ws.applyDecisionsFile(["id-1", "id-2", "id-3"], bytes);
+    expect(result).toEqual({ applied: 2, total: 3, cards: 2, unmatched: 1, failed: ["id-2"] });
+    store.failFor = undefined;
+    expect((await ws.card("id-2"))!.upgrade?.pending.length).toBe(3);
+  });
+
   test("a card removed meanwhile fails only itself: the others still get theirs", async () => {
     const { ws, bytes } = await setup();
     await ws.remove(["id-2"]);
     const result = await ws.applyDecisionsFile(["id-1", "id-2", "id-3"], bytes);
-    expect(result).toEqual({ applied: 2, total: 3, cards: 2, unmatched: 1 });
+    expect(result).toEqual({ applied: 2, total: 3, cards: 2, unmatched: 1, failed: [] });
   });
 });

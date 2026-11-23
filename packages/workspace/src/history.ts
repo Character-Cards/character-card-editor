@@ -132,9 +132,10 @@ export class History {
     return gone.bytes;
   }
 
-  /** The undo step `depth` steps below the newest one (0: the newest), or undefined. */
-  peek(depth: number): HistoryEntry | undefined {
-    return this.#undo[this.#undo.length - 1 - depth]?.entry;
+  /** The newest undo step not in `claimed`, or undefined. */
+  newestUnclaimed(claimed: ReadonlySet<HistoryEntry>): HistoryEntry | undefined {
+    for (let i = this.#undo.length - 1; i >= 0; i--) if (!claimed.has(this.#undo[i]!.entry)) return this.#undo[i]!.entry;
+    return undefined;
   }
 
   /** The undo steps newer than `entry`, oldest first; undefined when `entry` is not an undo step (any more). */
@@ -145,20 +146,27 @@ export class History {
 
   /**
    * Undo `entry` beneath newer steps (undo pressed while an operation was adding one): `entry` and every step above it
-   * leave the undo stack, `rebased` (those newer steps as they apply without `entry`) go back on it, and `undone`
-   * (`entry` as it now redoes) goes on the redo stack.
+   * leave the undo stack; the steps above go back on it (the same objects, `inverses` being their inverses as they
+   * apply without `entry`, one list per step, oldest first) and `entry` (its inverse now `undoneInverse`) goes on the
+   * redo stack. Throws, changing nothing, when `entry` is not an undo step.
    */
-  undoBeneath(entry: HistoryEntry, rebased: HistoryEntry[], undone: HistoryEntry): void {
+  undoBeneath(entry: HistoryEntry, inverses: PatchOp[][], undoneInverse: PatchOp[]): void {
     const i = this.#undo.findIndex((s) => s.entry === entry);
-    if (i < 0) throw new Error("That step is no longer in the undo history.");
-    for (const gone of this.#undo.splice(i)) this.#bytes -= gone.bytes;
-    for (const e of rebased) {
-      const bytes = entryBytes(e);
-      this.#undo.push({ entry: e, bytes });
-      this.#bytes += bytes;
+    if (i < 0 || this.#undo.length - 1 - i !== inverses.length) throw new Error("That step is no longer in the undo history.");
+    const removed = this.#undo.splice(i);
+    for (const gone of removed) this.#bytes -= gone.bytes;
+    entry.inverse = undoneInverse;
+    for (const [k, gone] of removed.slice(1).entries()) {
+      gone.entry.inverse = inverses[k]!;
+      // As push() counts: a picture buffer shared with the previous step is counted once.
+      const prev = this.#undo[this.#undo.length - 1]?.entry.image?.after;
+      const shared = prev !== undefined && gone.entry.image?.before === prev ? prev.byteLength : 0;
+      gone.bytes = entryBytes(gone.entry) - shared;
+      this.#undo.push(gone);
+      this.#bytes += gone.bytes;
     }
-    const bytes = entryBytes(undone);
-    this.#redo.push({ entry: undone, bytes });
+    const bytes = entryBytes(entry);
+    this.#redo.push({ entry, bytes });
     this.#bytes += bytes;
   }
 
