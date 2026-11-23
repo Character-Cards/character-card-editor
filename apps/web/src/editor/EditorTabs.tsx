@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
 import type { CardId } from "@ccedit/workspace";
 import { useCard, useSelection } from "../state/WorkspaceContext.tsx";
@@ -7,17 +7,32 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { CharacterTab } from "./CharacterTab.tsx";
 import { GreetingsTab } from "./GreetingsTab.tsx";
 import { LorebookTab } from "./lorebook/LorebookTab.tsx";
+import { MetaTab } from "./MetaTab.tsx";
 import { RawJsonTab } from "./RawJsonTab.tsx";
 import { OriginalTab } from "./OriginalTab.tsx";
+import { VariablesTab } from "./VariablesTab.tsx";
 
 const CARD_TABS: readonly { tab: EditorTab; label: string }[] = [
   { tab: "character", label: "Character" },
   { tab: "greetings", label: "Greetings" },
   { tab: "lorebook", label: "Lorebook" },
+  { tab: "variables", label: "Variables" },
+  { tab: "meta", label: "Meta & rating" },
   { tab: "raw", label: "Raw JSON" },
   { tab: "original", label: "Original" },
 ];
 const LOREBOOK_TABS = CARD_TABS.filter((t) => t.tab === "lorebook" || t.tab === "raw" || t.tab === "original");
+
+/** Each tab's content. */
+const PANES: Record<EditorTab, (id: CardId) => ReactNode> = {
+  character: (id) => <CharacterTab id={id} />,
+  greetings: (id) => <GreetingsTab id={id} />,
+  lorebook: (id) => <LorebookTab id={id} />,
+  variables: (id) => <VariablesTab id={id} />,
+  meta: (id) => <MetaTab id={id} />,
+  raw: (id) => <RawJsonTab id={id} />,
+  original: (id) => <OriginalTab id={id} />,
+};
 
 /** The editor tabs of §5.2 for one card. The tab follows the selection; opening a field focuses it. */
 export function EditorTabs({ id }: { id: CardId }) {
@@ -45,13 +60,7 @@ export function EditorTabs({ id }: { id: CardId }) {
       <div ref={content}>
         {tabs.map((t) => (
           <Tabs.Content key={t.tab} value={t.tab}>
-            <ErrorBoundary name={t.label}>
-              {t.tab === "character" ? <CharacterTab id={id} />
-                : t.tab === "greetings" ? <GreetingsTab id={id} />
-                : t.tab === "lorebook" ? <LorebookTab id={id} />
-                : t.tab === "raw" ? <RawJsonTab id={id} />
-                : <OriginalTab id={id} />}
-            </ErrorBoundary>
+            <ErrorBoundary name={t.label}>{PANES[t.tab](id)}</ErrorBoundary>
           </Tabs.Content>
         ))}
       </div>

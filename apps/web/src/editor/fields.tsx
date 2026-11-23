@@ -127,3 +127,20 @@ export function ChipInput({ label, values, onAdd, onRemove, readOnly, path }: {
     </div>
   );
 }
+
+/** A select committed on change; "" is the option for an absent value. */
+export function SelectInput({ label, path, value, options, onChange, readOnly }: {
+  label: string; path: string; value: string; options: readonly { value: string; label: string }[];
+  onChange: (v: string) => unknown; readOnly: boolean;
+}) {
+  return (
+    <div className="field" data-path={path}>
+      <label className="field-label">
+        {label}
+        <select value={value} disabled={readOnly} onChange={(e) => void onChange(e.target.value)}>
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}

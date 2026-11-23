@@ -1,0 +1,36 @@
+import { clone, deepEqual, getAt, isObject, pointer, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
+
+/**
+ * The op that sets the value at `segs` (from the card root, e.g. ["data", "license", "url"]) to `value`, or removes it
+ * when `value` is undefined, as ONE op on the top-level field (`segs[0]/segs[1]`): objects on the way are created
+ * when missing, and an object the removal leaves empty is removed with it. No op when nothing changes.
+ */
+export function setIn(card: JsonObject, segs: readonly string[], value: Json | undefined): PatchOp[] {
+  if (segs.length < 2) throw new Error("setIn needs at least a field under the card's root object.");
+  const top = pointer(...segs.slice(0, 2));
+  const current = getAt(card, top);
+  let next: Json | undefined;
+  if (segs.length === 2) next = value;
+  else {
+    const root: JsonObject = isObject(current) ? clone(current) : {};
+    const chain: JsonObject[] = [root];
+    for (const seg of segs.slice(2, -1)) {
+      const holder = chain[chain.length - 1]!;
+      const child = holder[seg];
+      const obj: JsonObject = isObject(child) ? child : {};
+      holder[seg] = obj;
+      chain.push(obj);
+    }
+    const last = segs[segs.length - 1]!;
+    if (value === undefined) delete chain[chain.length - 1]![last];
+    else chain[chain.length - 1]![last] = value;
+    // Prune objects emptied along the path, leaf first.
+    for (let i = chain.length - 1; i > 0; i--) {
+      if (Object.keys(chain[i]!).length > 0) break;
+      delete chain[i - 1]![segs[i + 1]!];
+    }
+    next = Object.keys(root).length === 0 ? undefined : root;
+  }
+  if (next === undefined) return current === undefined ? [] : [{ op: "remove", path: top }];
+  return current !== undefined && deepEqual(current, next) ? [] : [{ op: "add", path: top, value: next }];
+}

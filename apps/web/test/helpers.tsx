@@ -77,6 +77,31 @@ export async function renderWithWorkspace(workspace: Workspace, ui: ReactNode) {
   return result;
 }
 
+/** Render `ui` as renderWithWorkspace does, then let a second tab take the editor role: this tab is read-only. */
+export async function renderReadOnly(workspace: Workspace, ui: ReactNode) {
+  const name = `ccedit-lock-ro-${++n}-${Math.random()}`;
+  const mine = testLock(name);
+  const result = render(<WorkspaceProvider workspace={workspace} lock={mine}>{ui}</WorkspaceProvider>);
+  await waitFor(() => expect(mine.state).toBe("editor"));
+  const other = testLock(name);
+  await other.start();
+  other.takeOver();
+  await waitFor(() => expect(mine.state).toBe("read-only"));
+  return result;
+}
+
+/** A V4 card with every required field (empty), and `data` on top. */
+export function v4Card(data: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    spec: "chara_card_v4", spec_version: "4.0",
+    data: {
+      name: "Vee", creator: "", character_version: "", tags: [], description: "", personality: "", scenario: "", mes_example: "",
+      system_prompt: "", post_history_instructions: "", first_mes: "", alternate_greetings: [], group_only_greetings: [],
+      creator_notes: "", extensions: {}, ...data,
+    },
+  };
+}
+
 /** The CodeMirror view behind a CodeField, found by the field's accessible name. */
 export function codeView(name: string): EditorView {
   const content = screen.getByRole("textbox", { name });
