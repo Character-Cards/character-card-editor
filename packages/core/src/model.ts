@@ -14,7 +14,13 @@ export interface Change {
   id: string;
   step: string;
   kind: ChangeKind;
-  /** JSON Pointer into the V4 document. */
+  /**
+   * Usually a JSON Pointer into the V4 document. Exceptions:
+   * - step "unknown-keys" (loss): the SOURCE pointer of a top-level key V4 has no place for ("/name", "/create_date");
+   * - step "container": "" (the file as a whole: ignored payloads, damaged or repeated chunks, bytes after IEND);
+   * - step "write.binaries": not a pointer but the binary's key, as `Binaries.assets` holds it ("embeded://…",
+   *   "__asset:…"), or "image" for the source picture.
+   */
   path: string;
   before: Json | undefined;
   after: Json | undefined;
