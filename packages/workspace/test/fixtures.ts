@@ -59,3 +59,14 @@ export function storedCard(id: CardId, opts: { sha256?: string; name?: string; i
     binaries: { ...(opts.image ? { image: new Uint8Array([137, 80, 78, 71]) } : {}), assets: opts.assets ?? {} },
   };
 }
+
+/** A V2 card whose two lorebook entries carry SillyTavern positions: two judgements of one step, plus tags-rating. */
+export const stCard = (): JsonObject => ({
+  spec: "chara_card_v2",
+  spec_version: "2.0",
+  data: {
+    name: "ST",
+    tags: ["nsfw"],
+    character_book: { entries: [{ keys: ["a"], content: "one", extensions: { position: 1 } }, { keys: ["b"], content: "two", extensions: { position: 1 } }] },
+  },
+});

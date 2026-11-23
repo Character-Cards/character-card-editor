@@ -1,4 +1,4 @@
-import { CORE_VERSION, liftFile, type Binaries, type LiftedFile } from "@ccedit/core";
+import { CORE_VERSION, applyPatch, liftFile, takeDiff, type Binaries, type DiffEntry, type JsonObject, type LiftedFile, type PatchOp } from "@ccedit/core";
 import { summarize } from "./summary.ts";
 import type { CardId, CardRecord, OriginalRecord, UpgradeSidecar } from "./types.ts";
 
@@ -35,4 +35,16 @@ export function recordOf(id: CardId, lifted: LiftedFile, updatedAt: string): { r
 /** Lift a stored original again with the running core. Throws ReadError like an import would. */
 export function liftOriginal(original: OriginalRecord): LiftedFile {
   return liftFile(original.bytes, original.fileName);
+}
+
+/** Ops that take each re-upgrade entry, computed in turn against the document as the earlier ones leave it. */
+export function takeOps(card: JsonObject, entries: readonly DiffEntry[]): PatchOp[] {
+  const ops: PatchOp[] = [];
+  let doc = card;
+  for (const entry of entries) {
+    const step = takeDiff(doc, entry);
+    doc = applyPatch(doc, step);
+    ops.push(...step);
+  }
+  return ops;
 }

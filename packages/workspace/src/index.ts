@@ -8,3 +8,5 @@ export { Emitter } from "./events.ts";
 export { History, HISTORY_CAP, applyWithInverse, type HistoryEntry, type DecisionStep, type DecisionState } from "./history.ts";
 export { Autosave, type Timers } from "./autosave.ts";
 export { Workspace, ReadOnlyWorkspaceError, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
+export { canonicalJson, decisionKey, decisionsFileOf, encodeDecisions, type DecisionsFile } from "./decisions.ts";
+export { editPath, pendingInStep } from "./review.ts";

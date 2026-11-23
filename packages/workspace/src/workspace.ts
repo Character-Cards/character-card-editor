@@ -1,12 +1,14 @@
-import { applyPatch, liftFile, ReadError, type Binaries, type JsonObject, type PatchOp } from "@ccedit/core";
+import { applyPatch, diff, liftFile, ReadError, type Binaries, type DiffEntry, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
 import { Autosave } from "./autosave.ts";
+import { decisionsFileOf, encodeDecisions } from "./decisions.ts";
 import { Emitter } from "./events.ts";
-import { History, applyWithInverse, withDecisionStates, type HistoryEntry } from "./history.ts";
+import { History, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
 import { openStore } from "./open.ts";
-import { originalOf, recordOf } from "./original-ops.ts";
+import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
+import { decisionStep, editOps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
 import type { Store } from "./store.ts";
 import { summarize } from "./summary.ts";
-import type { CardId, CardRecord, CardSummary, OriginalRecord, SaveState, StorageMode, UpgradeSidecar } from "./types.ts";
+import type { CardId, CardRecord, CardSummary, Decision, OriginalRecord, SaveState, StorageMode, UpgradeSidecar } from "./types.ts";
 
 export interface ImportResult {
   imported: CardId[];
@@ -234,6 +236,118 @@ export class Workspace {
 
   canRedo(id: CardId): boolean {
     return this.#open.get(id)?.history.canRedo ?? false;
+  }
+
+  /** Record decisions (and apply `ops`) as one undoable step. */
+  #decide(id: CardId, w: Working, sidecar: UpgradeSidecar, decided: { changeId: string; decision: Decision }[], ops: PatchOp[], label: string): void {
+    const steps: DecisionStep[] = decided.map((d) => decisionStep(sidecar, d.changeId, d.decision));
+    const { doc, inverse } = applyWithInverse(w.record.card, ops);
+    this.#change(id, w, doc, withDecisionStates(sidecar, steps, "after"), { ops: [...ops], inverse, label, decisions: steps });
+  }
+
+  /** The working copy and the pending judgement `changeId`; throws if it isn't one. */
+  async #pending(id: CardId, changeId: string) {
+    this.#writable();
+    const w = await this.#require(id);
+    const change = judgementOf(w.record.upgrade, changeId);
+    const sidecar = w.record.upgrade!;
+    requirePending(sidecar, changeId);
+    return { w, change, sidecar };
+  }
+
+  /** Keep the provisional value; the card is unchanged. Undoable (the judgement goes back to pending). */
+  async accept(id: CardId, changeId: string): Promise<void> {
+    const { w, change, sidecar } = await this.#pending(id, changeId);
+    this.#decide(id, w, sidecar, [{ changeId, decision: { kind: "accept" } }], [], `Accept: ${change.step}`);
+  }
+
+  /** Apply the judgement's alternatives[0] as an undoable edit. */
+  async reject(id: CardId, changeId: string): Promise<void> {
+    const { w, change, sidecar } = await this.#pending(id, changeId);
+    this.#decide(id, w, sidecar, [{ changeId, decision: { kind: "reject" } }], rejectOps(change), `Reject: ${change.step}`);
+  }
+
+  /** Set the judged value to `value` as an undoable edit. */
+  async editDecision(id: CardId, changeId: string, value: Json): Promise<void> {
+    const { w, change, sidecar } = await this.#pending(id, changeId);
+    this.#decide(id, w, sidecar, [{ changeId, decision: { kind: "edit", value } }], editOps(w.record.card, change, value), `Edit: ${change.step}`);
+  }
+
+  /** Accept every pending judgement of `step`, as one undoable step. Nothing pending there: nothing happens. */
+  async acceptStep(id: CardId, step: string): Promise<void> {
+    this.#writable();
+    const w = await this.#require(id);
+    const sidecar = w.record.upgrade;
+    if (!sidecar) throw new Error("This card has no upgrade review.");
+    const ids = pendingInStep(sidecar, step);
+    if (!ids.length) return;
+    this.#decide(id, w, sidecar, ids.map((changeId) => ({ changeId, decision: { kind: "accept" } })), [], `Accept all: ${step}`);
+  }
+
+  /** Drop the sidecar, leaving a plain V4 card. Throws while any judgement is pending. Not undoable. */
+  async finishReview(id: CardId): Promise<void> {
+    this.#writable();
+    const w = await this.#require(id);
+    const sidecar = w.record.upgrade;
+    if (!sidecar) return;
+    if (sidecar.pending.length) throw new Error(`${sidecar.pending.length} judgement(s) still need a decision.`);
+    this.#change(id, w, w.record.card, undefined);
+  }
+
+  /** The decisions file of main §10.1 for this card (empty decisions when there is no review). */
+  async decisionsFile(id: CardId): Promise<Uint8Array> {
+    const w = await this.#require(id);
+    return encodeDecisions(decisionsFileOf(w.record.upgrade));
+  }
+
+  async #original(id: CardId): Promise<OriginalRecord> {
+    const original = await this.#store.getOriginal(id);
+    if (!original) throw new Error(`There is no original for card ${id}.`);
+    return original;
+  }
+
+  /** The imported file, byte for byte, under its own name. */
+  async downloadOriginal(id: CardId): Promise<{ name: string; bytes: Uint8Array }> {
+    const original = await this.#original(id);
+    return { name: original.fileName, bytes: original.bytes };
+  }
+
+  /** Lift the original again: card, binaries and sidecar replaced, history cleared. The original is not touched. */
+  async reset(id: CardId): Promise<void> {
+    this.#writable();
+    await this.#require(id);
+    const lifted = liftOriginal(await this.#original(id));
+    const { record, binaries } = recordOf(id, lifted, this.#now());
+    await this.#autosave.flush(id);
+    await this.#store.replaceCard(record, binaries);
+    this.#autosave.forget(id);
+    this.#open.set(id, { record, history: new History() });
+    this.#events.emit({ type: "cardChanged", id });
+    this.#events.emit({ type: "listChanged" });
+  }
+
+  /** How a fresh lift of the original with the running core differs from the working card, field by field. */
+  async reupgrade(id: CardId): Promise<DiffEntry[]> {
+    const w = await this.#require(id);
+    const lifted = liftOriginal(await this.#original(id));
+    return diff(w.record.card, lifted.doc);
+  }
+
+  /**
+   * Take the chosen re-upgrade entries into the card, as one undoable edit. The diff is recomputed against the
+   * working card and the entries whose paths were chosen are taken from it, in diff order, each against the document
+   * the earlier ones leave (core takeDiff's rule). A chosen path the fresh diff no longer has is skipped, so after a
+   * take the caller should call reupgrade() again for the rest.
+   */
+  async takeReupgrade(id: CardId, entries: DiffEntry[]): Promise<void> {
+    this.#writable();
+    const w = await this.#require(id);
+    const chosen = new Set(entries.map((e) => e.path));
+    const fresh = diff(w.record.card, liftOriginal(await this.#original(id)).doc).filter((e) => chosen.has(e.path));
+    const ops = takeOps(w.record.card, fresh);
+    if (!ops.length) return;
+    const { doc, inverse } = applyWithInverse(w.record.card, ops);
+    this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: "Take from re-upgrade", decisions: [] });
   }
 
   /** Delete the workspace copies (record, original, binaries). Imported files elsewhere are not touched. */
