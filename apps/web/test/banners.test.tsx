@@ -7,7 +7,7 @@ import { NEWER_BANNER } from "../src/banners/StorageBanner.tsx";
 import { ErrorBoundary } from "../src/ErrorBoundary.tsx";
 import { Columns } from "../src/layout/Columns.tsx";
 import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
-import { openWorkspace, testLock } from "./helpers.tsx";
+import { importCard, openWorkspace, testLock, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -98,20 +98,24 @@ describe("newer database", () => {
 });
 
 describe("losing the lock", () => {
-  test("going read-only flushes the workspace and disables editing at once", async () => {
-    const workspace = await openWorkspace();
-    const flush = vi.spyOn(workspace, "flush");
+  test("going read-only drops a pending edit unwritten and shows the stored card", async () => {
+    const store = new MemoryStore();
+    const workspace = await Workspace.open({ store, autosaveMs: 60_000 });
+    const id = await importCard(workspace, v2Card());
     const name = `ccedit-lock-lose-${Math.random()}`;
     const user = userEvent.setup();
     const first = render(<App workspace={workspace} lock={testLock(name)} />);
     const one = within(first.container);
     await waitFor(() => expect(one.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false));
-    flush.mockClear();
+    await workspace.flush();
+    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Pending" }], "Rename");
+    expect(((await workspace.card(id))!.card as { data: { name: string } }).data.name).toBe("Pending");
     const second = render(<App workspace={await openWorkspace()} lock={testLock(name)} />);
     await within(second.container).findByText("The editor is open in another tab. This tab is read-only.");
     await user.click(within(second.container).getByRole("button", { name: "Take over" }));
     await one.findByText("The editor is open in another tab. This tab is read-only.");
     expect(one.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(true);
-    expect(flush).toHaveBeenCalled();
+    await waitFor(async () => expect(((await workspace.card(id))!.card as { data: { name: string } }).data.name).toBe("Aria"));
+    expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Aria");
   });
 });

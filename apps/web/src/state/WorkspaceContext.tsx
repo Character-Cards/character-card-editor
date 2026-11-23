@@ -79,9 +79,11 @@ export function WorkspaceProvider({ workspace, lock, children, initialSelection 
         // Another tab edited while this one was read-only: drop the working copies and re-read the store.
         void workspace.reload().then(() => { if (live) setGeneration((g) => g + 1); });
       }
-      // Lost the lock (or never had it): write whatever is pending now, so no edit outlives the role.
+      // Lost the lock: a hand-over already flushed (beforeHandOver); a tab that was frozen holds stale pending
+      // autosaves that must not overwrite the other tab's edits. reload() drops them unwritten and re-reads the store.
+      // (Editing controls are disabled at once through useLock().readOnly.)
       if (s === "read-only") {
-        void Promise.all([...flushers.current].map((fn) => fn())).catch(() => undefined).then(() => workspace.flush());
+        void workspace.reload().then(() => { if (live) setGeneration((g) => g + 1); });
       }
       previous = s;
       setLockState(s);
