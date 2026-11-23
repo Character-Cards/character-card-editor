@@ -19,7 +19,7 @@ export function parseDefaultVariables(text: string): JsonObject {
   for (const line of text.split("\n")) {
     const [name = "", value = ""] = line.replace(/\r$/, "").split("=");
     if (name === "" || value === "" || Object.hasOwn(out, name)) continue;
-    out[name] = value;
+    Object.defineProperty(out, name, { value, enumerable: true, writable: true, configurable: true });
   }
   return out;
 }
@@ -65,7 +65,7 @@ export function stScript(script: Json): Converted {
   }
   const find = /^\/[\s\S]+\/[dgimsuvy]*$/.test(findRegex) ? findRegex : `/${findRegex}/`;
   const raw = typeof script.replaceString === "string" ? script.replaceString : "";
-  const replace = raw.replace(/\{\{match\}\}|\$0|\$[&$`']/g, (m) => (m === "{{match}}" || m === "$0" ? "$&" : `$${m}`));
+  const replace = raw.replace(/\{\{match\}\}|\$0|\$[&$`']/gi, (m) => (m.toLowerCase() === "{{match}}" || m === "$0" ? "$&" : `$${m}`));
   const base: JsonObject = {};
   if (typeof script.scriptName === "string") base.name = script.scriptName;
   if (typeof script.id === "string") base.id = script.id;
@@ -92,10 +92,11 @@ const RISU_TYPES: Record<string, { targets: string[]; mode: string }> = {
 const RISU_COMMAND = /^@@(emo|inject|move_top|move_bottom|repeat_back)\b/;
 const RISU_KEYS = new Set(["comment", "in", "out", "type", "ableFlag", "flag"]);
 
-/** The `<…>` commands of a RisuAI script's flag that take effect (ableFlag true); V4 has no place for them. */
-export function risuFlagCommands(script: Json): string[] {
-  if (!isObject(script) || script.ableFlag !== true || typeof script.flag !== "string") return [];
-  return script.flag.match(/<[^>]*>/g) ?? [];
+/** Whether a RisuAI script's flag holds something the converted script doesn't represent: the whole flag when
+ * ableFlag isn't true (RisuAI ignores it, V4 has no place for it), else its `<…>` commands. */
+export function risuFlagDropped(script: Json): boolean {
+  if (!isObject(script) || typeof script.flag !== "string" || script.flag.trim() === "") return false;
+  return script.ableFlag === true ? /<[^>]*>/.test(script.flag) : true;
 }
 
 /** F.3, RisuAI: one customScripts item as V4 scripts, or why it can't be. */
@@ -108,6 +109,7 @@ export function risuScript(script: Json): Converted {
   if (!absent(script.out) && typeof script.out !== "string") return { reason: "out isn't text" };
   if (!absent(script.comment) && typeof script.comment !== "string") return { reason: "comment isn't text" };
   if (!absent(script.flag) && typeof script.flag !== "string") return { reason: "flag isn't text" };
+  if (!absent(script.ableFlag) && typeof script.ableFlag !== "boolean") return { reason: "ableFlag isn't true or false" };
   const extra = Object.keys(script).find((k) => !RISU_KEYS.has(k));
   if (extra !== undefined) return { reason: `its key ${extra} has no V4 equivalent` };
   const out = typeof script.out === "string" ? script.out : "";
@@ -169,7 +171,7 @@ export function applyAppendixFCard(data: JsonObject, rec: Recorder): void {
       const r = convert(s);
       if ("scripts" in r) {
         converted.push(...r.scripts);
-        if (flagAt && risuFlagCommands(s).length) dropped.push({ at: flagAt(i), value: (s as JsonObject).flag! });
+        if (flagAt && risuFlagDropped(s)) dropped.push({ at: flagAt(i), value: (s as JsonObject).flag! });
         return false;
       }
       reasons.push(`${who} script ${i + 1}: ${r.reason}`);
@@ -187,14 +189,13 @@ export function applyAppendixFCard(data: JsonObject, rec: Recorder): void {
   }
 
   const beforeScripts = data.scripts === undefined ? undefined : clone(data.scripts);
-  const beforeCcedit = ext.ccedit === undefined ? undefined : clone(ext.ccedit);
   const undo: PatchOp[] = [setOrRemove("/data/scripts", beforeScripts)];
   const nextExt: JsonObject = { ...ext };
-  if (stLeft && stList) {
+  if (stLeft && stList && stLeft.length !== stList.length) {
     nextExt.regex_scripts = stLeft;
     undo.push({ op: "add", path: "/data/extensions/regex_scripts", value: clone(stList) });
   }
-  if (risuLeft && risuList && risuExt) {
+  if (risuLeft && risuList && risuExt && risuLeft.length !== risuList.length) {
     nextExt.risuai = { ...risuExt, customScripts: risuLeft };
     undo.push({ op: "add", path: "/data/extensions/risuai/customScripts", value: clone(risuList) });
   }
@@ -202,10 +203,11 @@ export function applyAppendixFCard(data: JsonObject, rec: Recorder): void {
   data.scripts = [...listed(beforeScripts), ...converted];
   for (const d of dropped) {
     keepOriginal(data, d.at, d.value);
-    rec.add({ step: "appendix-f.scripts-flag", kind: "loss", path: "/data/scripts", before: d.value, after: undefined, specRef: "App. F.3",
-      message: "A RisuAI script's flag held commands (<…>) that V4 has no place for; the flag is kept in extensions.ccedit." });
+    // The kept copy stays when the judgement is rejected (the loss is real in the report either way; after a
+    // reject the flag is then merely duplicated in customScripts).
+    rec.add({ step: "appendix-f.scripts-flag", kind: "loss", path: d.at, before: d.value, after: undefined, specRef: "App. F.3",
+      message: "A RisuAI script's flag held something V4 has no place for (its <…> commands, or the whole flag while ableFlag isn't true); the flag is kept in extensions.ccedit." });
   }
-  if (dropped.length) undo.push(setOrRemove("/data/extensions/ccedit", beforeCcedit));
   rec.add({ step: "appendix-f.scripts", kind: "judgement", path: "/data/scripts", before: beforeScripts, after: data.scripts,
     specRef: "App. F.3, §11",
     message: `${converted.length} text-replacement script${converted.length === 1 ? "" : "s"} became V4 scripts.${reasons.length ? ` Not converted, left where they were: ${reasons.join("; ")}.` : ""}`,

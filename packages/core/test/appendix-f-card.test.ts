@@ -29,6 +29,9 @@ describe("stScript", () => {
       { find: "/a/gi", replace: "b", targets: ["ai_output"], mode: "prompt" },
     ] });
   });
+  test("$` and $' are escaped, {{MATCH}} matches case-insensitively", () => {
+    expect(stScript({ findRegex: "a", replaceString: "$` $' {{MATCH}}", placement: [1] })).toMatchObject({ scripts: [{ replace: "$$` $$' $&" }] });
+  });
   test("a bare pattern that starts with a slash is not mistaken for a slashed one", () => {
     expect(stScript({ findRegex: "/path/to", placement: [1] })).toMatchObject({ scripts: [{ find: "//path/to/" }] });
   });
@@ -107,7 +110,50 @@ describe("in liftJson", () => {
     expect(on.report.changes.some((c) => c.kind === "loss" && c.step === "appendix-f.scripts-flag")).toBe(true);
     const original = ((((on.doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject).original as JsonObject);
     expect(original["/data/extensions/risuai/customScripts/0/flag"]).toBe("<order 1>i");
-    expect(rejectAll(on.doc, on.report)).toEqual(liftJson(withFlag, { appendixF: false }).doc);
+    expect(on.report.changes.find((c) => c.step === "appendix-f.scripts-flag")?.path).toBe("/data/extensions/risuai/customScripts/0/flag");
+    // The kept copy survives a reject (the loss stays in the report), so only ccedit differs from the §13 result.
+    const rejected = rejectAll(on.doc, on.report) as JsonObject;
+    const off = liftJson(withFlag, { appendixF: false }).doc as JsonObject;
+    delete (rejected.data as JsonObject & { extensions: JsonObject }).extensions.ccedit;
+    expect(rejected).toEqual(off);
+  });
+  test("a flag RisuAI ignores (ableFlag not true) is a loss too, and a non-boolean ableFlag stays", () => {
+    const mk = (script: JsonObject) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", extensions: { risuai: { customScripts: [script] } } } });
+    const r = liftJson(mk({ in: "a", out: "b", type: "editinput", ableFlag: false, flag: "<order 3>i" }));
+    expect(r.report.changes.some((c) => c.kind === "loss" && c.step === "appendix-f.scripts-flag" && c.before === "<order 3>i")).toBe(true);
+    expect(risuScript({ in: "a", out: "b", type: "editinput", ableFlag: "true" })).toEqual({ reason: "ableFlag isn't true or false" });
+  });
+  test("__proto__ in defaultVariables is kept as a plain key", () => {
+    const { doc } = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", extensions: { risuai: { defaultVariables: "__proto__=x\na=b" } } } });
+    const v = (doc.data as JsonObject).variables as JsonObject;
+    expect(Object.keys(v)).toEqual(["__proto__", "a"]);
+    expect(Object.getPrototypeOf(v)).toBe(Object.prototype);
+  });
+  test("an existing license or variables are left alone", () => {
+    const card = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", license: { id: "MIT" }, variables: { k: "v" }, extensions: { risuai: { license: "CC BY 4.0", defaultVariables: "hp=10" } } } };
+    const { doc, report } = liftJson(card);
+    expect((doc.data as JsonObject).license).toEqual({ id: "MIT" });
+    expect((doc.data as JsonObject).variables).toEqual({ k: "v" });
+    expect(report.changes.filter((c) => c.step.startsWith("appendix-f.risu-"))).toEqual([]);
+  });
+  test("a licence with no V4 form, or a non-string one, is an info change", () => {
+    for (const license of ["All rights reserved", 5]) {
+      const { doc, report } = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", extensions: { risuai: { license } } } });
+      expect("license" in (doc.data as JsonObject)).toBe(false);
+      expect(report.changes.filter((c) => c.step === "appendix-f.risu-license").map((c) => c.kind)).toEqual(["info"]);
+    }
+  });
+  test("when no script converts, one info change and nothing moves", () => {
+    const card = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", extensions: { regex_scripts: [{ findRegex: "a", placement: [3] }], risuai: { customScripts: [{ in: "a", out: "@@emo x", type: "editoutput" }] } } } };
+    const { doc, report } = liftJson(card);
+    expect(report.changes.filter((c) => c.step === "appendix-f.scripts").map((c) => c.kind)).toEqual(["info"]);
+    expect("scripts" in (doc.data as JsonObject)).toBe(false);
+    expect(((doc.data as JsonObject).extensions as JsonObject).regex_scripts).toHaveLength(1);
+  });
+  test("untouched lists get no undo op", () => {
+    const card = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "R", extensions: { regex_scripts: [{ findRegex: "a", placement: [3] }], risuai: { customScripts: [{ in: "a", out: "b", type: "editinput" }] } } } };
+    const j = liftJson(card).report.changes.find((c) => c.kind === "judgement")!;
+    expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/scripts", "/data/extensions/risuai/customScripts"]);
   });
   test("not on V4 cards", () => {
     const { doc } = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "V", extensions: input.data.extensions } });
