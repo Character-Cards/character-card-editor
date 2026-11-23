@@ -6,6 +6,7 @@ import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
 import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
+import { tidyOwnNamespaces } from "./namespace.ts";
 
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
@@ -33,8 +34,8 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObj
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
 export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   const detected = detect(json);
-  const src = json as JsonObject;
   const rec = new Recorder();
+  const src = tidyOwnNamespaces(json as JsonObject, detected.kind, detected.form, rec);
   let doc: JsonObject;
   if (detected.kind === "lorebook") doc = liftLorebook(src, detected.form, rec);
   else if (detected.form === "v4") doc = readV4(src, detected.specVersion, rec);
