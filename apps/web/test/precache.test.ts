@@ -68,7 +68,7 @@ describe("listFiles and writeServiceWorker", () => {
 });
 
 /** Runs a written sw.js in a fake ServiceWorkerGlobalScope at https://ccedit.test/app/. */
-async function loadWorker(dir: string) {
+async function loadWorker(dir: string, respond: (r: Request) => Response | Promise<Response> = (r) => new Response(`body of ${r.url}`)) {
   const code = readFileSync(join(dir, SW_FILE), "utf8");
   const listeners = new Map<string, (e: unknown) => void>();
   const stores = new Map<string, Map<string, Response>>();
@@ -78,12 +78,7 @@ async function loadWorker(dir: string) {
       const store = stores.get(name) ?? new Map<string, Response>();
       stores.set(name, store);
       return {
-        addAll: async (requests: Request[]) => {
-          for (const r of requests) {
-            fetched.push(`${r.url} ${r.cache}`);
-            store.set(r.url, new Response(`body of ${r.url}`));
-          }
-        },
+        put: async (url: string, response: Response) => { store.set(url, response); },
         match: async (url: string) => store.get(url)?.clone(),
       };
     },
@@ -97,7 +92,10 @@ async function loadWorker(dir: string) {
     skipWaiting: async () => { skipped += 1; },
   };
   let skipped = 0;
-  new Function("self", "caches", "fetch", code)(self, caches, async (r: Request) => new Response(`network ${r.url}`));
+  new Function("self", "caches", "fetch", code)(self, caches, async (r: Request) => {
+    fetched.push(`${r.url} ${r.cache}`);
+    return respond(r);
+  });
   const lifecycle = async (type: "install" | "activate") => {
     let done: Promise<unknown> = Promise.resolve();
     listeners.get(type)!({ waitUntil: (p: Promise<unknown>) => { done = p; } });
@@ -119,6 +117,29 @@ describe("the service worker", () => {
     await sw.lifecycle("install");
     expect([...sw.stores.keys()]).toEqual([`ccedit-${version}`]);
     expect(sw.fetched).toEqual(files.map((f) => `https://ccedit.test/app/${f} reload`));
+  });
+  test("a redirected index.html is stored unredirected and served for a navigation", async () => {
+    const dir = fakeDist();
+    await writeServiceWorker(dir);
+    const redirected = (r: Request) => {
+      const res = new Response(`body of ${r.url}`, { status: 200, headers: { "content-type": "text/html" } });
+      if (r.url.endsWith("/index.html")) Object.defineProperty(res, "redirected", { value: true });
+      return res;
+    };
+    const sw = await loadWorker(dir, redirected);
+    await sw.lifecycle("install");
+    const stored = [...sw.stores.values()][0]!.get("https://ccedit.test/app/index.html")!;
+    expect(stored.redirected).toBe(false);
+    expect(stored.status).toBe(200);
+    expect(stored.headers.get("content-type")).toBe("text/html");
+    expect(await sw.fetchEvent("https://ccedit.test/app/")).toBe("body of https://ccedit.test/app/index.html");
+  });
+  test("a response that is not ok fails the install and stores nothing", async () => {
+    const dir = fakeDist();
+    await writeServiceWorker(dir);
+    const sw = await loadWorker(dir, (r) => (r.url.endsWith("w.worker-b2.js") ? new Response("gone", { status: 404 }) : new Response("ok")));
+    await expect(sw.lifecycle("install")).rejects.toThrow(/404/);
+    expect([...sw.stores.values()].every((s) => s.size === 0)).toBe(true);
   });
   test("activate deletes every other ccedit-* cache and nothing else", async () => {
     const dir = fakeDist();

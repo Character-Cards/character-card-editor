@@ -16,9 +16,25 @@ const urlOf = (file: string): string => new URL(file, SCOPE).href;
 const LISTED = new Set(PRECACHE.files.map(urlOf));
 const INDEX = urlOf("index.html");
 
+/** Fetches one listed file. cache: "reload" skips the HTTP cache, so a new version never stores an old copy of a file.
+ * A redirected response (a host that redirects /index.html to /) is rebuilt unredirected: a navigation is refused a
+ * response marked redirected. Anything not ok rejects, so the install fails as a whole. */
+async function fetchListed(file: string): Promise<[string, Response]> {
+  const url = urlOf(file);
+  const response = await fetch(new Request(url, { cache: "reload" }));
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  if (!response.redirected) return [url, response];
+  return [url, new Response(await response.arrayBuffer(), { status: response.status, statusText: response.statusText, headers: response.headers })];
+}
+
 worker.addEventListener("install", (event) => {
-  // cache: "reload" skips the HTTP cache, so a new version never stores an old copy of a file.
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.files.map((f) => new Request(urlOf(f), { cache: "reload" })))));
+  // Fetch everything first, store only if all of it arrived: all or nothing.
+  event.waitUntil(
+    Promise.all(PRECACHE.files.map(fetchListed)).then(async (entries) => {
+      const cache = await caches.open(CACHE);
+      await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+    }),
+  );
 });
 
 worker.addEventListener("activate", (event) => {
