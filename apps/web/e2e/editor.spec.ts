@@ -64,7 +64,7 @@ async function exportOne(page: Page, cardName: string, format: "JSON" | "PNG" | 
   await cardList(page).getByText(cardName, { exact: true }).click();
   await actions(page).getByRole("button", { name: "Export…" }).click();
   const dialog = page.getByRole("dialog", { name: "Export cards" });
-  await expect(dialog.getByText(cardName, { exact: false })).toBeVisible();
+  await expect(dialog.getByText(cardName, { exact: false }).first()).toBeVisible();
   await dialog.getByLabel(format, { exact: true }).check();
   const downloaded = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Export", exact: true }).click();
@@ -141,6 +141,21 @@ test("import, review, edit and undo, export, back up, reload, restore", async ({
     await expect(cards.getByText("E2E Tags", { exact: true })).toBeVisible();
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect(cards.getByText("E2E Edited", { exact: true })).toBeVisible();
+  });
+
+  await test.step("the Scripts tab runs a pattern test in the real Worker, with no CSP violation", async () => {
+    await page.getByRole("tab", { name: "Scripts" }).click();
+    await page.getByRole("button", { name: "Add script" }).click();
+    const pane = page.getByRole("group", { name: "New script" });
+    await pane.getByText("Test", { exact: true }).click();
+    const panel = pane.getByRole("region", { name: "Test New script" });
+    await panel.getByLabel("Sample text").fill("an example here");
+    await panel.getByRole("button", { name: "Run test" }).click();
+    const result = panel.getByRole("status", { name: "Test result" });
+    await expect(result).toBeVisible();
+    await expect(result.getByText("1 match")).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.getByRole("tab", { name: "Character" }).click();
   });
 
   await test.step("export JSON, PNG and CHARX and validate each with the core", async () => {

@@ -108,6 +108,7 @@ describe("the built Workers", () => {
     // Checked as booleans: a failure would otherwise print the whole page.
     expect(html.includes(".createObjectURL("), "creates blob: URLs").toBe(true);
     expect(html.includes("ccedit-validate"), "names the validation Worker").toBe(true);
+    expect(html.includes("ccedit-pattern"), "names the pattern Worker (the Scripts tab imports it)").toBe(true);
     expect(/(validate|pattern)\.worker-[\w-]+\.js/.test(html), "refers to no Worker file").toBe(false);
   });
 });

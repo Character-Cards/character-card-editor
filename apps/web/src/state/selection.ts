@@ -1,7 +1,7 @@
 import type { CardId } from "@ccedit/workspace";
 
 /** The editor tabs of phase 2 §5.2 and phase 3 §5.1. A lorebook file shows only lorebook, raw and original. */
-export type EditorTab = "character" | "greetings" | "lorebook" | "variables" | "meta" | "raw" | "original";
+export type EditorTab = "character" | "greetings" | "lorebook" | "scripts" | "variables" | "meta" | "raw" | "original";
 
 /** What the editor shows: a card, a tab and optionally the field (a JSON Pointer) to bring into view. */
 export interface Selection {
@@ -34,6 +34,7 @@ export function tabForPath(kind: "card" | "lorebook", path: string): EditorTab {
   if (field === "character_book") return "lorebook";
   if (META_FIELDS.has(field) || (field === "extensions" && segs[3] === "ccedit")) return "meta";
   if (field === "variables") return "variables";
+  if (field === "scripts") return "scripts";
   return "raw";
 }
 

@@ -186,4 +186,4 @@ describe("Editor tabs", () => {
   });
 });
 
-const EXPECTED_TABS = ["Character", "Greetings", "Lorebook", "Variables", "Meta & rating", "Raw JSON", "Original"];
+const EXPECTED_TABS = ["Character", "Greetings", "Lorebook", "Scripts", "Variables", "Meta & rating", "Raw JSON", "Original"];
