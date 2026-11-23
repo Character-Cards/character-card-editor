@@ -24,7 +24,9 @@ function place(doc: JsonObject, at: string, value: Json): "placed" | "same" | "n
   const segs = parsePointer(at);
   if (segs[0] !== "data" || segs.length < 2) return "no";
   // The editor's own namespace is not a V4 place; only an input's own ccedit.v4 is kept there (and comes back).
-  if (segs[1] === "extensions" && segs[2] === "ccedit" && !(segs.length === 4 && segs[3] === "v4")) return "no";
+  // Any holder's (the book's, an entry's) own namespace counts, not only the card's.
+  const inOwn = segs.some((s, i) => s === "extensions" && segs[i + 1] === "ccedit");
+  if (inOwn && !(segs.length === 4 && segs[1] === "extensions" && segs[2] === "ccedit" && segs[3] === "v4")) return "no";
   const last = segs.pop()!;
   let pending: { holder: JsonObject; key: string; made: Json } | undefined;
   let parent: Json = doc;

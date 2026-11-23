@@ -73,3 +73,17 @@ test("a kept pointer into an array the V3 card carries is taken, not inserted", 
   expect(dataOf(doc).alternate_greetings).toEqual(["mine"]);
   expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss"]);
 });
+
+test("kept pointers into the book's or an entry's own namespace are refused too", () => {
+  const { doc, report } = liftJson(v3({
+    character_book: { entries: [{ keys: ["k"], content: "c", extensions: {} }], extensions: {} },
+    extensions: { ccedit: { v4: {
+      "/data/character_book/extensions/ccedit/original": "str", "/data/character_book/entries/0/extensions/ccedit": "str2",
+    } } },
+  }));
+  const book = dataOf(doc).character_book as JsonObject;
+  const entry = (book.entries as JsonObject[])[0]!;
+  expect((book.extensions as JsonObject | undefined)?.ccedit).toBeUndefined();
+  expect((entry.extensions as JsonObject | undefined)?.ccedit).toBeUndefined();
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss", "loss"]);
+});
