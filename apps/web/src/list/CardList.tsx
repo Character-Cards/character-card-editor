@@ -6,7 +6,7 @@ import { useRun } from "../panels/useRun.ts";
 import { useLock, useSelection, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { VirtualList } from "../layout/VirtualList.tsx";
 import { Thumbnail } from "./Thumbnail.tsx";
-import { NO_FILTER, filterSummaries, formLabel, type ListFilter } from "./filter.ts";
+import { NO_FILTER, SORT_OPTIONS, filterSummaries, formLabel, isSortKey, loadSort, saveSort, sortSummaries, type ListFilter, type SortKey } from "./filter.ts";
 
 const ROW_HEIGHT = 56;
 
@@ -33,6 +33,7 @@ export function CardList() {
   const { readOnly } = useLock();
   const selection = useSelection();
   const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
+  const [sort, setSort] = useState<SortKey>(loadSort);
   const [confirming, setConfirming] = useState(false);
   const [removeError, setRemoveError] = useState<string | undefined>();
   const { error: newError, run, clear: clearNewError } = useRun();
@@ -41,7 +42,7 @@ export function CardList() {
   useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
 
   const all = summaries ?? [];
-  const shown = useMemo(() => filterSummaries(all, filter), [all, filter]);
+  const shown = useMemo(() => sortSummaries(filterSummaries(all, filter), sort), [all, filter, sort]);
   const forms = useMemo(() => [...new Set(all.map((s) => s.form))].sort() as SourceForm[], [all]);
   const checked = new Set(selection.selected);
   const checkedCards = all.filter((s) => checked.has(s.id));
@@ -75,6 +76,12 @@ export function CardList() {
       <div className="list-filters" role="group" aria-label="Filter cards">
         <input type="search" aria-label="Search name or creator" placeholder="Search name or creator"
           value={filter.search} onChange={(e) => setFilter({ ...filter, search: e.target.value })} />
+        <label>
+          Sort{" "}
+          <select value={sort} onChange={(e) => { const key = e.target.value; if (isSortKey(key)) { setSort(key); saveSort(key); } }}>
+            {SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+          </select>
+        </label>
         <label><input type="checkbox" checked={filter.needsReview} onChange={(e) => setFilter({ ...filter, needsReview: e.target.checked })} /> Needs review</label>
         <label><input type="checkbox" checked={filter.hasErrors} onChange={(e) => setFilter({ ...filter, hasErrors: e.target.checked })} /> Has errors</label>
         <label>
