@@ -153,4 +153,24 @@ describe("round trips keep edits and order", () => {
     const scripts = (back.data as JsonObject).scripts as JsonObject[];
     expect(scripts.slice(0, 3).map((s) => s.find)).toEqual(["/a/g", "/b/", "/c/g"]);
   });
+
+  test("a deleted variable doesn't come back from defaultVariables", () => {
+    const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "R", variables: { a: "1", b: "2" } } }).doc;
+    const upgraded = liftJson(v31(v4)).doc;
+    const edited = structuredClone(upgraded) as JsonObject;
+    delete variablesOf(edited).b;
+    const second = v31(edited);
+    expect(risuOf(second).defaultVariables).toBe("a=1");
+    expect(variablesOf(liftJson(second).doc)).toEqual({ a: "1" });
+  });
+
+  test("with every variable deleted defaultVariables goes too", () => {
+    const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "R", variables: { a: "1" } } }).doc;
+    const upgraded = liftJson(v31(v4)).doc;
+    const edited = structuredClone(upgraded) as JsonObject;
+    (edited.data as JsonObject).variables = {};
+    const second = v31(edited);
+    expect(((second.data as JsonObject).extensions as JsonObject).risuai).toBeUndefined();
+    expect((liftJson(second).doc.data as JsonObject).variables ?? {}).toEqual({});
+  });
 });

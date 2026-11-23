@@ -216,6 +216,8 @@ function card(doc: JsonObject, down: Down): JsonObject {
 
   if (isObject(data.variables) && !Object.keys(data.variables).length) {
     down.noPlace("/data/variables", data.variables, "An empty variables object");
+    // No variables left: an earlier defaultVariables (kept by the lift) must not bring them back.
+    if (typeof dictOf(ext.risuai).defaultVariables === "string") setDefaultVariables(down, ext, dictOf(ext.risuai).defaultVariables, "", {});
     delete data.variables;
   } else if (data.variables !== undefined) {
     const vars = data.variables;
@@ -230,21 +232,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
         if (risuVariableFits(name, value)) lines.push(`${name}=${value}`);
         else down.noPlace(pointer("data", "variables", name), value, `The variable ${JSON.stringify(name)}, which RisuAI's form can't carry,`);
       }
-      // Keys the old string had and the card's variables don't are kept as they were.
-      const extra: string[] = [];
-      let overwritten = 0;
-      if (typeof had === "string") {
-        for (const [name, value] of Object.entries(parseDefaultVariables(had))) {
-          if (Object.hasOwn(vars, name)) {
-            if (vars[name] !== value) overwritten++;
-          } else extra.push(`${name}=${String(value)}`);
-        }
-      }
-      if (lines.length) {
-        ext.risuai = { ...dictOf(risu), defaultVariables: [...lines, ...extra].join("\n") };
-        down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: typeof had === "string" ? had : undefined, after: undefined, specRef: "App. F.2",
-          message: `${lines.length} variable${lines.length === 1 ? " was" : "s were"} written as RisuAI's defaultVariables${typeof had === "string" ? `, replacing the ${overwritten} earlier value${overwritten === 1 ? "" : "s"} it held for them${extra.length ? ` (${extra.length} other line${extra.length === 1 ? "" : "s"} kept)` : ""}` : ""}.` });
-      }
+      setDefaultVariables(down, ext, had, lines.join("\n"), vars);
     } else {
       const why = !isObject(vars) ? "variables is not an object"
         : risu !== undefined && !isObject(risu) ? "extensions.risuai is not an object"
@@ -263,6 +251,27 @@ function card(doc: JsonObject, down: Down): JsonObject {
   const v31 = lang || V31_KEYS.some((k) => Object.hasOwn(ext, k))
     || listed(dictOf(data.character_book).entries).some((e) => isObject(e) && Object.hasOwn(dictOf(e.extensions), "localizations"));
   return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data };
+}
+
+/**
+ * Write RisuAI's defaultVariables from the card's current variables (`text`, "" for none; an existing string is
+ * replaced, so a deleted or edited variable doesn't come back). Lines the old string had for other keys are dropped
+ * and named in the info Change, which holds both strings.
+ */
+function setDefaultVariables(down: Down, ext: JsonObject, had: Json | undefined, text: string, vars: JsonObject): void {
+  const risu = dictOf(ext.risuai);
+  if (text) ext.risuai = { ...risu, defaultVariables: text };
+  else if (typeof had === "string") {
+    const { defaultVariables: _gone, ...rest } = risu;
+    if (Object.keys(rest).length) ext.risuai = rest;
+    else delete ext.risuai;
+  }
+  const lines = text ? text.split("\n").length : 0;
+  const dropped = typeof had === "string" ? Object.keys(parseDefaultVariables(had)).filter((k) => !Object.hasOwn(vars, k)) : [];
+  if (typeof had === "string" && had === text) return;
+  if (!text && typeof had !== "string") return;
+  down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: typeof had === "string" ? had : undefined, after: text || undefined, specRef: "App. F.2",
+    message: `${lines} variable${lines === 1 ? " was" : "s were"} written as RisuAI's defaultVariables${typeof had === "string" ? `, replacing what it held${dropped.length ? ` (lines for ${dropped.join(", ")} are gone: the card's variables don't have them)` : ""}` : ""}.` });
 }
 
 function lorebook(doc: JsonObject, down: Down): JsonObject {

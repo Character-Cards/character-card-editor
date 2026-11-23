@@ -115,7 +115,7 @@ interface OriginalRecord {
   form: SourceForm;                 // 'v1' | 'v2' | 'v3' | 'v3+3.1' | 'v2-labelled+3.1' | 'v4'
   specVersion: [number, number] | null;
   payloads: PayloadSummary[];       // every card payload found and its location (chunk name / zip path)
-  converter: string;                // @ccedit/core version that lifted it
+  converter: string;                // @ccedit/core version that lifted it (not the export provenance's converter, §4.3)
 }
 
 interface UpgradeSidecar {
@@ -137,8 +137,10 @@ interface UpgradeSidecar {
   the current converter and show how the result differs from the stored card, field by field, so the user can take
   over what the new revision does better without losing their edits.
 - **Provenance in exports.** Every exported card carries `extensions.ccedit.source`: `{ sha256, fileName, form,
-  converter }` of the original, so a converted card can always be traced to the file it came from. The export dialog
-  and `--no-provenance` can leave it out.
+  converter }` of the original, so a converted card can always be traced to the file it came from. Its `converter` is
+  the @ccedit/core version that wrote the output (the running core, the same in the editor and the CLI); the version
+  that lifted the original stays in the stored original's `converter` (line 118) for the re-upgrade check. The export
+  dialog and `--no-provenance` can leave it out.
 - **Undo/redo** history is session memory, not part of the stored record.
 - The CLI uses the same lift result transiently (`card` + `binaries` + report) and stores nothing.
 

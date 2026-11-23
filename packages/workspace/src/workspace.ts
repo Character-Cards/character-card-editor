@@ -379,7 +379,12 @@ export class Workspace {
     // The queue belongs to the card, not to one Working: a reset replaces the Working, and an operation queued
     // behind it must run on the card as the reset left it, so the Working is looked up when its turn comes.
     this.#busy.set(id, (this.#busy.get(id) ?? 0) + 1);
-    const run = (this.#queues.get(id) ?? Promise.resolve()).then(fn);
+    // The card as it was when this was queued: if it was removed or replaced by its turn, nothing runs.
+    const generation = this.#removals.get(id) ?? 0;
+    const run = (this.#queues.get(id) ?? Promise.resolve()).then(() => {
+      if ((this.#removals.get(id) ?? 0) !== generation) throw new WorkspaceError(`The card ${id} was removed or replaced meanwhile; nothing was changed.`);
+      return fn();
+    });
     const done: Promise<void> = run.then(() => undefined, () => undefined).finally(() => {
       const n = (this.#busy.get(id) ?? 1) - 1;
       if (n > 0) this.#busy.set(id, n);

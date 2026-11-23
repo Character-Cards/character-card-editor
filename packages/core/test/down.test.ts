@@ -139,13 +139,15 @@ describe("v4AsV3: scripts and variables (Appendix F)", () => {
     expect(extOf(doc).regex_scripts).toBeUndefined();
   });
 
-  test("an existing defaultVariables is rewritten from the variables; lines for other keys stay", () => {
+  test("an existing defaultVariables is rewritten from the variables; lines for other keys are dropped and named", () => {
     const { doc, changes } = v4AsV3(card({ variables: { hp: "10" }, extensions: { risuai: { defaultVariables: "x=1\nhp=3" } } }), "card");
-    expect((extOf(doc).risuai as JsonObject).defaultVariables).toBe("hp=10\nx=1");
+    expect((extOf(doc).risuai as JsonObject).defaultVariables).toBe("hp=10");
     expect(extOf(doc).ccedit).toBeUndefined();
     const change = changes.find((c) => c.step === "down.variables")!;
     expect(change.kind).toBe("info");
     expect(change.before).toBe("x=1\nhp=3");
+    expect(change.after).toBe("hp=10");
+    expect(change.message).toContain("x");
   });
 
   test("a defaultVariables that isn't a string is taken: the variables are kept", () => {

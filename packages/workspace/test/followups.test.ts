@@ -537,6 +537,7 @@ describe("restore and remove wait for the card's running writes", () => {
   test("remove during an in-flight addAsset: the card is gone, nothing is left, backup still works", async () => {
     const store = new Held();
     const ws = await start(store);
+    await ws.card("id-1"); // open: the gate lands on #writeFile's getRecord, not on opening the card
     let release!: () => void;
     store.recordGate = new Promise<void>((r) => (release = r));
     const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1, 2]), type: "emotion" }).catch(() => undefined);
@@ -574,5 +575,31 @@ describe("restore and remove wait for the card's running writes", () => {
     await Promise.all([undoing, restoring]);
     await ws.flush();
     expect(await store.getImage("id-1")).toEqual(original);
+  });
+
+  test("operations queued behind a running one don't run once the card is removed", async () => {
+    const store = new Held();
+    const ws = await start(store);
+    await ws.card("id-1");
+    let release!: () => void;
+    store.recordGate = new Promise<void>((r) => (release = r));
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1, 2]), type: "emotion" }).catch(() => undefined);
+    await idle();
+    const resetting = ws.reset("id-1").then(() => "ran", () => "rejected");
+    const addingToo = ws.addAsset("id-1", { name: "later.png", bytes: new Uint8Array([3]), type: "emotion" }).then(() => "ran", () => "rejected");
+    const undoing = ws.undo("id-1").then(() => "ran", () => "rejected");
+    const removing = ws.remove(["id-1"]);
+    await idle();
+    store.recordGate = undefined;
+    release();
+    await Promise.all([adding, removing]);
+    expect(await Promise.all([resetting, addingToo, undoing])).toEqual(["rejected", "rejected", "rejected"]);
+    await ws.flush();
+    expect(await store.getRecord("id-1")).toBeUndefined();
+    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect(ws.openCount).toBe(0);
+    await ws.reload();
+    expect(await ws.summaries()).toEqual([]);
+    expect((await ws.backup()).bytes.length).toBeGreaterThan(0);
   });
 });
