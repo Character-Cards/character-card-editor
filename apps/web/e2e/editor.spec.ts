@@ -112,6 +112,16 @@ test("import, review, edit and undo, export, back up, reload, restore", async ({
     for (const name of ["E2E Tags", "E2E Book", "E2E PNG"]) await expect(cards.getByText(name, { exact: true })).toBeVisible();
   });
 
+  await test.step("the Problems panel shows a real Worker result, with no CSP violation", async () => {
+    await cards.getByText("E2E Tags", { exact: true }).click();
+    await page.getByRole("tablist", { name: "Side panel" }).getByRole("tab", { name: "Problems" }).click();
+    // The pending nsfw judgement gives tags-rating exactly one warning, computed in the Worker (worker-src 'self' / blob:).
+    await expect(page.getByText("0 errors, 1 warning, 0 notes")).toBeVisible();
+    await expect(page.getByText("Could not check this card")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.getByRole("tablist", { name: "Side panel" }).getByRole("tab", { name: "Review" }).click();
+  });
+
   await test.step("resolve the nsfw judgement with Reject", async () => {
     await cards.getByText("E2E Tags", { exact: true }).click();
     await page.getByRole("tab", { name: "Review" }).click();

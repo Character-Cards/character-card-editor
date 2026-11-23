@@ -6,6 +6,7 @@ import { handleValidate, type ValidateResponse } from "./protocol.ts";
 export interface WorkerLike {
   onmessage: ((e: MessageEvent) => void) | null;
   onerror: ((e: ErrorEvent) => void) | null;
+  onmessageerror: ((e: MessageEvent) => void) | null;
   postMessage(message: unknown): void;
   terminate(): void;
 }
@@ -15,14 +16,17 @@ export interface Validator {
   dispose(): void;
 }
 
+/** How long one request may take before its Worker is presumed hung and replaced. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 /** Validation in a Worker (main §8). Requests are answered in any order, each by its `seq`. When the Worker fails,
  * the requests waiting on it are rejected and the next request starts a new one. */
 export function workerValidator(spawn: () => WorkerLike): Validator {
   let worker: WorkerLike | undefined;
   let seq = 0;
-  const waiting = new Map<number, { resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void }>();
+  const waiting = new Map<number, { resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   const stop = (message: string) => {
-    for (const w of waiting.values()) w.reject(new Error(message));
+    for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error(message)); }
     waiting.clear();
     worker?.terminate();
     worker = undefined;
@@ -35,9 +39,11 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
       const p = waiting.get(r.seq);
       if (!p) return;
       waiting.delete(r.seq);
+      clearTimeout(p.timer);
       if (r.ok) p.resolve(r.diagnostics);
       else p.reject(new Error(r.error));
     };
+    w.onmessageerror = () => stop("The validation worker sent an unreadable reply.");
     w.onerror = (e) => {
       e.preventDefault();
       stop(`The validation worker stopped${e.message ? `: ${e.message}` : "."}`);
@@ -49,10 +55,12 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
     validate(doc, kind, pending) {
       return new Promise((resolve, reject) => {
         const n = ++seq;
-        waiting.set(n, { resolve, reject });
+        const timer = setTimeout(() => stop("Validation timed out."), REQUEST_TIMEOUT_MS);
+        waiting.set(n, { resolve, reject, timer });
         try {
           ensure().postMessage({ seq: n, doc, kind, pending: [...pending] });
         } catch (e) {
+          clearTimeout(timer);
           waiting.delete(n);
           reject(e instanceof Error ? e : new Error(String(e)));
         }
@@ -76,7 +84,8 @@ export function inlineValidator(): Validator {
 
 let shared: Validator | undefined;
 
-/** The app's validator: one Worker for the page, started on first use. */
+/** The app's validator: one Worker for the page's lifetime, started on first use and reused across card switches
+ * (so there is no dispose hook). */
 export function sharedValidator(): Validator {
   shared ??= typeof Worker === "function" ? workerValidator(spawnValidationWorker) : inlineValidator();
   return shared;

@@ -26,7 +26,7 @@ const inlineWorkers = (): Plugin => ({
   name: "ccedit-inline-workers",
   enforce: "pre",
   async resolveId(source, importer, options) {
-    if (!/\bspawn(\.ts)?$/.test(source)) return null;
+    if (!/workers\/spawn(\.ts)?$/.test(source)) return null;
     const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
     return resolved?.id === spawn ? spawnOffline : null;
   },

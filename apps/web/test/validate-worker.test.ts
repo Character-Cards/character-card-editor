@@ -1,16 +1,17 @@
 // @vitest-environment node
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
 import { liftJson, validate, type JsonObject } from "@ccedit/core";
 import { attach, type Port } from "../src/validate/validate.worker.ts";
-import { inlineValidator, workerValidator, type WorkerLike } from "../src/validate/client.ts";
+import { inlineValidator, REQUEST_TIMEOUT_MS, workerValidator, type WorkerLike } from "../src/validate/client.ts";
 
 /** The worker module's handler on the far end of a real MessageChannel: every request and response is
  * structured-cloned exactly as between a page and its Worker. */
 class ChannelWorker implements WorkerLike {
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
+  onmessageerror: ((e: MessageEvent) => void) | null = null;
   terminated = false;
   readonly #near: MessagePort;
   constructor() {
@@ -94,5 +95,37 @@ describe("the client", () => {
   test("a Worker that can't be started fails the request", async () => {
     const validator = workerValidator(() => { throw new Error("blocked by CSP"); });
     await expect(validator.validate(busy(), "card", [])).rejects.toThrow("blocked by CSP");
+  });
+  test("an unreadable reply rejects what waits and restarts the Worker", async () => {
+    const workers: ChannelWorker[] = [];
+    const validator = workerValidator(() => { const w = new ChannelWorker(); workers.push(w); return w; });
+    const waiting = validator.validate(busy(), "card", []);
+    workers[0]!.onmessageerror?.({} as MessageEvent);
+    await expect(waiting).rejects.toThrow("The validation worker sent an unreadable reply.");
+    expect(workers[0]!.terminated).toBe(true);
+    await expect(validator.validate(busy(), "card", [])).resolves.toEqual(validate(busy(), "card"));
+    expect(workers).toHaveLength(2);
+  });
+  test("a request that never gets an answer times out and the Worker is replaced", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: ChannelWorker[] = [];
+      const validator = workerValidator(() => {
+        const w = new ChannelWorker();
+        if (workers.length === 0) w.postMessage = () => {}; // hung: swallows requests
+        workers.push(w);
+        return w;
+      });
+      const waiting = validator.validate(busy(), "card", []);
+      const failed = expect(waiting).rejects.toThrow("Validation timed out.");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await failed;
+      expect(workers[0]!.terminated).toBe(true);
+      vi.useRealTimers();
+      await expect(validator.validate(busy(), "card", [])).resolves.toEqual(validate(busy(), "card"));
+      expect(workers).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
