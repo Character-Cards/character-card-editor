@@ -307,3 +307,31 @@ describe("refused and stale edits", () => {
     expect(await at(workspace, id, content0)).toBe("The tower.");
   });
 });
+
+describe("direct guards of the decorator form", () => {
+  test("a valid decorator line is added and the input cleared only then", async () => {
+    const { workspace, id, user } = await setup();
+    const add = screen.getByRole("textbox", { name: "Add decorator line" });
+    await user.type(add, "@@zed 1");
+    await user.tab();
+    await waitFor(async () => expect(await at(workspace, id, content0)).toBe("@@additional_keys a ,b\n@@depth 2\n@@myapp_x  1\n@@zed 1\n\nBody text"));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Add decorator line" }) as HTMLInputElement).value).toBe(""));
+  });
+
+  test("with no string at the content path (entry gone, or no content) nothing is written", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v2Card({
+      character_book: { entries: [{ id: 1, keys: ["a"], content: "x", enabled: true, insertion_order: 0, extensions: {} },
+        { id: 2, keys: ["b"], enabled: true, insertion_order: 1, extensions: {} }] },
+    }));
+    const before = JSON.stringify((await workspace.card(id))!.card);
+    const { DecoratorControls } = await import("../src/editor/lorebook/DecoratorControls.tsx");
+    const user = userEvent.setup();
+    // No entry at the path (removed): no id and no content string there.
+    await renderWithWorkspace(workspace, <DecoratorControls id={id} path="/data/character_book/entries/5/content" entryId={undefined} content="" useRegex={false} readOnly={false} />);
+    await user.type(screen.getByRole("spinbutton", { name: "Depth" }), "4");
+    await user.tab();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/gone|moved/);
+    expect(JSON.stringify((await workspace.card(id))!.card)).toBe(before);
+  });
+});

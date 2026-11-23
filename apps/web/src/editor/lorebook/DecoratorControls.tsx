@@ -14,28 +14,34 @@ import {
 
 /** A text input committed on blur or Enter (lists, raw lines): one edit per change. Registers with the flush
  * registry like the other buffered fields: a flush commits the typed text, a discard (lock lost) drops it. */
-function CommitText({ label, value, onCommit, readOnly, multiline = false, clearOnCommit = false, placeholder }: {
+function CommitText({ label, value, onCommit, readOnly, multiline = false, clearOnCommit = false, placeholder, onError }: {
   label: string; value: string; onCommit: (v: string) => void | boolean | Promise<void | boolean>; readOnly: boolean;
-  multiline?: boolean; clearOnCommit?: boolean; placeholder?: string;
+  multiline?: boolean; clearOnCommit?: boolean; placeholder?: string; onError?: (message: string) => void;
 }) {
   const [text, setText] = useState(value);
   const textRef = useRef(value);
   const base = useRef(value);
   const commitRef = useRef(onCommit);
   commitRef.current = onCommit;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const change = (v: string) => { textRef.current = v; setText(v); };
   useEffect(() => { base.current = value; textRef.current = value; setText(value); }, [value]);
   const flush = useCallback(async () => {
     const v = textRef.current;
     if (v === base.current) return;
     const before = base.current;
-    base.current = clearOnCommit ? "" : v;
-    if (clearOnCommit) { textRef.current = ""; setText(""); }
-    // A refused edit (false) keeps what was typed, so it is not lost.
-    if ((await commitRef.current(v)) === false) {
-      base.current = before;
-      if (textRef.current === (clearOnCommit ? "" : v)) { textRef.current = v; setText(v); }
+    base.current = v;
+    let ok = true;
+    try {
+      ok = (await commitRef.current(v)) !== false;
+    } catch (e) {
+      ok = false;
+      onErrorRef.current?.(`The edit failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (!ok) { base.current = before; return; } // refused or failed: what was typed stays
+    // Cleared only after the commit succeeded, and only if nothing new was typed meanwhile.
+    if (clearOnCommit && textRef.current === v) { base.current = ""; textRef.current = ""; setText(""); }
   }, [clearOnCommit]);
   const discard = useCallback(() => { textRef.current = base.current; setText(base.current); }, []);
   const { register } = useFlushRegistry();
@@ -90,7 +96,11 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
         return false;
       }
       const latest = getAt(record.card, path);
-      const before = typeof latest === "string" ? latest : "";
+      if (typeof latest !== "string") {
+        setEditError("This entry's content is gone; nothing was written.");
+        return false;
+      }
+      const before = latest;
       const next = serializeRun(change(parseRun(before)));
       setEditError(undefined);
       if (next !== before) await edit([{ op: "add", path, value: next }], label);
@@ -149,7 +159,7 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
   const listControl = (name: KnownDecoratorName, label: string) => (
     <label>
       {label}
-      <CommitText label={label} value={joinList(formLine(run, name)?.args ?? [])}
+      <CommitText onError={setEditError} label={label} value={joinList(formLine(run, name)?.args ?? [])}
         readOnly={readOnly || blockedByRaw(name)} placeholder="key, other key"
         onCommit={(v) => { const keys = splitList(v); return set(name, keys.length ? keys : undefined); }} />
       {useRegex && <span className="set-aside"> (set aside: use_regex is on)</span>}{rawHint(name)}
@@ -211,13 +221,13 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
         <p className="hint">Each line is a condition of its own: one of its keys must also be found.</p>
         {conds.map((c, n) => (
           <div className="field-row" key={c.index}>
-            <CommitText label={`Condition ${n + 1}`} value={joinList(c.keys)} readOnly={readOnly}
+            <CommitText onError={setEditError} label={`Condition ${n + 1}`} value={joinList(c.keys)} readOnly={readOnly}
               onCommit={(v) => update((r) => setCondition(r, c.index, splitList(v)), "Edit condition")} />
             <button type="button" disabled={readOnly} aria-label={`Remove condition ${n + 1}`}
               onClick={() => void update((r) => setCondition(r, c.index, []), "Remove condition")}>Remove</button>
           </div>
         ))}
-        <CommitText label="Add condition" value="" clearOnCommit readOnly={readOnly} placeholder="key, other key"
+        <CommitText onError={setEditError} label="Add condition" value="" clearOnCommit readOnly={readOnly} placeholder="key, other key"
           onCommit={(v) => update((r) => setCondition(r, undefined, splitList(v)), "Add condition")} />
       </fieldset>
 
@@ -252,11 +262,11 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
         <legend>Other decorators</legend>
         {run.lines.map((line, i) => shown[i] ? null : (
           <div key={`${i}:${line.raw}`} className="field-row">
-            <CommitText multiline label={`Decorator line ${i + 1}`} value={lineText(line)} readOnly={readOnly}
+            <CommitText onError={setEditError} multiline label={`Decorator line ${i + 1}`} value={lineText(line)} readOnly={readOnly}
               onCommit={(v) => commitRaw(i, v, "Edit decorator line")} />
           </div>
         ))}
-        <CommitText label="Add decorator line" value="" clearOnCommit readOnly={readOnly} placeholder="@@name value"
+        <CommitText onError={setEditError} label="Add decorator line" value="" clearOnCommit readOnly={readOnly} placeholder="@@name value"
           onCommit={(v) => commitRaw(undefined, v, "Add decorator line")} />
         {rawError && <p role="alert" className="inline-error">{rawError}</p>}
       </fieldset>
