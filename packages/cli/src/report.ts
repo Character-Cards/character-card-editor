@@ -1,4 +1,4 @@
-import { CORE_VERSION, type Change, type Diagnostic, type FolderProblem, type SourceForm } from "@ccedit/core";
+import { CORE_VERSION, type Change, type Diagnostic, type SourceForm } from "@ccedit/core";
 
 /** The commands that write a report. */
 export type ReportCommand = "upgrade" | "export" | "unpack" | "pack";
@@ -9,8 +9,9 @@ export interface ReportItem {
   status: "written" | "skipped" | "failed";
   output?: string;
   error?: string;
-  /** A card folder that can't be packed, or a card that can't be written as a folder: every problem (phase 5 §3). */
-  problems?: FolderProblem[];
+  /** A card folder that can't be packed, or a card that can't be written as a folder: every problem (phase 5 §3);
+   * `code` a FolderProblemCode, or the CLI's own "link" / "not-a-file" for what it doesn't read. */
+  problems?: { path: string; code: string; message: string }[];
   /** --decisions: keys of decisions that matched no judgement of this card (main §10.1). */
   notApplied?: string[];
   form?: SourceForm;
