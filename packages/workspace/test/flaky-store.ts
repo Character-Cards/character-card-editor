@@ -28,4 +28,9 @@ export class FlakyStore extends MemoryStore {
     this.#check();
     return super.replaceCard(record, binaries);
   }
+
+  override async putBinary(id: string, key: string, bytes: Uint8Array | undefined): Promise<void> {
+    this.#check();
+    return super.putBinary(id, key, bytes);
+  }
 }

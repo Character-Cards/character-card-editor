@@ -4,6 +4,7 @@ import type { CardId } from "@ccedit/workspace";
 import { useCard, useSelection } from "../state/WorkspaceContext.tsx";
 import { focusField, type EditorTab } from "../state/selection.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { AssetsTab } from "./AssetsTab.tsx";
 import { CharacterTab } from "./CharacterTab.tsx";
 import { GreetingsTab } from "./GreetingsTab.tsx";
 import { LorebookTab } from "./lorebook/LorebookTab.tsx";
@@ -17,6 +18,7 @@ const CARD_TABS: readonly { tab: EditorTab; label: string }[] = [
   { tab: "character", label: "Character" },
   { tab: "greetings", label: "Greetings" },
   { tab: "lorebook", label: "Lorebook" },
+  { tab: "assets", label: "Assets" },
   { tab: "scripts", label: "Scripts" },
   { tab: "variables", label: "Variables" },
   { tab: "meta", label: "Meta & rating" },
@@ -30,6 +32,7 @@ const PANES: Record<EditorTab, (id: CardId) => ReactNode> = {
   character: (id) => <CharacterTab id={id} />,
   greetings: (id) => <GreetingsTab id={id} />,
   lorebook: (id) => <LorebookTab id={id} />,
+  assets: (id) => <AssetsTab id={id} />,
   scripts: (id) => <ScriptsTab id={id} />,
   variables: (id) => <VariablesTab id={id} />,
   meta: (id) => <MetaTab id={id} />,

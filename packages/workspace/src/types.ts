@@ -46,6 +46,9 @@ export interface CardRecord {
   card: JsonObject;
   upgrade?: UpgradeSidecar;
   summary: CardSummary;
+  /** Binary keys the Assets tab wrote or let go of (added, replaced, removed). One that no asset of the card refers to
+   * stays in the workspace (so undo can bring its asset back) but is left out of exports, as a listed loss. */
+  assetFiles?: string[];
 }
 
 export interface StoredCard {

@@ -105,3 +105,12 @@ label { display: inline-flex; gap: 4px; align-items: center; }
 .pattern-tester textarea { font-family: var(--mono); width: 100%; }
 .pattern-output { font-family: var(--mono); white-space: pre-wrap; margin: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius); }
 .pattern-matches code + code { margin-left: 6px; }
+
+/* Assets */
+.asset-rows { list-style: none; padding: 0; }
+.asset-row { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.asset-preview { width: 96px; min-height: 96px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: var(--radius); }
+.asset-preview img { max-width: 96px; max-height: 96px; object-fit: contain; }
+.asset-fields { flex: 1 1 320px; min-width: 0; }
+label.button { display: inline-block; border: 1px solid var(--border); border-radius: var(--radius); padding: 2px 8px; cursor: pointer; }
+label.button.disabled { opacity: 0.5; cursor: default; }

@@ -10,6 +10,8 @@ import type { CardId, CardRecord, CardSummary, OriginalRecord, StorageMode, Stor
  *   and an existing card under that id stays intact.
  * - putRecord writes only the card record (the autosave path).
  * - replaceCard writes the record and replaces all binaries in one transaction; the original is not touched.
+ * - putBinary writes one binary of a card (IMAGE_KEY for the picture), or deletes it when `bytes` is undefined; the
+ *   record, the original and the other binaries are not touched (the Assets tab's writes).
  * - remove deletes record, original and binaries of each id; unknown ids are ignored.
  */
 export interface Store {
@@ -26,6 +28,7 @@ export interface Store {
   putCard(card: StoredCard): Promise<void>;
   putRecord(record: CardRecord): Promise<void>;
   replaceCard(record: CardRecord, binaries: Binaries): Promise<void>;
+  putBinary(id: CardId, key: string, bytes: Uint8Array | undefined): Promise<void>;
   remove(ids: CardId[]): Promise<void>;
   usage(): Promise<{ used: number; quota: number } | undefined>;
 }

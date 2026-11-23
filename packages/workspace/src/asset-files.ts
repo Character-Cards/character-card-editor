@@ -1,0 +1,74 @@
+import { assetFolder, isObject, listed, Recorder, safePath, type Binaries, type Change, type JsonObject } from "@ccedit/core";
+import type { CardRecord } from "./types.ts";
+
+/** The largest asset file the Assets tab takes (the limit the core reader has for a whole archive, §4.4). */
+export const ASSET_FILE_LIMIT = 512 * 1024 * 1024;
+
+const EMBEDDED = "embeded://";
+
+/** V4 §7.1: what an absent `assets` means. */
+export const DEFAULT_ICON: JsonObject = { type: "icon", uri: "ccdefault:", name: "main", ext: "png" };
+
+/** The card's assets (an item that isn't an object reads as an empty one); an absent list reads as V4 §7.1's
+ * default icon. */
+export const assetsOf = (card: JsonObject): JsonObject[] => {
+  const data = isObject(card.data) ? card.data : {};
+  if (!Array.isArray(data.assets)) return [{ ...DEFAULT_ICON }];
+  return listed(data.assets).map((a) => (isObject(a) ? a : {}));
+};
+
+/** The URIs the card's assets refer to. */
+export const referenced = (card: JsonObject): Set<string> =>
+  new Set(assetsOf(card).map((a) => a.uri).filter((u): u is string => typeof u === "string"));
+
+/** A file name split into a safe base and a lowercase extension ("unknown" when there is none, V4 §7.7). */
+export function splitName(fileName: string): { base: string; ext: string } {
+  const bare = fileName.slice(fileName.lastIndexOf("/") + 1);
+  const dot = bare.lastIndexOf(".");
+  const rawExt = dot > 0 ? bare.slice(dot + 1).toLowerCase() : "";
+  const ext = /^[a-z0-9]+$/.test(rawExt) ? rawExt : "unknown";
+  const base = dot > 0 ? bare.slice(0, dot) : bare;
+  return { base: base.trim() || "asset", ext };
+}
+
+/** `embeded://assets/<type>/<folder>/<name>.<ext>` (§4.3, as the lift names files), made safe with core safePath and
+ * made unique against `taken` with -2, -3, … before the extension. */
+export function assetKey(type: string, base: string, ext: string, taken: ReadonlySet<string>): string {
+  const folder = assetFolder(ext);
+  const name = safePath(`${base}.${ext}`).replace(/\//g, "_") || `asset.${ext}`;
+  const wanted = `${EMBEDDED}assets/${safePath(type).replace(/\//g, "_") || "other"}/${folder}/${name}`;
+  if (!taken.has(wanted)) return wanted;
+  const dot = wanted.lastIndexOf(".");
+  const cut = dot > wanted.lastIndexOf("/") + 1 ? dot : wanted.length;
+  for (let n = 2; ; n++) {
+    const candidate = `${wanted.slice(0, cut)}-${n}${wanted.slice(cut)}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/** Keys of `record.assetFiles` that no asset refers to now: let go of by the Assets tab. */
+export function releasedFiles(record: CardRecord): string[] {
+  const files = Array.isArray(record.assetFiles) ? record.assetFiles.filter((k): k is string => typeof k === "string") : [];
+  const used = referenced(record.card);
+  return [...new Set(files)].filter((k) => !used.has(k));
+}
+
+/** The loss an export records for each released file (it isn't written; the workspace still has it). */
+export function releasedLosses(record: CardRecord): Change[] {
+  const rec = new Recorder();
+  for (const key of releasedFiles(record)) {
+    rec.add({ step: "write.released", kind: "loss", path: key, before: key, after: undefined, specRef: "phase 3 §5.1",
+      message: `The file ${key} belongs to an asset that was removed or replaced in the editor, so the export leaves it out. Undo in the editor brings the asset back.` });
+  }
+  return rec.changes;
+}
+
+/** `binaries` without the released files: what an export writes. */
+export function withoutReleased(record: CardRecord, binaries: Binaries): Binaries {
+  const released = new Set(releasedFiles(record));
+  return { ...binaries, assets: Object.fromEntries(Object.entries(binaries.assets).filter(([k]) => !released.has(k))) };
+}
+
+/** `record.assetFiles` with `keys` added. */
+export const withAssetFiles = (record: CardRecord, ...keys: (string | undefined)[]): string[] =>
+  [...new Set([...(record.assetFiles ?? []), ...keys.filter((k): k is string => k !== undefined && k.startsWith(EMBEDDED))])];

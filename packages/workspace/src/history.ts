@@ -19,6 +19,9 @@ export interface HistoryEntry {
   inverse: PatchOp[];
   label: string;
   decisions: DecisionStep[];
+  /** The card's picture before and after this step (replacing the main icon's file when it is the picture,
+   * `ccdefault:`), so undo and redo put it back; undefined means no picture. */
+  image?: { before: Uint8Array | undefined; after: Uint8Array | undefined };
 }
 
 export const HISTORY_CAP = 500;

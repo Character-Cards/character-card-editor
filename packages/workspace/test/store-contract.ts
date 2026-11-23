@@ -116,6 +116,33 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.getOriginal("a")).toEqual(card.original);
     });
 
+    test("putBinary writes or deletes one binary and touches nothing else", async () => {
+      const store = await make();
+      const card = storedCard("a", { image: true, assets: { "embeded://assets/other/images/x.png": new Uint8Array([5]) } });
+      await store.putCard(card);
+      await store.putBinary("a", "embeded://assets/icon/images/y.png", new Uint8Array([7]));
+      await store.putBinary("a", "image", new Uint8Array([8]));
+      expect(await store.getBinaries("a")).toEqual({
+        image: new Uint8Array([8]),
+        assets: { "embeded://assets/other/images/x.png": new Uint8Array([5]), "embeded://assets/icon/images/y.png": new Uint8Array([7]) },
+      });
+      expect(await store.getImage("a")).toEqual(new Uint8Array([8]));
+      await store.putBinary("a", "embeded://assets/other/images/x.png", undefined);
+      await store.putBinary("a", "image", undefined);
+      expect(await store.getBinaries("a")).toEqual({ assets: { "embeded://assets/icon/images/y.png": new Uint8Array([7]) } });
+      expect(await store.getRecord("a")).toEqual(card.record);
+      expect(await store.getOriginal("a")).toEqual(card.original);
+    });
+
+    test("putBinary stores a copy", async () => {
+      const store = await make();
+      await store.putCard(storedCard("a"));
+      const bytes = new Uint8Array([1]);
+      await store.putBinary("a", "embeded://assets/other/other/z.bin", bytes);
+      bytes[0] = 9;
+      expect((await store.getBinaries("a")).assets["embeded://assets/other/other/z.bin"]).toEqual(new Uint8Array([1]));
+    });
+
     test("remove deletes everything of those ids only", async () => {
       const store = await make();
       await store.putCard(storedCard("a", { image: true, sha256: "aaa" }));

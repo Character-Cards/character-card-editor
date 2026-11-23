@@ -57,6 +57,14 @@ export class MemoryStore implements Store {
     this.#binaries.set(record.id, new Map(binaryEntries(copy.binaries)));
   }
 
+  async putBinary(id: CardId, key: string, bytes: Uint8Array | undefined): Promise<void> {
+    const copy = bytes && structuredClone(bytes);
+    const map = this.#binaries.get(id) ?? new Map<string, Uint8Array>();
+    if (copy) map.set(key, copy);
+    else map.delete(key);
+    this.#binaries.set(id, map);
+  }
+
   async remove(ids: CardId[]): Promise<void> {
     for (const id of ids) {
       this.#records.delete(id);

@@ -212,4 +212,14 @@ describe("ExportDialog", () => {
     release();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
   });
+
+  test("a removed asset's file is listed as a loss before a V4 export too", async () => {
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await ws.addAsset(ids[0]!, { name: "smile.png", bytes: new Uint8Array([1]), type: "emotion" });
+    await ws.removeAsset(ids[0]!, (((await ws.card(ids[0]!))!.card.data as { assets: unknown[] }).assets.length) - 1);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
+    expect(within(changes).getByText("embeded://assets/emotion/images/smile.png").closest("li")!.textContent).toMatch(/^Loss/);
+  });
 });

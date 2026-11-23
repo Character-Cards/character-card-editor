@@ -250,6 +250,14 @@ export class IdbStore implements Store {
     });
   }
 
+  async putBinary(id: CardId, key: string, bytes: Uint8Array | undefined): Promise<void> {
+    await this.#write(async (tx) => {
+      const store = tx.objectStore("binaries");
+      if (bytes) await store.put({ cardId: id, key, bytes });
+      else await store.delete([id, key]);
+    });
+  }
+
   async remove(ids: CardId[]): Promise<void> {
     await this.#write(async (tx) => {
       for (const id of ids) {
