@@ -111,14 +111,16 @@ describe("decorator-unknown-no-fallback (info, §9.2)", () => {
 describe("decorator-bad-value (error, §9.3)", () => {
   const ID = "decorator-bad-value";
   test("wrong shapes, fallbacks included", () => {
-    const doc = withEntries(entry({ content: "@@depth two\n@@@depth\n@@activate now\n@@role narrator\n@@additional_keys\nT" }));
-    expect(found(doc, ID).map((d) => [d.severity, d.message])).toEqual([
-      ["error", "@@depth takes a whole number."],
-      ["error", "@@depth takes a whole number."],
-      ["error", "@@activate takes no value."],
-      ["error", "@@role takes one of system, user, assistant."],
-      ["error", "@@additional_keys takes a list of keys."],
+    const doc = withEntries(entry({ content: "@@depth two\n@@@depth\n@@activate now\n@@role narrator\n@@additional_keys\n@@is_greeting x\nT" }));
+    expect(found(doc, ID).map((d) => [d.severity, d.specRef, d.message])).toEqual([
+      ["error", "§9.3", "@@depth takes a whole number."],
+      ["error", "§9.3", "@@depth takes a whole number."],
+      ["error", "§9.3", "@@activate takes no value."],
+      ["error", "§9.3", "@@role takes one of system, user, assistant."],
+      ["error", "§9.3, §8.6", "@@additional_keys takes a list of keys."],
+      ["error", "§9.3, §5.3", "@@is_greeting takes a whole number."],
     ]);
+    expect(found(doc, ID).every((d) => d.path === "/data/character_book/entries/0/content")).toBe(true);
   });
   test("good values, open enums and unknown decorators are fine", () => {
     const doc = withEntries(entry({ content: "@@depth -1\n@@role system\n@@position myapp_top\n@@probability 150\n@@additional_keys a,b\n@@whatever x y\nT" }));

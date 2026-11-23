@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import fc from "fast-check";
 import { unzipSync } from "fflate";
+import { readFileSync, readdirSync } from "node:fs";
 import {
-  liftFile, liftJson, readChunks, readText, v4AsV3, validate, writeCard, type Json, type JsonObject, type OutputFormat,
+  liftFile, liftJson, parseRun, readChunks, readText, serializeRun, v4AsV3, validate, withBodyText, writeCard, type Json, type JsonObject,
+  type OutputFormat,
 } from "../src/index.ts";
 import { makePng } from "./helpers/png.ts";
 
@@ -104,6 +106,69 @@ describe("V4 → V3.1 (keep) → upgrade → V4", () => {
       const back = liftJson(v3).doc;
       expect(errors(back).filter((e) => !errors(v4).includes(e))).toEqual([]);
     }), { numRuns: 100 });
+  });
+});
+
+/** The card without translation fingerprints (V3 has no place for them; dropped by design, as for cardArb). */
+function withoutFingerprints(doc: JsonObject): JsonObject {
+  const locales = (holder: unknown) => Object.values(((holder as JsonObject | undefined)?.localizations ?? {}) as JsonObject);
+  const data = doc.data as JsonObject;
+  for (const loc of locales(data)) delete ((loc as JsonObject).meta as JsonObject | undefined)?.base_hashes;
+  const book = data.character_book as JsonObject | undefined;
+  for (const e of (book?.entries ?? []) as JsonObject[]) for (const loc of locales(e)) delete (loc as JsonObject).base_hash;
+  return doc;
+}
+
+/** The golden corpus lifted to V4 (cards only: every golden input is a card). */
+const goldenRoot = new URL("../../../fixtures/golden/inputs/", import.meta.url);
+const golden: JsonObject[] = readdirSync(goldenRoot).filter((f) => f.endsWith(".json")).sort()
+  .map((f) => liftJson(JSON.parse(readFileSync(new URL(f, goldenRoot), "utf8"))).doc);
+/** Optional data fields a mutation may drop from a golden card (required ones stay, so the card stays valid).
+ * Known limitation (deferred, needs a lift-side record): `variables` is replaced but never dropped. With the field
+ * gone, the V3.1 export carries the card's risuai.defaultVariables unchanged and a re-upgrade brings the variables
+ * back. The export can't drop it: the V4 document can't tell "the user deleted the variables" from "they were never
+ * lifted" (Appendix F off, or its judgement rejected), where defaultVariables is RisuAI's own data to keep. */
+const OPTIONAL = ["nickname", "source", "creation_date", "modification_date", "depth_prompt", "rating", "license", "content_warnings",
+  "characters_adult", "narration", "user_pov", "talkativeness", "appearance", "picture_prompt", "voice", "language",
+  "localizations", "assets", "character_book", "scripts"];
+/** A golden card with some fields replaced by generated ones (cardArb's), some optional fields dropped, and some
+ * lorebook entries' text rewritten: realistic shapes the arbitrary cards alone don't reach. */
+const mutatedGolden = fc.record({
+  base: fc.constantFrom(...golden),
+  donor: cardArb,
+  replace: fc.subarray(["name", "description", "tags", "alternate_greetings", ...OPTIONAL, "variables", "extensions"]),
+  drop: fc.subarray(OPTIONAL),
+  contents: fc.array(content, { maxLength: 4 }),
+}).map(({ base, donor, replace, drop, contents }) => {
+  const doc = structuredClone(base);
+  const data = doc.data as JsonObject;
+  const from = donor.data as JsonObject;
+  for (const key of replace) {
+    if (Object.hasOwn(from, key)) data[key] = structuredClone(from[key]!);
+    else if (OPTIONAL.includes(key)) delete data[key];
+  }
+  for (const key of drop) delete data[key];
+  // As for cardArb: no nsfw or point-of-view tags (a 3.1 reader reads those as a rating and a user_pov).
+  data.tags = (data.tags as string[]).filter((t) => !POV.has(t.trim().toLowerCase()));
+  const entries = (data.character_book as JsonObject | undefined)?.entries;
+  // Known limitation (deferred, needs a lift-side record): the entry's text changes but its decorators stay. With a
+  // lifted SillyTavern entry's decorators removed, the V3.1 export still carries its ST settings (position, depth,
+  // probability, …) and a re-upgrade derives the decorators again. The export can't drop them: the V4 document can't
+  // tell "the user removed the decorators" from "they were never lifted" (Appendix F off, or its judgement rejected).
+  const rewrite = (e: JsonObject, text: string) => { e.content = serializeRun(withBodyText(parseRun(String(e.content ?? "")), text)); };
+  if (Array.isArray(entries)) contents.forEach((c, i) => { if (i < entries.length) rewrite(entries[i] as JsonObject, c); });
+  return withoutFingerprints(doc);
+});
+
+describe("mutations of the golden corpus: V4 → V3.1 (keep) → upgrade → V4", () => {
+  test("the corpus is there", () => expect(golden).toHaveLength(19));
+  test("restores every V4 field, with no loss", () => {
+    fc.assert(fc.property(mutatedGolden, (v4) => {
+      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31" }).bytes);
+      const back = liftJson(v3);
+      expect(comparable(back.doc)).toEqual(comparable(v4));
+      expect(back.report.changes.filter((c) => c.kind === "loss")).toEqual([]);
+    }), { numRuns: 300 });
   });
 });
 
