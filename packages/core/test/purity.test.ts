@@ -10,7 +10,8 @@ const files = (dir: string): string[] =>
     return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") && !p.endsWith(".generated.ts") ? [p] : [];
   });
 
-const FORBIDDEN = [/from\s+["']node:/, /\bprocess\./, /\bBuffer\b/, /\bdocument\./, /\bwindow\./, /\blocalStorage\b/];
+// Ajv is a build tool only: core runs the validators tools/vendor-schemas.mjs precompiled (validators.generated.ts).
+const FORBIDDEN = [/from\s+["']node:/, /\bprocess\./, /\bBuffer\b/, /\bdocument\./, /\bwindow\./, /\blocalStorage\b/, /from\s+["']ajv/];
 
 /** Drop block and line comments so prose like "V4 document." cannot trip the checks. */
 const stripComments = (text: string): string =>
@@ -34,5 +35,6 @@ describe("core purity", () => {
     expect(violations("const a = process.env;")).toHaveLength(1);
     expect(violations('import { x } from "node:fs";')).toHaveLength(1);
     expect(violations("const b = Buffer.from([]);")).toHaveLength(1);
+    expect(violations('import { Ajv2020 } from "ajv/dist/2020.js";')).toHaveLength(1);
   });
 });

@@ -7,7 +7,6 @@
   "files": ["dist"],
   "dependencies": {
     "@noble/hashes": "2.4.0",
-    "ajv": "8.20.0",
     "fflate": "0.8.3"
   }
 }
