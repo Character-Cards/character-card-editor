@@ -1,0 +1,84 @@
+import { describe, expect, test } from "vitest";
+import { unzipSync } from "fflate";
+import { writeV4 } from "../src/write/write.ts";
+import { liftJson } from "../src/lift/lift.ts";
+import { readChunks, readText } from "../src/container/png.ts";
+import { WriteError } from "../src/errors.ts";
+import { clone, type JsonObject } from "../src/json.ts";
+import { makePng } from "./helpers/png.ts";
+
+const card = (assets: JsonObject[] = []) => liftJson({ spec: "chara_card_v3", data: { name: "W", assets } }).doc;
+const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+
+describe("json", () => {
+  test("format and inlined assets", () => {
+    const doc = card([{ type: "emotion", uri: "embeded://assets/emotion/images/a.png", name: "a", ext: "png" }, { type: "emotion", uri: "embeded://gone.png", name: "b", ext: "png" }]);
+    const w = writeV4(doc, { assets: { "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2]) } }, "json");
+    const text = dec(w.bytes);
+    expect(text.endsWith("}\n")).toBe(true);
+    const out = JSON.parse(text) as JsonObject;
+    const assets = (out.data as JsonObject).assets as JsonObject[];
+    expect(assets[0]!.uri).toBe("data:image/png;base64,AQI=");
+    expect(assets[1]!.uri).toBe("embeded://gone.png");
+    expect(w.changes.map((c) => c.kind)).toEqual(["info", "loss"]);
+  });
+  test("provenance without mutating", () => {
+    const doc = card();
+    const before = clone(doc);
+    const w = writeV4(doc, { assets: {} }, "json", { provenance: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
+    expect(((JSON.parse(dec(w.bytes)).data as JsonObject).extensions as JsonObject).ccedit).toEqual({ source: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
+    expect(doc).toEqual(before);
+  });
+});
+
+describe("png", () => {
+  test("one ccv4 chunk, other chunks untouched", () => {
+    const image = makePng();
+    const w = writeV4(card(), { image, assets: {} }, "png");
+    const chunks = readChunks(w.bytes);
+    expect(chunks.map((c) => c.type)).toEqual(["IHDR", "IDAT", "tEXt", "IEND"]);
+    const t = readText(chunks[2]!)!;
+    expect(t.keyword).toBe("ccv4");
+    expect(JSON.parse(dec(Uint8Array.fromBase64(t.text))).spec).toBe("chara_card_v4");
+    expect(chunks[1]!.data).toEqual(readChunks(image)[1]!.data);
+  });
+  test("main icon as image", () => {
+    const icon = makePng();
+    const doc = card([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
+    const w = writeV4(doc, { assets: { "embeded://assets/icon/images/main.png": icon } }, "png");
+    const t = readText(readChunks(w.bytes).find((c) => c.type === "tEXt")!)!;
+    const assets = (JSON.parse(dec(Uint8Array.fromBase64(t.text))).data as JsonObject).assets as JsonObject[];
+    expect(assets[0]!.uri).toBe("ccdefault:");
+  });
+  test("no image", () => {
+    expect(() => writeV4(card(), { assets: {} }, "png")).toThrow(WriteError);
+  });
+});
+
+describe("charx", () => {
+  test("card_v4.json, files, default icon", () => {
+    const doc = card([{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
+    const w = writeV4(doc, { image: makePng(), assets: { "embeded://assets/other/images/x.png": new Uint8Array([7]) } }, "charx");
+    const files = unzipSync(w.bytes);
+    expect(Object.keys(files).sort()).toEqual(["assets/icon/images/main.png", "assets/other/images/x.png", "card_v4.json"]);
+    const out = JSON.parse(dec(files["card_v4.json"]!)) as JsonObject;
+    expect(((out.data as JsonObject).assets as JsonObject[])[0]!.uri).toBe("embeded://assets/icon/images/main.png");
+  });
+  test.each(["embeded:///etc/passwd", "embeded://../evil.png", "embeded://a/../../b.png", "embeded://a//b.png", "embeded://./a.png", "embeded://a\\b.png", "embeded://"])(
+    "refuses unsafe path %s",
+    (uri) => {
+      const doc = card([{ type: "x", uri, name: "x", ext: "png" }]);
+      expect(() => writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx")).toThrow(/path/);
+      try {
+        writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx");
+      } catch (e) {
+        expect((e as WriteError).code).toBe("bad-path");
+      }
+    },
+  );
+});
+
+test("lorebooks are JSON only", () => {
+  const { doc } = liftJson({ entries: [] });
+  expect(() => writeV4(doc, { assets: {} }, "png")).toThrow(/JSON/);
+});

@@ -10,7 +10,7 @@ export class ReadError extends Error {
   }
 }
 
-export type WriteErrorCode = "no-image" | "bad-format";
+export type WriteErrorCode = "no-image" | "bad-format" | "bad-path";
 
 export class WriteError extends Error {
   readonly code: WriteErrorCode;

@@ -1,0 +1,120 @@
+import { zipSync } from "fflate";
+import { clone, isObject, type JsonObject } from "../json.ts";
+import type { Binaries, Change, SourceForm } from "../model.ts";
+import { Recorder, ownNamespace } from "../recorder.ts";
+import { WriteError } from "../errors.ts";
+import { isPng, readChunks, readText, textChunk, writeChunks } from "../container/png.ts";
+import { mediaType } from "../assets.ts";
+
+export type OutputFormat = "json" | "png" | "charx";
+
+export interface Provenance {
+  sha256: string;
+  fileName: string;
+  form: SourceForm;
+  converter: string;
+}
+
+export interface WriteOptions {
+  provenance?: Provenance;
+}
+
+export interface Written {
+  bytes: Uint8Array;
+  /** The document as written (after provenance and asset rewrites). */
+  doc: JsonObject;
+  changes: Change[];
+}
+
+const encoder = new TextEncoder();
+const CARD_CHUNKS = new Set(["ccv4", "ccv3", "chara"]);
+const ICON_PATH = "assets/icon/images/main.png";
+const EMBEDDED = "embeded://";
+
+const assetsOf = (doc: JsonObject): JsonObject[] => {
+  const data = doc.data;
+  return isObject(data) && Array.isArray(data.assets) ? (data.assets.filter(isObject) as JsonObject[]) : [];
+};
+
+function withProvenance(doc: JsonObject, provenance: Provenance): void {
+  if (!isObject(doc.data)) doc.data = {};
+  ownNamespace(doc.data as JsonObject).source = { ...provenance };
+}
+
+/** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). */
+function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void {
+  assetsOf(doc).forEach((asset, i) => {
+    if (typeof asset.uri !== "string" || !asset.uri.startsWith(EMBEDDED)) return;
+    const file = binaries.assets[asset.uri];
+    const path = `/data/assets/${i}/uri`;
+    if (!file) {
+      rec.add({ step: "write.assets", kind: "loss", path, before: asset.uri, after: asset.uri, specRef: "§7.2",
+        message: `The file for asset ${JSON.stringify(asset.name)} is missing, so its URI was left as it was.` });
+      return;
+    }
+    const uri = `data:${mediaType(asset.ext)};base64,${file.toBase64()}`;
+    rec.add({ step: "write.assets", kind: "info", path, before: asset.uri, after: "data:…", specRef: "§7.2",
+      message: `Asset ${JSON.stringify(asset.name)} is written as a data: URI, since this format can't hold files.` });
+    asset.uri = uri;
+  });
+}
+
+function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder): Uint8Array {
+  if (binaries.image) return binaries.image;
+  const icon = assetsOf(doc).find((a) => a.type === "icon" && a.name === "main" && typeof a.uri === "string" && a.uri.startsWith(EMBEDDED));
+  const file = icon ? binaries.assets[icon.uri as string] : undefined;
+  if (!icon || !file || !isPng(file)) {
+    throw new WriteError("no-image", "PNG output needs a picture: the card has none, and its main icon isn't an embedded PNG.");
+  }
+  rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: icon.uri as string, after: "ccdefault:", specRef: "§4.2, §7.2",
+    message: "The card's main icon became the picture, and its asset now points at it (ccdefault:)." });
+  icon.uri = "ccdefault:";
+  return file;
+}
+
+/** Asset URIs from a lifted card are untrusted: refuse any name a zip extractor could take outside its folder. */
+function archivePath(uri: string): string {
+  const path = uri.slice(EMBEDDED.length);
+  const segments = path.split("/");
+  if (path.includes("\\") || segments.some((s) => s === "" || s === "." || s === "..")) {
+    throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} has a path that is absolute or leaves the archive, so the CHARX can't hold it.`);
+  }
+  return path;
+}
+
+/** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json). The document passed in is not changed. */
+export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions = {}): Written {
+  const doc = clone(source);
+  const rec = new Recorder();
+  if (doc.spec === "lorebook_v4" && format !== "json") throw new WriteError("bad-format", "A lorebook is written as JSON only.");
+  if (options.provenance) withProvenance(doc, options.provenance);
+
+  if (format === "json") {
+    inlineAssets(doc, binaries, rec);
+    return { bytes: encoder.encode(`${JSON.stringify(doc, null, 2)}\n`), doc, changes: rec.changes };
+  }
+
+  if (format === "png") {
+    const image = pngImage(doc, binaries, rec);
+    inlineAssets(doc, binaries, rec);
+    const chunks = readChunks(image).filter((c) => !CARD_CHUNKS.has(readText(c)?.keyword ?? ""));
+    const card = textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64());
+    const end = chunks.findIndex((c) => c.type === "IEND");
+    chunks.splice(end < 0 ? chunks.length : end, 0, card);
+    return { bytes: writeChunks(chunks), doc, changes: rec.changes };
+  }
+
+  const files: Record<string, Uint8Array> = {};
+  for (const [uri, file] of Object.entries(binaries.assets)) {
+    if (uri.startsWith(EMBEDDED)) files[archivePath(uri)] = file;
+  }
+  const icon = assetsOf(doc).find((a) => a.uri === "ccdefault:");
+  if (icon && binaries.image && !files[ICON_PATH]) {
+    files[ICON_PATH] = binaries.image;
+    icon.uri = `${EMBEDDED}${ICON_PATH}`;
+    rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: "ccdefault:", after: icon.uri, specRef: "§4.3",
+      message: "CHARX has no picture of its own, so the default icon was written as a file of the archive." });
+  }
+  files["card_v4.json"] = encoder.encode(`${JSON.stringify(doc, null, 2)}\n`);
+  return { bytes: zipSync(files), doc, changes: rec.changes };
+}

@@ -21,10 +21,15 @@ export class Recorder {
  * "/data/extensions/talkativeness"; a V1 card has no data, so "/name"). A lorebook's or an entry's map is keyed
  * relative to that source book or entry. */
 export function keepOriginal(holder: JsonObject, sourcePointer: string, value: Json): void {
+  const own = ownNamespace(holder);
+  if (!isObject(own.original)) own.original = {};
+  (own.original as JsonObject)[sourcePointer] = value;
+}
+
+/** The holder's `extensions.ccedit` object (spec §4.3), created when absent. */
+export function ownNamespace(holder: JsonObject): JsonObject {
   if (!isObject(holder.extensions)) holder.extensions = {};
   const ext = holder.extensions as JsonObject;
   if (!isObject(ext.ccedit)) ext.ccedit = {};
-  const own = ext.ccedit as JsonObject;
-  if (!isObject(own.original)) own.original = {};
-  (own.original as JsonObject)[sourcePointer] = value;
+  return ext.ccedit as JsonObject;
 }
