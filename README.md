@@ -158,8 +158,12 @@ PNG output carries only the V4 chunk, so apps that read only V2 or V3 cards will
 ### One editing tab
 
 Only one tab edits at a time. Another tab of the editor is read-only and shows a **Take over** button. A normal
-hand-over saves the first tab's pending typing before the other tab takes the lock. A tab that loses the lock
-without that (for example, it was frozen) discards its unsaved typing and reloads.
+hand-over blocks typing in the first tab, saves its pending typing, then gives the other tab the lock. A tab that
+was busy or suspended for a few seconds (a large backup, a sleeping laptop) does not give up at once: it blocks
+typing, writes nothing, and checks whether another tab took over meanwhile. If none did, it goes on editing with
+nothing lost; if one did, it discards its unsaved typing (the other tab's edits are newer) and reloads. A read-only
+tab exports and backs up what is stored, so it includes the editing tab's saved changes. Closing or reloading the
+page while typing or a save is still pending asks first.
 
 ### Browsers
 
