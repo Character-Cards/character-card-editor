@@ -129,3 +129,19 @@ export class CardReloadedError extends Error {}   // Task 3: a commit queued bef
   Replace writes that card rejects with `WorkspaceError` "This card is being reset or restored; your change wasn't
   applied. Try again." Bad decisions files throw core's `DecisionsFileError` (message = the bare reason).
   `applyDecisionsFile` skips authored and unknown ids itself.
+
+## Contract additions from Tasks 0, 6, 7 (accepted)
+
+- Task 7: `Workspace` has no `settled()`. The update banner's Reload runs: flush registry → `useLock().settled()` →
+  `workspace.flush()` → refuse with a message if `workspace.unsaved()` is non-empty → activate the waiting worker.
+  No new workspace API.
+- Task 6: esbuild pinned at `0.28.0` (installs offline with its platform binary); Vite's optional esbuild peer resolves
+  to it, so lockfile snapshot keys change (web build output unchanged). The bundle ends with the fflate and
+  @noble/hashes MIT notices. `CLI_VERSION` is the CLI's version constant; version bump points are core `version.ts`,
+  `CLI_VERSION` and every package.json.
+- Task 7: Playwright's Firefox bypasses the service worker when `context.route` is active, so `pwa.spec.ts` opens its
+  own contexts and, on Firefox only, `net-guard.ts` runs with `block: false` (requests recorded; any violation still
+  fails the test). Every other spec keeps the blocking guard. Icon PNGs are binary: the executor generates them with
+  `pnpm icons` (Playwright's Chromium renders the committed SVG) and commits them.
+- Task 0: the GPL-3.0 text is copied from `/usr/share/licenses/coreutils-common/COPYING` (or fetched from gnu.org) and
+  pinned by sha256 in a test.
