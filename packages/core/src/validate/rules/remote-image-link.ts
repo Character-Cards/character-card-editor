@@ -9,12 +9,14 @@ const TEXTS = [
   "description", "personality", "scenario", "system_prompt", "post_history_instructions", "first_mes", "mes_example", "appearance", "creator_notes",
 ];
 const GREETINGS = ["alternate_greetings", "group_only_greetings"];
+/** A text longer than this is not scanned (the same cap as repeated-text). */
+const MAX_CHARS = 200_000;
 
 /** Where text makes a frontend load a picture: a Markdown image, an HTML <img src>, a CSS url(). Group 1, 2 or 3
  * is the http(s) URL. */
 const PATTERNS = [
-  /!\[[^\]]*\]\(\s*<?(https?:\/\/[^\s)>]+)/gi,
-  /<img\b[^>]*?\bsrc\s*=\s*(?:"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/[^\s>]+))/gi,
+  /!\[[^\]\n]{0,200}\]\(\s*<?(https?:\/\/[^\s)>]+)/gi,
+  /<img\b[^>]{0,1000}?(?<![\w-])src\s*=\s*(?:"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/[^\s>]+))/gi,
   /\burl\(\s*(?:"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/[^\s)]+))/gi,
 ];
 /** The host of an http(s) URL: no user, password, port, path or query. */
@@ -62,7 +64,7 @@ export const remoteImageLink: LintRule = {
   id: ID,
   check(doc, kind) {
     return texts(doc, kind).flatMap(([path, text]): Diagnostic[] => {
-      if (typeof text !== "string") return [];
+      if (typeof text !== "string" || text.length > MAX_CHARS) return [];
       const hosts = pictureHosts(text);
       if (!hosts.length) return [];
       const message = hosts.length === 1

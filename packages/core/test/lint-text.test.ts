@@ -135,4 +135,21 @@ describe("remote-image-link (warning)", () => {
     expect(rule(ID).fix).toBeUndefined();
     expect(quickFix(doc, "card", found(doc, ID)[0]!)).toBeUndefined();
   });
+  test("adversarial 200 KB inputs finish quickly", () => {
+    for (const text of ["![".repeat(100_000), "<img ".repeat(40_000), "<img src=".repeat(22_000)]) {
+      const t = Date.now();
+      found(card({ description: text }), ID);
+      expect(Date.now() - t, text.slice(0, 12)).toBeLessThan(200);
+    }
+  });
+  test("a text over 200,000 characters is not checked", () => {
+    const img = `<img src="https://h.example/x.png">`;
+    expect(found(card({ description: `${img}${" ".repeat(200_000)}` }), ID)).toEqual([]);
+    expect(found(card({ description: `${img}${" ".repeat(199_000)}` }), ID)).toHaveLength(1);
+  });
+  test("data-src (lazy loading) is not a picture the frontend fetches", () => {
+    expect(found(card({ description: `<img data-src="https://h.example/x.png">` }), ID)).toEqual([]);
+    expect(found(card({ description: `<img data-src="https://a.example/x.png" src="https://b.example/y.png">` }), ID).map((d) => d.message))
+      .toEqual([message("b.example")]);
+  });
 });
