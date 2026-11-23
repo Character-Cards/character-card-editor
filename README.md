@@ -11,7 +11,8 @@ and refuses the whole run if one would be, replace, or write through a link to a
 Phase 1 is the core library and the command line; phase 2 adds a browser editor over the same core (see Web editor);
 phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining editor tabs and the full lint set; phase 4
 adds blank cards and lorebooks and lorebook extraction in the editor, decisions-file import there, an installable
-offline web app and an npm-ready CLI.
+offline web app and an npm-ready CLI; phase 5 adds card folders (`unpack`, `pack`, `--format folder`), `ccedit diff`
+and `--image` on the command line.
 
 ## Install
 
@@ -41,11 +42,15 @@ file, `packages/cli/dist/ccedit.js`: esbuild bundles the CLI and the core into i
 ```sh
 ccedit inspect  <file|dir>… [--json] [-r]
 ccedit validate <file|dir>… [--json] [-r]
-ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--target v4|v4+v31|v31]
-                [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject]
+ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx|folder] [--target v4|v4+v31|v31]
+                [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject] [--image pic.png]
                 [--report out.json|out.md] [--no-provenance] [-r] [--force]
-ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx]
-                [--v4-only keep|drop] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx|folder]
+                [--v4-only keep|drop] [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit unpack   <file|dir>… -o <dir> [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit pack     <folder>… -o <dir> [--format same|json|png|charx] [--target v4|v4+v31|v31] [--v4-only keep|drop]
+                [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit diff     <a> <b> [--json]
 ```
 
 - **inspect** shows each file's container, the card payloads inside (and which one is read), its form, and how
@@ -76,6 +81,21 @@ ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|j
   and listed in the report. When expanding directories, export skips earlier ccedit outputs only of the target it
   is writing (so `export lib -o lib` can turn `kaylee.v4.png` into `kaylee.v4+v31.png`). It shares `upgrade`'s
   never-overwrite checks, collision handling and report.
+- **unpack**, **pack** and `--format folder` write a V4 card as a folder of files and rebuild it exactly; see
+  [Card folders](#card-folders).
+- **diff** compares two V4 cards or card folders field by field (lorebook entries matched by `id`), and the picture
+  and embedded files by sha256. One line per difference: `~ /data/description: "Old" → "New"`, `+ <pointer>: <value>`,
+  `- <pointer>: <value>`, `~ assets/<path> (contents differ)`, `+ picture.png`; values longer than 80 characters are
+  cut with "…". `--json` prints
+  `{ "same", "entries": [{ "path", "before", "after" }], "files": [{ "path", "change" }] }`
+  (`change` is `added`, `removed` or `changed`; a missing `before` or `after` means absent on that side). A card
+  compared with a lorebook is one line, `~ kind: card → lorebook`. `diff` writes nothing.
+- **`--image <pic.png>`** (`upgrade`, `export`, `unpack`, `pack`) makes a PNG the picture of the one card written: a
+  JSON card can be written as PNG (`export kaylee.json --format png --image kaylee.png`), or a picture replaced. The
+  file must be a PNG (checked by its signature), and the run must write exactly one card; otherwise nothing is
+  written. Its card data chunks (`ccv4`, `ccv3`, `chara`, legacy assets) are not carried. Output that can't hold a
+  picture (JSON, a lorebook, a CHARX without a `ccdefault:` icon) fails that card and says to use `--format png`. The
+  report records "picture added from …" or "picture replaced from …". The `--image` file is guarded as an input.
 - **`--decisions <file.json>`** (`upgrade`) replays a decisions file, the one the web editor's **Export decisions**
   writes (`{ "tool": "ccedit", "version": 1, "decisions": … }`), before `--guesses` handles whatever is left. A
   decision that matches no change on a card is listed as "not applied" in the report. A missing or malformed file
@@ -104,7 +124,8 @@ Exit codes:
 | `1` | an error: an unreadable file, a failed write, a schema error, a refused run, or "no card files found" |
 | `2` | `upgrade` only: one or more cards were skipped because they need review (judgements) |
 
-`export` never exits 2: it decides nothing.
+`export`, `unpack` and `pack` never exit 2: they decide nothing. `diff` has its own codes: `0` the same, `1`
+different, `2` an error (a side that can't be read, isn't V4, or is a folder with problems; each problem is listed).
 
 A problem with one file is reported and the run continues with the others; the exit code reflects the worst
 outcome.
@@ -146,6 +167,83 @@ converter version), unless you pass `--no-provenance`.
   (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
 - Differences between this converter and the Python reference that were accepted on purpose are listed in
   `fixtures/golden/DIFFERENCES.md`.
+
+## Card folders
+
+A card folder is a V4 card or lorebook written as files, so it can be edited in any text editor and kept in git with
+readable diffs: prose as Markdown, one folder per lorebook entry, and the picture and embedded files as themselves.
+`ccedit pack` rebuilds the card from it exactly: the same document, with the same key order, and the same picture
+and files byte for byte. Nothing else (no `--image`) is needed.
+
+```
+kaylee.v4/
+  ccedit-folder.json      {"format": 1, "kind": "card", "container": "png", "source": {"fileName", "sha256"}}
+  card.json               the card, each split-out field replaced by {"$file": "<path>"}
+  text/description.md     and personality.md, scenario.md, first_mes.md, mes_example.md, system_prompt.md,
+                          post_history_instructions.md, creator_notes.md, appearance.md (fields present only)
+  greetings/alternate/001.md 002.md …
+  greetings/group/001.md …
+  lorebook/book.json      the lorebook, its "entries" replaced by "order": [entry ids]
+  lorebook/entries/<id>/entry.json    the entry, its "content" as {"$file": "content.md"}
+  lorebook/entries/<id>/content.md
+  assets/<path>           each embedded file (embeded://<path>), unchanged
+  picture.png             the PNG/APNG picture, unchanged (animation kept)
+```
+
+- A standalone lorebook has `ccedit-folder.json` (`"kind": "lorebook"`), `book.json` and `entries/` at the top.
+- `container` is the container the card came from (`json`, `png`, `charx`): `pack --format same` (the default)
+  writes that one again. `source` names the file it was unpacked from; `--no-provenance` leaves it out.
+- **Text files** hold the text exactly, plus one final newline, which pack removes again (so an editor that adds
+  one changes nothing). Line endings are never rewritten. A text file that isn't UTF-8 is refused.
+- **Entry folders** are named by the entry's `id` when it is made of letters, digits, `_` and `-` (at most 64, and
+  no other id of the book equal to it ignoring case), else `e-` and 16 hex digits of the id's sha256. `order` lists
+  ids, so entries are reordered there, not by renaming folders.
+- Files and folders whose name starts with `.` (`.git/`, `.DS_Store`, editor swap files) are ignored. **Links are
+  never followed**: a link inside a folder, or a link given as the folder to pack (`pack <link>` or `pack <link>/.`),
+  is refused with a problem.
+- A CHARX card's picture is its main icon, kept under `assets/`; the `data:` URIs of a JSON card stay in
+  `card.json`. A few cards can't be written as a folder exactly (an object with a `"$file"` key, entries without an
+  id or with repeated ids, an embedded asset whose file is missing); those fail with every reason listed.
+- `unpack` also refuses a lorebook that has its own `order` key (the folder's `order` would clash with it).
+- `unpack` refuses control characters in the paths it would write.
+- `unpack` refuses names that collide after NFC normalization and case folding (they would clash on some systems).
+
+Writing folders:
+
+- `ccedit unpack kaylee.png -o cards` (the same as `export --format folder`) reads V4 cards;
+  `ccedit upgrade kaylee-v2.png -o cards --format folder` upgrades an older card into a folder in one step.
+- Each card becomes `<out>/<name>.v4/`. A folder is V4 only: `--format folder` with `--target v31` or `v4+v31` is
+  refused before anything is written (pack the folder with `--target` instead).
+- **A folder that exists and isn't empty is never replaced**, with or without `--force`: it may hold your edits. That
+  card fails and the rest go on. An empty folder is filled.
+- Each folder is written to a temporary folder beside it and renamed into place only when complete, so a half-written
+  folder never sits under the real name. As for files, no output may be, contain, or write through a link to an input.
+- `-r` never reads a card folder's files as cards.
+
+Packing folders:
+
+- `ccedit pack cards/kaylee.v4 -o out` writes `out/kaylee.v4+v31.png`: `<name>.<target>.<ext>`, where `<name>` is the
+  folder's name without one trailing `.v4`, so a packed folder gets the name `export kaylee.png` gives (a folder you
+  made yourself, such as `mycard/`, keeps its whole name: `mycard.v4+v31.png`). A later `export -r` or `upgrade -r`
+  over the output folder skips it as an earlier ccedit output. With
+  `-r`, every folder holding `ccedit-folder.json` under the folders given is packed, keeping sub-folders under `-o`.
+- `--format`, `--target`, `--v4-only`, `--report` and exit codes are those of `export`. Provenance records the
+  folder's whole name (`kaylee.v4`) as `fileName` and a sha256 over its files (paths and contents; dot files left
+  out) as `sha256`, so `--force` replaces an earlier output of the same folder only.
+- A folder being packed is an input: `-o` (or `--report`) inside it is refused before anything is written.
+- A folder with problems (a stray file, a missing file, a malformed marker, entries and `order` that disagree, an
+  `entry.json` id that doesn't match its folder's name, …) is not packed: every problem is listed with its code, and
+  the other folders are packed.
+
+A git workflow:
+
+```sh
+ccedit upgrade kaylee.png -o cards --format folder --guesses accept   # once: the card as a folder
+cd cards && git init && git add kaylee.v4 && git commit -m "Kaylee as imported"
+# edit kaylee.v4/text/description.md, lorebook entries, … in any editor; review with git diff
+ccedit diff ../backup/kaylee.v4 kaylee.v4      # field by field against an older copy (a folder or a V4 card)
+ccedit pack kaylee.v4 -o ../out                 # ../out/kaylee.v4+v31.png
+```
 
 ## Web editor
 
@@ -299,7 +397,8 @@ packages/core/src/
   assets.ts                    asset helpers
   decorator-table.ts           the known decorators of V4 §9.3 (argument shapes, values, order rule)
   decorator-run.ts             parseRun / serializeRun: a content's leading @@ run, raw lines kept byte for byte
-  diff.ts                      diff / takeDiff (re-upgrade)
+  diff.ts                      diff / takeDiff (re-upgrade, ccedit diff)
+  folder/                      index.ts: unpackCard / packFolder / folderDigest (card folders, pure: no file system)
   names.ts                     output names <base>.<target>.<ext>, OUTPUT_TARGETS (CLI and web)
   down/                        down.ts (v4AsV3: V4 → V3.1, CHANGES_V4 §12), appendix-f.ts (scripts back to
                                SillyTavern's form)
@@ -311,8 +410,9 @@ packages/core/src/
   write/write.ts               writeV4, writeCard (targets v4, v4+v31, v31), defaultTarget
   index.ts                     the public API; the core has no DOM and no Node APIs
 packages/core/test/            unit, golden and property tests; helpers/ holds shared test builders
-packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts, report.ts,
-                               commands/{inspect,validate,upgrade,export}.ts
+packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts (also writeFolder), report.ts, image.ts
+                               (--image), folder.ts (reads card folders, never through a link),
+                               commands/{inspect,validate,convert,upgrade,export,unpack,pack,diff}.ts
 packages/cli/test/             end-to-end tests on temp directories; helpers.ts
 packages/workspace/src/        the editor's behaviour without a DOM: stores (IndexedDB, memory), import, edits and
                                undo, review, original operations, export, backup/restore, the editing-tab lock
@@ -347,8 +447,9 @@ Nothing in the repository publishes on its own; publishing is a manual step.
    `version` of every `package.json` under `packages/` and `apps/`. A test fails if `CLI_VERSION`, the CLI's
    package.json and `CORE_VERSION` disagree.
 2. Run `pnpm release-check`: build, type-check, both web builds, the tests, `pnpm pack-smoke` (packs the CLI, installs
-   the tarball offline into a temporary project, runs `inspect`, `upgrade` and `export` on a test PNG, and checks the
-   input is unchanged) and the Playwright suite.
+   the tarball offline into a temporary project, runs `inspect`, `upgrade` and `export` on a test PNG, then `unpack`,
+   `diff` and `pack`, checks every input is unchanged and that the repacked card equals a direct export byte for byte)
+   and the Playwright suite.
 3. From `packages/cli`: `npm publish --access public`. `prepack` builds `dist/ccedit.js` first.
 
 Before the first publish, add a `repository` (and `homepage`) URL to `packages/cli/package.json` and a link to this
@@ -360,4 +461,5 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - Web editor (phase 2): `docs/superpowers/specs/2026-11-22-ccedit-phase2-web-design.md`
 - V3.1 output and editor completeness (phase 3): `docs/superpowers/specs/2026-11-23-ccedit-phase3-design.md`
 - Authoring, hardening and distribution (phase 4): `docs/superpowers/specs/2026-11-23-ccedit-phase4-design.md`
+- Card folders, diff and `--image` (phase 5): `docs/superpowers/specs/2026-11-23-ccedit-phase5-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`

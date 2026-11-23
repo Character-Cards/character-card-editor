@@ -520,6 +520,13 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    offline-capable PWA (hand-written service worker); the CLI bundled with esbuild as the publishable npm package
    `@ccedit/cli` (GPL-3.0-or-later; publishing stays a manual step). Bulk editing and duplicating a card were left
    out. Detailed in `2026-11-23-ccedit-phase4-design.md`.
+5. **Card folders, diff and pictures from the command line.** Core `unpackCard` / `packFolder` (pure): a V4 card or
+   lorebook as a folder of files (prose as Markdown, one folder per lorebook entry, the picture and embedded files as
+   themselves) rebuilt exactly; the CLI's `--format folder` on `upgrade` / `export`, `unpack` and `pack` (folders are
+   never replaced when not empty, written to a temporary sibling and renamed into place, read without following
+   links); `ccedit diff` (read-only, exit 0 / 1 / 2); `--image` on `upgrade`, `export` and `pack`. Translations,
+   scripts and variables as separate files, a web "download as folder", configurable layouts and YAML were left out.
+   Detailed in `2026-11-23-ccedit-phase5-design.md`.
 
 Each phase gets its own implementation plan.
 

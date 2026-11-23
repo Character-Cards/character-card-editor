@@ -23,11 +23,15 @@ ccedit --help
 ```sh
 ccedit inspect  <file|dir>… [--json] [-r]
 ccedit validate <file|dir>… [--json] [-r]
-ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--target v4|v4+v31|v31]
-                [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject]
+ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx|folder] [--target v4|v4+v31|v31]
+                [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject] [--image pic.png]
                 [--report out.json|out.md] [--no-provenance] [-r] [--force]
-ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx]
-                [--v4-only keep|drop] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx|folder]
+                [--v4-only keep|drop] [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit unpack   <file|dir>… -o <dir> [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit pack     <folder>… -o <dir> [--format same|json|png|charx] [--target v4|v4+v31|v31] [--v4-only keep|drop]
+                [--image pic.png] [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit diff     <a> <b> [--json]
 ccedit --version
 ```
 
@@ -37,6 +41,11 @@ ccedit --version
 - **upgrade** lifts each card to V4 and writes it to `-o <dir>`. Where the upgrade has to guess (a judgement), the
   card is skipped unless `--guesses accept|reject` or a `--decisions` file settles it.
 - **export** writes V4 cards as another target (`v4`, `v4+v31`, `v31`) or container without lifting anything.
+- **unpack** (or `--format folder`) writes a V4 card as a card folder `<name>.v4/`: prose as Markdown, one folder per
+  lorebook entry, the picture and embedded files as themselves. A folder that exists and isn't empty is never
+  replaced. **pack** rebuilds the card from the folder exactly; the folder is never written.
+- **diff** compares two V4 cards or card folders (exit 0 the same, 1 different, 2 an error); it writes nothing.
+- **`--image pic.png`** makes a PNG the picture of the one card written.
 
 `ccedit <command> --help` lists every option. The full documentation, including the web editor, is the
 `README.md` at the root of the ccedit source repository.

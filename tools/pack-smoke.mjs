@@ -1,6 +1,7 @@
-// `pnpm pack-smoke` (phase 4 §5.4): pack the CLI as npm would publish it, install the tarball offline into a fresh
-// project, and run the installed `ccedit` on a fixture PNG. Exits non-zero with a reason on the first failure and
-// keeps the temp folder for a look; removes it on success. Uses no network: the package has no dependencies.
+// `pnpm pack-smoke` (phase 4 §5.4, phase 5 §8): pack the CLI as npm would publish it, install the tarball offline into
+// a fresh project, and run the installed `ccedit` on a fixture PNG: inspect, upgrade, export, then unpack, diff and
+// pack. Exits non-zero with a reason on the first failure and keeps the temp folder for a look;
+// removes it on success. Uses no network: the package has no dependencies.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -51,6 +52,12 @@ async function fixturePng() {
 async function fingerprint(path) {
   return { sha256: createHash("sha256").update(await readFile(path)).digest("hex"), mtimeMs: (await stat(path)).mtimeMs };
 }
+/** Every file under `dir` with its fingerprint, sorted by path. */
+async function fingerprints(dir) {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true });
+  const files = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort();
+  return Promise.all(files.map(async (f) => ({ f, ...(await fingerprint(f)) })));
+}
 
 // 1. Pack (prepack bundles dist/ccedit.js); the tarball holds exactly the published files.
 const packDir = join(tmp, "pack");
@@ -97,6 +104,29 @@ const after = await fingerprint(input);
 if (JSON.stringify(after) !== JSON.stringify(before)) fail(`the input changed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
 run(ccedit, ["validate", upgraded, exported], work);
 step("input unchanged (sha256 and mtime); outputs validate");
+
+// 5. Card folders: unpack the upgraded card, compare, pack it back. Both sides leave out new provenance, so the
+// repacked card must equal a direct export byte for byte (with provenance they differ only in extensions.ccedit.source:
+// the folder's name and digest instead of the file's).
+const upgradedBefore = await fingerprint(upgraded);
+const folders = join(tmp, "folders");
+run(ccedit, ["unpack", upgraded, "-o", folders], work);
+const folder = join(folders, "two.v4+v31.v4");
+if (JSON.stringify(await fingerprint(upgraded)) !== JSON.stringify(upgradedBefore)) fail("unpack changed its input");
+run(ccedit, ["diff", upgraded, folder], work);
+const folderBefore = await fingerprints(folder);
+const repacked = join(tmp, "repacked");
+run(ccedit, ["pack", folder, "-o", repacked, "--no-provenance"], work);
+if (JSON.stringify(await fingerprints(folder)) !== JSON.stringify(folderBefore)) fail("pack changed the folder it read");
+const direct = join(tmp, "direct");
+run(ccedit, ["export", upgraded, "-o", direct, "--no-provenance"], work);
+// pack leaves the folder's trailing ".v4" out of the name, so both outputs have the name export gives.
+const name = "two.v4+v31.v4+v31.png";
+const packedNames = (await readdir(repacked)).join(", ");
+if (packedNames !== name) fail(`pack wrote ${packedNames}, expected ${name} (the name a direct export gives)`);
+if (!(await readFile(join(repacked, name))).equals(await readFile(join(direct, name)))) fail("the repacked card differs from a direct export");
+run(ccedit, ["validate", join(repacked, name)], work);
+step("unpack, diff and pack ran; inputs unchanged; the repacked card has a direct export's name and bytes");
 
 await rm(tmp, { recursive: true, force: true });
 step("OK");
