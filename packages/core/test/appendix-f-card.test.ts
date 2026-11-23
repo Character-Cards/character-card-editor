@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { liftJson } from "../src/lift/lift.ts";
 import { risuLicense, risuScript, stScript, parseDefaultVariables } from "../src/lift/appendix-f-card.ts";
 import type { JsonObject } from "../src/json.ts";
-import { expectDisjointJudgements, rejectAll } from "./helpers/judgements.ts";
+import { applyGuesses } from "../src/lift/file.ts";
+import { expectDisjointJudgements } from "./helpers/judgements.ts";
 
 test.each([
   ["CC BY 4.0", "CC-BY-4.0"], ["CC BY-NC 4.0", "CC-BY-NC-4.0"], ["CC BY-SA 4.0", "CC-BY-SA-4.0"],
@@ -100,7 +101,7 @@ describe("in liftJson", () => {
   test("rejecting restores the §13 result, except mechanical variables", () => {
     const on = liftJson(input);
     const off = liftJson(input, { appendixF: false });
-    const rejected = rejectAll(on.doc, on.report) as JsonObject;
+    const rejected = applyGuesses(on.doc, on.report, "reject") as JsonObject;
     delete (rejected.data as JsonObject).variables;
     expect(rejected).toEqual(off.doc);
   });
@@ -112,7 +113,7 @@ describe("in liftJson", () => {
     expect(original["/data/extensions/risuai/customScripts/0/flag"]).toBe("<order 1>i");
     expect(on.report.changes.find((c) => c.step === "appendix-f.scripts-flag")?.path).toBe("/data/extensions/risuai/customScripts/0/flag");
     // The kept copy survives a reject (the loss stays in the report), so only ccedit differs from the §13 result.
-    const rejected = rejectAll(on.doc, on.report) as JsonObject;
+    const rejected = applyGuesses(on.doc, on.report, "reject") as JsonObject;
     const off = liftJson(withFlag, { appendixF: false }).doc as JsonObject;
     delete (rejected.data as JsonObject & { extensions: JsonObject }).extensions.ccedit;
     expect(rejected).toEqual(off);

@@ -11,3 +11,5 @@ export * from "./container/unpack.ts";
 export * from "./detect.ts";
 export { liftJson, type LiftOptions, type LiftResult } from "./lift/lift.ts";
 export { readPov, povTags, liftedNotes } from "./lift/pov.ts";
+export * from "./assets.ts";
+export { liftFile, applyGuesses, type LiftedFile, type SourceInfo, type PayloadSummary } from "./lift/file.ts";

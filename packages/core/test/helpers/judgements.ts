@@ -1,6 +1,4 @@
 import { expect } from "vitest";
-import { applyPatch } from "../../src/patch.ts";
-import type { JsonObject } from "../../src/json.ts";
 import type { UpgradeReport } from "../../src/model.ts";
 
 /** No judgement patches a path equal to, or inside, a path another judgement patches. */
@@ -15,11 +13,4 @@ export function expectDisjointJudgements(report: UpgradeReport): void {
       expect(path === p || path.startsWith(`${p}/`) || p.startsWith(`${path}/`), `${id} and ${other} overlap at ${path}`).toBe(false);
     }
   }
-}
-
-/** The document with every judgement rejected. */
-export function rejectAll(doc: JsonObject, report: UpgradeReport): JsonObject {
-  return report.changes
-    .filter((c) => c.kind === "judgement")
-    .reduce((d, c) => applyPatch(d, c.alternatives![0]!.apply), doc);
 }

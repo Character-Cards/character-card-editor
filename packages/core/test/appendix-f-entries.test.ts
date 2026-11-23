@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { liftJson } from "../src/lift/lift.ts";
 import type { JsonObject } from "../src/json.ts";
-import { expectDisjointJudgements, rejectAll } from "./helpers/judgements.ts";
+import { applyGuesses } from "../src/lift/file.ts";
+import { expectDisjointJudgements } from "./helpers/judgements.ts";
 
 const card = (...entries: JsonObject[]) => ({
   spec: "chara_card_v2", spec_version: "2.0",
@@ -94,7 +95,7 @@ test("rejecting every judgement gives the §13 result; judgements are disjoint",
   const on = liftJson(input);
   const off = liftJson(input, { appendixF: false });
   expectDisjointJudgements(on.report);
-  expect(rejectAll(on.doc, on.report)).toEqual(off.doc);
+  expect(applyGuesses(on.doc, on.report, "reject")).toEqual(off.doc);
 });
 
 describe("agreeing settings record nothing", () => {

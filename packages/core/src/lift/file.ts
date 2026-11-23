@@ -1,0 +1,83 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { isObject, type Json, type JsonObject } from "../json.ts";
+import type { Binaries, UpgradeReport } from "../model.ts";
+import { applyPatch, pointer } from "../patch.ts";
+import { Recorder } from "../recorder.ts";
+import { unpack, type Payload, type UnpackOptions, type Unpacked } from "../container/unpack.ts";
+import { assetFolder, safePath } from "../assets.ts";
+import { liftJson, type LiftOptions, type LiftResult } from "./lift.ts";
+
+export interface PayloadSummary {
+  location: string;
+  chosen: boolean;
+  readable: boolean;
+}
+
+export interface SourceInfo {
+  fileName: string;
+  sha256: string;
+  container: Unpacked["container"];
+  payloads: PayloadSummary[];
+}
+
+export interface LiftedFile extends LiftResult {
+  binaries: Binaries;
+  source: SourceInfo;
+}
+
+const describe = (p: Payload): string =>
+  p.location.kind === "json-file" ? "json-file" : p.location.kind === "png-chunk" ? `png-chunk:${p.location.keyword}` : `charx-file:${p.location.path}`;
+
+/** Bytes of a card file → V4 document, report and binaries. Throws ReadError. */
+export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedFile {
+  const unpacked = unpack(bytes, options);
+  const lifted = liftJson(unpacked.chosen.json, options);
+  const extra = new Recorder();
+  for (const p of unpacked.payloads) {
+    if (p === unpacked.chosen) continue;
+    extra.add({ step: "container", kind: "info", path: "", before: undefined, after: undefined, specRef: "§4.2, §4.3",
+      message: p.json === undefined
+        ? `The file's ${describe(p)} card couldn't be read (${p.error ?? "unknown"}) and was ignored.`
+        : `The file also holds a ${describe(p)} card; it was ignored, as a reader of the chosen card does.` });
+  }
+  const binaries: Binaries = { ...unpacked.binaries, assets: { ...unpacked.binaries.assets } };
+  let doc = lifted.doc;
+  const data = doc.data;
+  if (lifted.kind === "card" && isObject(data) && Array.isArray(data.assets)) {
+    const assets: Json[] = data.assets.map((asset, i) => {
+      if (!isObject(asset) || typeof asset.uri !== "string" || !asset.uri.startsWith("__asset:")) return asset;
+      const file = binaries.assets[asset.uri];
+      if (!file) return asset;
+      const type = typeof asset.type === "string" && asset.type ? safePath(asset.type) : "other";
+      const uri = `embeded://assets/${type}/${assetFolder(asset.ext)}/${safePath(asset.uri.slice("__asset:".length))}`;
+      delete binaries.assets[asset.uri];
+      binaries.assets[uri] = file;
+      extra.add({ step: "assets", kind: "mechanical", path: pointer("data", "assets", i, "uri"), before: asset.uri, after: uri,
+        specRef: "§4.2, §13.2 step 5", message: "An asset stored in a PNG chunk is now an embedded file." });
+      return { ...asset, uri };
+    });
+    doc = { ...doc, data: { ...data, assets } };
+  }
+  const report: UpgradeReport = { ...lifted.report, changes: [...lifted.report.changes, ...extra.changes] };
+  return {
+    ...lifted,
+    doc,
+    report,
+    binaries,
+    source: {
+      fileName,
+      sha256: bytesToHex(sha256(bytes)),
+      container: unpacked.container,
+      payloads: unpacked.payloads.map((p) => ({ location: describe(p), chosen: p === unpacked.chosen, readable: p.json !== undefined })),
+    },
+  };
+}
+
+/** The CLI's --guesses: keep the provisional judgements, or apply each one's default alternative. */
+export function applyGuesses(doc: JsonObject, report: UpgradeReport, mode: "accept" | "reject"): JsonObject {
+  if (mode === "accept") return doc;
+  return report.changes
+    .filter((c) => c.kind === "judgement" && c.alternatives?.[0])
+    .reduce((d, c) => applyPatch(d, c.alternatives![0]!.apply), doc);
+}
