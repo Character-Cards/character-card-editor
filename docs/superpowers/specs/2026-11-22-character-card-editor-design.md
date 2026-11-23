@@ -509,7 +509,8 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    panel, Character / Greetings / Lorebook tabs (with decorator controls and CodeMirror), Raw JSON and Original tabs,
    problems panel, V4 export, decisions file export. Detailed in `2026-11-22-ccedit-phase2-web-design.md`.
 3. **Completeness.** V3.1 down-conversion and companion, `ccedit export`, Assets / Scripts / Variables / Locales / Meta
-   tabs, the full lint set, the pattern tester, decisions export and `--decisions`, batch export zip.
+   tabs, the full lint set, the pattern tester, `--decisions` (decisions export and the batch export zip shipped in
+   phase 2). PNG and CHARX outputs default to V4 + V3.1 companion. Detailed in `2026-11-23-ccedit-phase3-design.md`.
 
 Each phase gets its own implementation plan.
 
