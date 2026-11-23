@@ -94,6 +94,20 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.getBinaries("a")).toEqual({ assets: { "__asset:new": new Uint8Array([2]) } });
     });
 
+    test("putCard without an original stores none, and drops the original of a card it replaces", async () => {
+      const store = await make();
+      const { original: _none, ...authored } = storedCard("a", { sha256: "aaa" });
+      await store.putCard(authored);
+      expect(await store.getRecord("a")).toEqual(authored.record);
+      expect(await store.getOriginal("a")).toBeUndefined();
+      await store.putCard(storedCard("b", { sha256: "bbb" }));
+      const { original: _gone, ...replacement } = storedCard("b", { name: "Made here" });
+      await store.putCard(replacement);
+      expect((await store.getRecord("b"))?.summary.name).toBe("Made here");
+      expect(await store.getOriginal("b")).toBeUndefined();
+      expect(await store.findBySha256("bbb")).toBeUndefined();
+    });
+
     test("putRecord writes only the record", async () => {
       const store = await make();
       const card = storedCard("a", { image: true });

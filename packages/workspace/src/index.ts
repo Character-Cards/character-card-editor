@@ -8,7 +8,7 @@ export { ASSET_FILE_LIMIT, DEFAULT_ICON, assetsOf, releasedFiles, sameBytes, con
 export { Emitter } from "./events.ts";
 export { History, HISTORY_CAP, HISTORY_BYTES, entryBytes, applyWithInverse, type HistoryEntry, type DecisionStep, type DecisionState } from "./history.ts";
 export { Autosave, type Timers } from "./autosave.ts";
-export { Workspace, LOCK_WAIT_MS, NotEditorError, ReadOnlyWorkspaceError, WorkspaceError, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
+export { Workspace, LOCK_WAIT_MS, ExtractError, NoOriginalError, NotEditorError, ReadOnlyWorkspaceError, WorkspaceError, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
 export { canonicalJson, decisionKey, decisionsFileOf, encodeDecisions, type DecisionsFile } from "./decisions.ts";
 export { editPath, pendingInStep } from "./review.ts";
 export { exportCards, itemOutput, previewChanges, uniqueName, EXPORT_ZIP, type ExportItem, type ExportOptions } from "./export.ts";

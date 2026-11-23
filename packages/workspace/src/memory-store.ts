@@ -49,7 +49,8 @@ export class MemoryStore implements Store {
     const { record, original, binaries } = structuredClone(card);
     const id = record.id;
     this.#records.set(id, record);
-    this.#originals.set(id, original);
+    if (original) this.#originals.set(id, original);
+    else this.#originals.delete(id);
     this.#binaries.set(id, new Map(binaryEntries(binaries)));
   }
 

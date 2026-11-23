@@ -1,7 +1,7 @@
 import { zipSync, type Zippable } from "fflate";
 import { STORED } from "./backup.ts";
-import { outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
-import type { CardId, OriginalRecord } from "./types.ts";
+import { authoredProvenance, baseNameFor, isObject, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
+import { authoredForm, type CardId, type OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
 export const EXPORT_ZIP = "ccedit-export.zip";
@@ -13,7 +13,23 @@ export interface ExportItem {
   kind: "card" | "lorebook";
   card: JsonObject;
   binaries: Binaries;
-  original: OriginalRecord;
+  /** The imported file; undefined for a record made in the editor ("new" or "extracted"), named after its card. */
+  original: OriginalRecord | undefined;
+  /** For a record without an original: what its provenance records. */
+  origin?: "new" | "extracted";
+}
+
+/** What an export records as the item's source: the original's, or (made in the editor) its origin and no file name. */
+function provenanceOfItem(item: ExportItem): Provenance {
+  return item.original ? provenanceOf(item.original) : authoredProvenance(item.origin ?? "new", authoredForm(item.kind));
+}
+
+/** The base an item's output name is built from: the original's file name, or the card's name (core baseNameFor,
+ * "untitled" when it has none) for a record made in the editor. */
+function baseOf(item: ExportItem): string {
+  if (item.original) return item.original.fileName;
+  const data = isObject(item.card.data) ? item.card.data : {};
+  return baseNameFor(typeof data.name === "string" ? data.name : "");
 }
 
 /** `name`, or `name` with -2, -3, … before its extension, whichever is not yet in `taken` (which it joins). */
@@ -50,9 +66,7 @@ function cardOptions(item: ExportItem, target: Target, options: ExportOptions): 
   return {
     target,
     ...(options.v4Only ? { v4Only: options.v4Only } : {}),
-    ...(options.provenance
-      ? { provenance: provenanceOf(item.original) }
-      : {}),
+    ...(options.provenance ? { provenance: provenanceOfItem(item) } : {}),
   };
 }
 
@@ -76,7 +90,7 @@ export function exportCards(items: readonly ExportItem[], requested: number, opt
     const { format, target } = itemOutput(item.kind, options.format, options.target ?? "v4");
     try {
       const { bytes } = writeCard(item.card, item.binaries, format, cardOptions(item, target, options));
-      written.push({ name: uniqueName(outputName(item.original.fileName, item.kind, format, target), taken), bytes });
+      written.push({ name: uniqueName(outputName(baseOf(item), item.kind, format, target), taken), bytes });
     } catch (e) {
       failed.push({ id: item.id, name: item.name, reason: reason(e) });
     }

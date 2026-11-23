@@ -12,7 +12,8 @@ export interface StoreFallback {
 
 /**
  * Where cards rest. Every method resolves with copies: changing a returned object never changes what is stored.
- * - putCard writes a whole NEW card: record, original and binaries in one transaction. On an existing id it is only
+ * - putCard writes a whole NEW card: record, original (none for a record made in the editor) and binaries in one
+ *   transaction; without an original, an original stored under that id is deleted. On an existing id it is only
  *   for replacing the whole card (restore "replace" = remove + import); it must never be used to update an existing
  *   card's record or binaries (use putRecord / replaceCard, which leave the original untouched; spec §4.2: an
  *   originals record is written once, at import, and deleted only on removal). If it fails, nothing of it is stored

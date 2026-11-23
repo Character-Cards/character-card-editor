@@ -25,6 +25,20 @@ export interface UpgradeSidecar {
   decisions: Record<string, Decision>;
 }
 
+/** Where a record came from: an imported file (which the workspace keeps as its original), a blank document made
+ * in the editor, or a card's lorebook extracted as a lorebook of its own. Only an imported record has an original. */
+export type Origin = "imported" | "new" | "extracted";
+
+/** A record's or summary's origin: absent (every record stored before phase 4, and every import) reads as "imported". */
+export function originOf(r: { origin?: Origin | undefined }): Origin {
+  return r.origin ?? "imported";
+}
+
+/** The source form a record made in the editor is listed (and its provenance recorded) with: V4 from the start. */
+export function authoredForm(kind: "card" | "lorebook"): "v4" | "lorebook-v4" {
+  return kind === "lorebook" ? "lorebook-v4" : "v4";
+}
+
 export interface CardSummary {
   id: CardId;
   kind: "card" | "lorebook";
@@ -38,6 +52,8 @@ export interface CardSummary {
   /** Bumped each time the card's binaries are replaced (reset, restore "replace"), so thumbnails reload then and
    * only then. Absent (summaries stored before it existed, fresh imports) reads as 0. */
   imageRev?: number;
+  /** The record's origin; absent reads as "imported" (originOf). */
+  origin?: Origin;
 }
 
 export interface CardRecord {
@@ -49,11 +65,16 @@ export interface CardRecord {
   /** Binary keys the Assets tab wrote or let go of (added, replaced, removed). One that no asset of the card refers to
    * stays in the workspace (so undo can bring its asset back) but is left out of exports, as a listed loss. */
   assetFiles?: string[];
+  /** Absent reads as "imported" (originOf). "new" and "extracted" records have no original. */
+  origin?: Origin;
+  /** The card a lorebook was extracted from, as it was named then; for display only (nothing follows the link). */
+  extractedFrom?: { id: CardId; name: string };
 }
 
 export interface StoredCard {
   record: CardRecord;
-  original: OriginalRecord;
+  /** Present exactly when the record's origin is "imported". */
+  original?: OriginalRecord;
   binaries: Binaries;
 }
 

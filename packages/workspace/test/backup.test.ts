@@ -46,7 +46,7 @@ describe("backup", () => {
     expect(name).toBe("ccedit-backup-2026-11-22.zip");
     const files = unzipSync(bytes);
     const manifest = JSON.parse(new TextDecoder().decode(files[MANIFEST]));
-    expect(manifest).toEqual({ format: 1, created: "2026-11-22T12:00:00.000Z", cards: ["id-1", "id-2"] });
+    expect(manifest).toEqual({ format: 2, created: "2026-11-22T12:00:00.000Z", cards: ["id-1", "id-2"] });
     expect(Object.keys(files).sort()).toEqual([
       "cards/id-1/binaries/embeded%3A%2F%2Fassets%2Femotion%2Fimages%2Fsmile%2Epng.bin",
       "cards/id-1/binaries/image.bin",
@@ -99,7 +99,7 @@ describe("backup", () => {
 
   test("a newer format, or a file that isn't a backup, is refused", async () => {
     const ws = await fresh();
-    const newer = zipSync({ [MANIFEST]: strToU8(JSON.stringify({ format: 2, created: "", cards: [] })) });
+    const newer = zipSync({ [MANIFEST]: strToU8(JSON.stringify({ format: 3, created: "", cards: [] })) });
     await expect(ws.restore(newer, async () => "replace")).rejects.toThrow(/newer version/);
     await expect(ws.restore(new Uint8Array([1, 2, 3]), async () => "replace")).rejects.toBeInstanceOf(BackupError);
     await expect(ws.restore(zipSync({ "x.txt": strToU8("hi") }), async () => "replace")).rejects.toBeInstanceOf(BackupError);

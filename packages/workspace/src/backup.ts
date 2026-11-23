@@ -4,9 +4,10 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isObject } from "@ccedit/core";
 import { binariesFrom, binaryEntries } from "./store.ts";
 import { summarize } from "./summary.ts";
-import type { CardId, CardRecord, OriginalRecord, StoredCard, UpgradeSidecar } from "./types.ts";
+import { authoredForm, originOf, type CardId, type CardRecord, type OriginalRecord, type StoredCard, type UpgradeSidecar } from "./types.ts";
 
-export const BACKUP_FORMAT = 1;
+/** 2: records may have an origin and, when made in the editor, no original. Format 1 backups still restore. */
+export const BACKUP_FORMAT = 2;
 export const MANIFEST = "ccedit-backup.json";
 
 export interface BackupManifest {
@@ -15,10 +16,11 @@ export interface BackupManifest {
   cards: CardId[];
 }
 
-/** What cards/<id>/card.json holds: the record without its sidecar, and the original without its bytes. */
+/** What cards/<id>/card.json holds: the record without its sidecar, and the original without its bytes (none for a
+ * record made in the editor). */
 interface CardFile {
   record: Omit<CardRecord, "upgrade">;
-  original: Omit<OriginalRecord, "bytes">;
+  original?: Omit<OriginalRecord, "bytes">;
 }
 
 export class BackupError extends Error {
@@ -68,13 +70,16 @@ export function backupZip(cards: readonly StoredCard[], created: string): Uint8A
     if (!ID.test(record.id)) throw new BackupError(`The card id ${JSON.stringify(record.id)} can't name a folder.`);
     const dir = `cards/${record.id}/`;
     const { upgrade, ...plain } = record;
-    const { bytes, ...meta } = original;
-    const cardFile: CardFile = { record: plain, original: meta };
-    files[`${dir}card.json`] = json(cardFile);
+    if (original) {
+      const { bytes, ...meta } = original;
+      files[`${dir}card.json`] = json({ record: plain, original: meta } satisfies CardFile);
+      // PNG and CHARX originals, pictures and assets are compressed already: store them (level 0), which keeps the
+      // main thread's zipping short.
+      files[`${dir}original/${originalName(original.fileName)}`] = original.container === "json" ? bytes : [bytes, STORED];
+    } else {
+      files[`${dir}card.json`] = json({ record: plain } satisfies CardFile);
+    }
     if (upgrade) files[`${dir}sidecar.json`] = json(upgrade);
-    // PNG and CHARX originals, pictures and assets are compressed already: store them (level 0), which keeps the
-    // main thread's zipping short.
-    files[`${dir}original/${originalName(original.fileName)}`] = original.container === "json" ? bytes : [bytes, STORED];
     for (const [key, data] of binaryEntries(binaries)) files[`${dir}binaries/${encodeKey(key)}`] = [data, STORED];
   }
   return zipSync(files);
@@ -92,6 +97,7 @@ const parse = (bytes: Uint8Array | undefined, what: string): unknown => {
 };
 
 const CHANGE_KINDS = new Set(["mechanical", "judgement", "loss", "info"]);
+const ORIGINS = new Set(["imported", "new", "extracted"]);
 const DECISION_KINDS = new Set(["accept", "reject", "edit"]);
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
@@ -132,21 +138,22 @@ function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
   if (!ID.test(id)) throw new Error("The card id is not a plain id.");
   const dir = `cards/${id}/`;
   const cardFile = parse(files[`${dir}card.json`], "card.json");
-  if (!isObject(cardFile) || !isObject(cardFile.record) || !isObject(cardFile.original)) throw new Error("card.json has the wrong shape.");
+  if (!isObject(cardFile) || !isObject(cardFile.record) || (cardFile.original !== undefined && !isObject(cardFile.original))) throw new Error("card.json has the wrong shape.");
   const record = cardFile.record as unknown as Omit<CardRecord, "upgrade">;
-  const meta = cardFile.original as unknown as Omit<OriginalRecord, "bytes">;
   if (record.id !== id || (record.kind !== "card" && record.kind !== "lorebook") || !isObject(record.card) || !isObject(record.summary)) {
     throw new Error("card.json has the wrong shape.");
   }
-  if (typeof meta.fileName !== "string" || typeof meta.sha256 !== "string") throw new Error("card.json has no original file name or fingerprint.");
-  if (typeof meta.form !== "string") throw new Error("card.json has no source form for the original.");
+  // Format 1 records have no origin: they read as imported. Only an imported record has (and needs) an original.
+  if (record.origin !== undefined && !ORIGINS.has(record.origin)) throw new Error(`card.json has an unknown origin ${JSON.stringify(record.origin)}.`);
+  const ex = record.extractedFrom as unknown;
+  if (ex !== undefined && (!isObject(ex) || typeof ex.id !== "string" || typeof ex.name !== "string")) throw new Error("card.json has an extractedFrom that isn't an id and a name.");
+  const imported = originOf(record) === "imported";
+  if (!imported && cardFile.original !== undefined) throw new Error("card.json has an original, but the card was made in the editor.");
+  const original = imported ? readOriginal(files, dir, cardFile.original) : undefined;
   // The Assets tab's file keys (kept: backups keep removed asset files, so undo and a later export still know them).
   if (record.assetFiles !== undefined && (!isStringArray(record.assetFiles) || new Set(record.assetFiles).size !== record.assetFiles.length)) {
     throw new Error("card.json has assetFiles that aren't a list of distinct file keys.");
   }
-  const bytes = files[`${dir}original/${originalName(meta.fileName)}`];
-  if (!bytes) throw new Error("The original file is missing.");
-  if (bytesToHex(sha256(bytes)) !== meta.sha256) throw new Error("The original file doesn't match its fingerprint.");
   const sidecarBytes = files[`${dir}sidecar.json`];
   const upgrade = sidecarBytes ? checkSidecar(parse(sidecarBytes, "sidecar.json")) : undefined;
   const entries: [string, Uint8Array][] = [];
@@ -160,15 +167,26 @@ function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
   // The list row is recomputed from what was read (name, errors, pending, picture), never taken from the backup.
   const { summary: old, ...rest } = record;
   const plain = { ...rest, ...(upgrade ? { upgrade } : {}) };
-  const updatedAt = typeof old.updatedAt === "string" ? old.updatedAt : typeof meta.importedAt === "string" ? meta.importedAt : "";
+  const updatedAt = typeof old.updatedAt === "string" ? old.updatedAt : typeof original?.importedAt === "string" ? original.importedAt : "";
   const rev = old.imageRev;
   const summary = summarize(plain, {
-    form: meta.form,
+    form: original ? original.form : authoredForm(record.kind),
     hasImage: binaries.image !== undefined,
     updatedAt,
     ...(typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? { imageRev: rev } : {}),
   });
-  return { record: { ...plain, summary }, original: { ...meta, bytes }, binaries };
+  return { record: { ...plain, summary }, ...(original ? { original } : {}), binaries };
+}
+
+/** An imported record's original from card.json's metadata and the original/ file, checked against its fingerprint. */
+function readOriginal(files: Record<string, Uint8Array>, dir: string, value: unknown): OriginalRecord {
+  const meta = (isObject(value) ? value : {}) as unknown as Omit<OriginalRecord, "bytes">;
+  if (typeof meta.fileName !== "string" || typeof meta.sha256 !== "string") throw new Error("card.json has no original file name or fingerprint.");
+  if (typeof meta.form !== "string") throw new Error("card.json has no source form for the original.");
+  const bytes = files[`${dir}original/${originalName(meta.fileName)}`];
+  if (!bytes) throw new Error("The original file is missing.");
+  if (bytesToHex(sha256(bytes)) !== meta.sha256) throw new Error("The original file doesn't match its fingerprint.");
+  return { ...meta, bytes };
 }
 
 /** Read a backup zip. Throws BackupError when the file as a whole can't be used; a bad card fails only itself. */

@@ -1,4 +1,4 @@
-import { applyPatch, diff, isPng, liftFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
+import { applyPatch, blankCard, blankLorebook, diff, isObject, isPng, liftFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
@@ -11,7 +11,7 @@ import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
 import { decisionStep, editOps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
 import { IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import { summarize } from "./summary.ts";
-import type { CardId, CardRecord, CardSummary, Decision, OriginalRecord, SaveState, StorageMode, StoredCard, UpgradeSidecar } from "./types.ts";
+import { authoredForm, originOf, type CardId, type CardRecord, type CardSummary, type Decision, type OriginalRecord, type SaveState, type StorageMode, type StoredCard, type UpgradeSidecar } from "./types.ts";
 
 export interface ImportResult {
   imported: CardId[];
@@ -71,6 +71,25 @@ export class LockWaitError extends WorkspaceError {
   constructor() {
     super("The editing lock didn't answer; try again.");
     this.name = "LockWaitError";
+  }
+}
+
+/** The card was made in the editor (origin "new" or "extracted"): it has no original to show, download, reset to or
+ * re-upgrade from. */
+export class NoOriginalError extends WorkspaceError {
+  constructor() {
+    super("This card was made in the editor, so it has no original file.");
+    this.name = "NoOriginalError";
+  }
+}
+
+/** extractLorebook found nothing to extract: the card has no lorebook ("no-book"), or its lorebook has no entries. */
+export class ExtractError extends WorkspaceError {
+  readonly reason: "no-book" | "no-entries";
+  constructor(reason: "no-book" | "no-entries") {
+    super(reason === "no-book" ? "This card has no lorebook to extract." : "This card's lorebook has no entries to extract.");
+    this.name = "ExtractError";
+    this.reason = reason;
   }
 }
 
@@ -167,8 +186,16 @@ export class Workspace {
     return (await this.#working(id))?.record;
   }
 
+  /** The imported file; undefined when it is missing. Throws NoOriginalError for a card made in the editor. */
   async original(id: CardId): Promise<OriginalRecord | undefined> {
+    this.#hasOriginal(id);
     return this.#store.getOriginal(id);
+  }
+
+  /** Throws NoOriginalError when card `id` was made in the editor (its open record or list row says so). */
+  #hasOriginal(id: CardId): void {
+    const known = this.#open.get(id)?.record ?? this.#summaries.get(id);
+    if (known && originOf(known) !== "imported") throw new NoOriginalError();
   }
 
   async binaries(id: CardId): Promise<Binaries> {
@@ -281,6 +308,51 @@ export class Workspace {
     }
     if (result.imported.length) this.#events.emit({ type: "listChanged" });
     return result;
+  }
+
+  /**
+   * Store a blank card or lorebook (core blankCard / blankLorebook) as a new record: origin "new", no original, no
+   * binaries, no upgrade review. Refused read-only, and (like restore) when this tab may no longer write.
+   */
+  async createBlank(kind: "card" | "lorebook"): Promise<CardId> {
+    this.#writable();
+    await this.#mayWrite("Nothing was created.");
+    const now = this.#now();
+    const card = kind === "card" ? blankCard(new Date(now)) : blankLorebook(new Date(now));
+    return this.#addAuthored({ id: this.#uuid(), kind, card, origin: "new" }, now);
+  }
+
+  /**
+   * Copy card `id`'s lorebook (data.character_book) into a new V4 lorebook, origin "extracted": entries, entry ids,
+   * decorators, book-level localizations and every extension unchanged; the name is the book's, or "<card name>
+   * lorebook" when it has none. The card itself is not changed (no edit, no undo step). Runs after the card's queued
+   * operations, so the copy is the card as they leave it. Throws ExtractError when there is no book or no entry.
+   */
+  async extractLorebook(id: CardId): Promise<CardId> {
+    this.#writable();
+    return this.#exclusive(id, async (w) => {
+      const source = w.record.card;
+      const data = isObject(source.data) ? source.data : {};
+      const book = w.record.kind === "card" ? data.character_book : undefined;
+      if (!isObject(book)) throw new ExtractError("no-book");
+      if (!Array.isArray(book.entries) || book.entries.length === 0) throw new ExtractError("no-entries");
+      const cardName = typeof data.name === "string" ? data.name : "";
+      const named = typeof book.name === "string" && book.name !== "";
+      const copy = structuredClone(book);
+      if (!named) copy.name = cardName ? `${cardName} lorebook` : "Lorebook";
+      await this.#mayWrite("Nothing was extracted.");
+      const card: JsonObject = { spec: "lorebook_v4", spec_version: "4.0", data: copy };
+      return this.#addAuthored({ id: this.#uuid(), kind: "lorebook", card, origin: "extracted", extractedFrom: { id, name: cardName } }, this.#now());
+    });
+  }
+
+  /** Store a record made in the editor (no original, no binaries) under its new id, and list it. */
+  async #addAuthored(base: Omit<CardRecord, "summary">, updatedAt: string): Promise<CardId> {
+    const record: CardRecord = { ...base, summary: summarize(base, { form: authoredForm(base.kind), hasImage: false, updatedAt }) };
+    await this.#store.putCard({ record, binaries: { assets: {} } });
+    this.#summaries.set(record.id, record.summary);
+    this.#events.emit({ type: "listChanged" });
+    return record.id;
   }
 
   /** Apply `ops` to the working copy as one undoable step. A bad op throws and changes nothing. */
@@ -601,6 +673,7 @@ export class Workspace {
   }
 
   async #original(id: CardId): Promise<OriginalRecord> {
+    this.#hasOriginal(id);
     const original = await this.#store.getOriginal(id);
     if (!original) throw new Error(`There is no original for card ${id}.`);
     return original;
@@ -676,8 +749,13 @@ export class Workspace {
 
   async #exportItem(id: CardId): Promise<ExportItem | undefined> {
     const w = await this.#working(id);
+    if (!w) return undefined;
+    const origin = originOf(w.record);
+    if (origin !== "imported") {
+      return { id, name: w.record.summary.name || "Untitled", kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, await this.#store.getBinaries(id)), original: undefined, origin };
+    }
     const original = await this.#store.getOriginal(id);
-    if (!w || !original) return undefined;
+    if (!original) return undefined;
     return { id, name: w.record.summary.name || original.fileName, kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, await this.#store.getBinaries(id)), original };
   }
 
@@ -721,9 +799,9 @@ export class Workspace {
     const cards: StoredCard[] = [];
     for (const s of await this.summaries()) {
       const w = await this.#working(s.id);
-      const original = await this.#store.getOriginal(s.id);
-      if (!w || !original) throw new Error(`Card ${s.id} is missing its ${w ? "original" : "record"}; the backup was not made.`);
-      cards.push({ record: w.record, original, binaries: await this.#store.getBinaries(s.id) });
+      const original = w && originOf(w.record) === "imported" ? await this.#store.getOriginal(s.id) : undefined;
+      if (!w || (!original && originOf(w.record) === "imported")) throw new Error(`Card ${s.id} is missing its ${w ? "original" : "record"}; the backup was not made.`);
+      cards.push({ record: w.record, ...(original ? { original } : {}), binaries: await this.#store.getBinaries(s.id) });
     }
     const now = this.#now();
     return { name: `ccedit-backup-${now.slice(0, 10)}.zip`, bytes: backupZip(cards, now) };
@@ -787,7 +865,7 @@ export class Workspace {
           }
         } catch (e) {
           if (e instanceof NotEditorError || e instanceof LockWaitError) throw e;
-          result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
+          result.failed.push({ fileName: card.original?.fileName ?? `cards/${id}`, reason: `The workspace couldn't store it: ${message(e)}` });
           continue;
         }
         this.#summaries.set(card.record.id, card.record.summary);

@@ -241,7 +241,8 @@ export class IdbStore implements Store {
     const id = card.record.id;
     await this.#write(async (tx) => {
       await tx.objectStore("cards").put(card.record, id);
-      await tx.objectStore("originals").put(card.original, id);
+      if (card.original) await tx.objectStore("originals").put(card.original, id);
+      else await tx.objectStore("originals").delete(id);
       await this.#replaceBinaries(tx, id, card.binaries);
     });
   }
