@@ -1,12 +1,35 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { ReadError } from "@ccedit/core";
 
 export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx"]);
 
-/** Files as given; a directory's card files (sorted; subdirectories only when recursive); each real file once. */
-export async function expandInputs(paths: readonly string[], recursive: boolean): Promise<string[]> {
+export interface ExpandProblem {
+  path: string;
+  message: string;
+}
+
+/** Why a per-file read or lift failed, or null for a programmer error (which must propagate). */
+export function readFailure(e: unknown): string | null {
+  if (e instanceof ReadError) return e.message;
+  const err = e as NodeJS.ErrnoException;
+  if (e instanceof Error && typeof err.code === "string" && typeof err.syscall === "string") return err.message;
+  return null;
+}
+
+/**
+ * Files as given; a directory's card files (sorted; subdirectories only when recursive; symlinked files followed,
+ * symlinked directories not); each real file once. An operand or entry that can't be examined goes to `problems`
+ * and the rest carry on.
+ */
+export async function expandInputs(paths: readonly string[], recursive: boolean, problems?: ExpandProblem[]): Promise<string[]> {
   const out: string[] = [];
   const seen = new Set<string>();
+  const fail = (path: string, e: unknown) => {
+    const message = readFailure(e);
+    if (message === null || !problems) throw e;
+    problems.push({ path, message });
+  };
   const add = async (p: string) => {
     const real = await realpath(p);
     if (seen.has(real)) return;
@@ -17,14 +40,22 @@ export async function expandInputs(paths: readonly string[], recursive: boolean)
     const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
       const p = join(dir, e.name);
-      if (e.isDirectory()) {
-        if (recursive) await walk(p);
-      } else if (e.isFile() && CARD_EXTENSIONS.has(extname(e.name).toLowerCase())) await add(p);
+      try {
+        if (e.isDirectory()) {
+          if (recursive) await walk(p);
+        } else if (CARD_EXTENSIONS.has(extname(e.name).toLowerCase()) && (e.isFile() || (e.isSymbolicLink() && (await stat(p)).isFile()))) await add(p);
+      } catch (err) {
+        fail(p, err);
+      }
     }
   };
   for (const p of paths) {
-    if ((await stat(p)).isDirectory()) await walk(p);
-    else await add(p);
+    try {
+      if ((await stat(p)).isDirectory()) await walk(p);
+      else await add(p);
+    } catch (err) {
+      fail(p, err);
+    }
   }
   return out;
 }

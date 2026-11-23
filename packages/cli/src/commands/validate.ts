@@ -1,7 +1,7 @@
-import { detect, ReadError, unpack, validate as validateDoc, type Diagnostic } from "@ccedit/core";
+import { detect, unpack, validate as validateDoc, type Diagnostic } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseReadOnlyArgs } from "../args.ts";
-import { expandInputs, readBytes } from "../inputs.ts";
+import { expandInputs, readBytes, readFailure, type ExpandProblem } from "../inputs.ts";
 
 const HELP = `ccedit validate <file|dir>… [--json] [-r]
 
@@ -20,7 +20,17 @@ export async function validate(args: readonly string[], io: Io): Promise<number>
   }
   let failed = false;
   const results: { file: string; form?: string; diagnostics: Diagnostic[]; error?: string }[] = [];
-  for (const file of await expandInputs(opts.positionals, opts.recursive)) {
+  const problems: ExpandProblem[] = [];
+  const files = await expandInputs(opts.positionals, opts.recursive, problems);
+  for (const p of problems) {
+    failed = true;
+    results.push({ file: p.path, diagnostics: [], error: p.message });
+  }
+  if (!files.length && !problems.length) {
+    io.err("validate: no card files found\n");
+    return 1;
+  }
+  for (const file of files) {
     try {
       const json = unpack(await readBytes(file)).chosen.json;
       const d = detect(json);
@@ -33,9 +43,10 @@ export async function validate(args: readonly string[], io: Io): Promise<number>
       if (diagnostics.some((x) => x.severity === "error")) failed = true;
       results.push({ file, form: d.form, diagnostics });
     } catch (e) {
-      if (!(e instanceof ReadError)) throw e;
+      const message = readFailure(e);
+      if (message === null) throw e;
       failed = true;
-      results.push({ file, diagnostics: [], error: e.message });
+      results.push({ file, diagnostics: [], error: message });
     }
   }
   if (opts.json) io.out(`${JSON.stringify(results, null, 2)}\n`);

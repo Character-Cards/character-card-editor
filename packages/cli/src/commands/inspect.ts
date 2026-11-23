@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { liftFile, ReadError, type ChangeKind, type JsonObject, type LiftedFile } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseReadOnlyArgs } from "../args.ts";
-import { expandInputs, readBytes } from "../inputs.ts";
+import { expandInputs, readBytes, readFailure, type ExpandProblem } from "../inputs.ts";
 
 const HELP = `ccedit inspect <file|dir>… [--json] [-r]
 
@@ -43,7 +43,18 @@ export async function inspect(args: readonly string[], io: Io): Promise<number> 
   const results: unknown[] = [];
   const lines: string[] = [];
   let failed = false;
-  for (const file of await expandInputs(opts.positionals, opts.recursive)) {
+  const problems: ExpandProblem[] = [];
+  const files = await expandInputs(opts.positionals, opts.recursive, problems);
+  for (const p of problems) {
+    failed = true;
+    results.push({ file: p.path, error: p.message });
+    lines.push(p.path, `  error: ${p.message}`);
+  }
+  if (!files.length && !problems.length) {
+    io.err("inspect: no card files found\n");
+    return 1;
+  }
+  for (const file of files) {
     try {
       const s = summary(file, liftFile(await readBytes(file), basename(file)));
       results.push(s);
@@ -56,10 +67,11 @@ export async function inspect(args: readonly string[], io: Io): Promise<number> 
         `  upgrade    ${KINDS.map((k) => plural(s.changes[k] ?? 0, k)).join(", ")}`,
       );
     } catch (e) {
-      if (!(e instanceof ReadError)) throw e;
+      const message = readFailure(e);
+      if (message === null) throw e;
       failed = true;
-      results.push({ file, error: e.message, code: e.code });
-      lines.push(file, `  error: ${e.message}`);
+      results.push({ file, error: message, ...(e instanceof ReadError ? { code: e.code } : {}) });
+      lines.push(file, `  error: ${message}`);
     }
   }
   io.out(opts.json ? `${JSON.stringify(results, null, 2)}\n` : `${lines.join("\n")}\n`);

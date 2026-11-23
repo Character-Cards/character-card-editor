@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expandInputs } from "../src/inputs.ts";
 import { cliKeeping, v4File, workspace } from "./helpers.ts";
@@ -67,5 +67,105 @@ describe("validate", () => {
     expect(u.code).toBe(1);
     expect(u.out).toContain(`${bad}: `);
     expect(u.out).not.toContain("not a V4 file");
+    expect(u.out).toMatch(/bad\.json: .*JSON/i);
+  });
+});
+
+describe("failures and options", () => {
+  const asRoot = process.getuid?.() === 0;
+
+  test.skipIf(asRoot)("unreadable (chmod 000) file does not stop the run", async () => {
+    const w = await workspace();
+    const locked = join(w.inDir, "locked.json");
+    await writeFile(locked, "{}");
+    await chmod(locked, 0o000);
+    for (const cmd of ["inspect", "validate"]) {
+      const r = await cliKeeping([w.files.plain], cmd, locked, w.files.plain);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("EACCES");
+      expect(r.out).toContain(w.files.plain);
+    }
+    expect((await cliKeeping([w.files.plain], "inspect", locked, w.files.plain)).out).toContain("Plain");
+  });
+
+  test("a directory named x.json is not read as a card; the good file still prints", async () => {
+    const w = await workspace();
+    const odd = join(w.inDir, "x.json");
+    await mkdir(odd);
+    for (const cmd of ["inspect", "validate"]) {
+      const r = await cliKeeping([w.files.plain], cmd, odd, w.files.plain);
+      expect(r.out).toContain(w.files.plain);
+      expect(r.out).not.toContain(odd);
+    }
+    const listed = await expandInputs([w.inDir], true);
+    expect(listed).not.toContain(odd);
+  });
+
+  test("missing operand is reported, others continue", async () => {
+    const w = await workspace();
+    const gone = join(w.inDir, "gone.json");
+    for (const cmd of ["inspect", "validate"]) {
+      const r = await cliKeeping([w.files.plain], cmd, gone, w.files.plain);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(gone);
+      expect(r.out).toContain("ENOENT");
+      expect(r.out).toContain(w.files.plain);
+    }
+  });
+
+  test("symlinked card files in a directory are followed, once", async () => {
+    const w = await workspace();
+    const other = join(w.root, "elsewhere.json");
+    await writeFile(other, JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Linked" } }));
+    await symlink(other, join(w.inDir, "link.json"));
+    await symlink(w.files.plain, join(w.inDir, "alias.json"));
+    await symlink(w.inDir, join(w.inDir, "loop"));
+    const files = await expandInputs([w.inDir], true);
+    expect(files).toContain(join(w.inDir, "link.json"));
+    expect(files.filter((f) => f.endsWith("alias.json") || f.endsWith("plain.json"))).toHaveLength(1);
+    expect(files.some((f) => f.includes("/loop/"))).toBe(false);
+    const r = await cliKeeping([w.files.plain, other], "inspect", w.inDir);
+    expect(r.out).toContain("Linked");
+  });
+
+  test("no card files found", async () => {
+    const w = await workspace();
+    const empty = join(w.root, "empty");
+    await mkdir(empty);
+    for (const cmd of ["inspect", "validate"]) {
+      const r = await cliKeeping([w.files.plain], cmd, empty);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("no card files found");
+    }
+  });
+
+  test("validate --json, -r and a directory operand", async () => {
+    const w = await workspace();
+    const sub = join(w.inDir, "sub");
+    await mkdir(sub);
+    await v4File(join(sub, "four.json"));
+    const flat = await cliKeeping(Object.values(w.files), "validate", "--json", w.inDir);
+    expect(flat.code).toBe(1);
+    expect(JSON.parse(flat.out)).toHaveLength(3);
+    const deep = await cliKeeping(Object.values(w.files), "validate", "--json", "-r", sub);
+    expect(deep.code).toBe(0);
+    expect(JSON.parse(deep.out)[0]).toMatchObject({ form: "v4", diagnostics: [] });
+    const rec = await cliKeeping(Object.values(w.files), "validate", "-r", w.inDir);
+    expect(rec.out).toContain("four.json: ok");
+  });
+
+  test("--help, no operands, unknown option", async () => {
+    const w = await workspace();
+    for (const cmd of ["inspect", "validate"]) {
+      const h = await cliKeeping([w.files.plain], cmd, "--help");
+      expect(h.code).toBe(0);
+      expect(h.out).toContain(`ccedit ${cmd}`);
+      const none = await cliKeeping([w.files.plain], cmd);
+      expect(none.code).toBe(1);
+      expect(none.err).toContain("give at least one file");
+      const bad = await cliKeeping([w.files.plain], cmd, "--nope", w.files.plain);
+      expect(bad.code).toBe(1);
+      expect(bad.err).toContain(`${cmd}:`);
+    }
   });
 });
