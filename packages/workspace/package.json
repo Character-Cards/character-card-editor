@@ -1,0 +1,15 @@
+{
+  "name": "@ccedit/workspace",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "dependencies": {
+    "@ccedit/core": "workspace:*",
+    "idb": "8.0.4"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.8"
+  }
+}

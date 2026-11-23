@@ -5,13 +5,17 @@
   "packageManager": "pnpm@10.33.0",
   "engines": { "node": ">=26" },
   "scripts": {
-    "build": "tsc -b packages/core packages/cli",
-    "typecheck": "tsc -b packages/core packages/cli && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json",
+    "build": "tsc -b packages/core packages/cli packages/workspace",
+    "typecheck": "tsc -b packages/core packages/cli packages/workspace && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json && tsc -p packages/workspace/tsconfig.test.json && tsc -p apps/web/tsconfig.json && tsc -p apps/web/tsconfig.test.json",
     "test": "vitest run",
+    "build:web": "pnpm --filter @ccedit/web run build",
+    "build:offline": "pnpm --filter @ccedit/web run build:offline",
+    "e2e": "pnpm build:web && pnpm build:offline && playwright test",
     "golden": "python3 -I -B tools/golden/gen_golden.py",
     "vendor-schemas": "node tools/vendor-schemas.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.0",
     "@types/node": "26.6.6",
     "fast-check": "4.11.0",
     "typescript": "7.0.2",

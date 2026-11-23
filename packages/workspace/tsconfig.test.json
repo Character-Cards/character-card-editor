@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true, "composite": false, "declaration": false, "rootDir": "..",
+    "lib": ["esnext", "dom"], "types": ["node"],
+    "paths": { "@ccedit/core": ["../core/src/index.ts"] }
+  },
+  "include": ["src", "test"]
+}
