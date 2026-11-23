@@ -68,15 +68,16 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   // one upgrade gives outputs AND the content says ccedit wrote it; a renamed earlier output is a normal input.
   // A file named as an operand always is one, and is protected as one.
   const entries: InputFile[] = [];
+  const earlierOutputs: string[] = [];
   for (const entry of gathered.entries) {
     const earlier = entry.under !== undefined && OUTPUT_NAME.test(basename(entry.path)) && (await isEarlierOutput(entry.path, "card"));
-    if (earlier) io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
-    else entries.push(entry);
+    if (earlier) {
+      earlierOutputs.push(entry.path);
+      io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
+    } else entries.push(entry);
   }
-  if (!entries.length && !problems.length) {
-    io.out("upgrade: nothing to upgrade (every card found is an earlier ccedit output)\n");
-    return 0;
-  }
+  // Nothing left to upgrade still goes through planning, so a requested report is checked and written.
+  const nothing = !entries.length && !problems.length;
   const files = entries.map((e) => e.path);
   const guard = await guardInputs(files);
   problems.push(...guard.problems);
@@ -149,7 +150,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   // 4. Report and summary.
   const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, format: _f, ...rest }) => rest);
   if (opts.report) {
-    const text = opts.report.endsWith(".md") ? reportMarkdown(plain) : reportJson(plain);
+    const text = opts.report.endsWith(".md") ? reportMarkdown(plain, earlierOutputs) : reportJson(plain, earlierOutputs);
     try {
       await writeOutput(guard, planned.at(-1)!, new TextEncoder().encode(text));
     } catch (e) {
@@ -159,7 +160,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
       io.err(`upgrade: the report was not written: ${message}\n`);
     }
   }
-  const lines: string[] = [];
+  const lines: string[] = nothing ? ["upgrade: nothing to upgrade (every card found is an earlier ccedit output)"] : [];
   for (const item of items) {
     const judgements = item.changes.filter((c) => c.kind === "judgement");
     if (item.status === "written") {

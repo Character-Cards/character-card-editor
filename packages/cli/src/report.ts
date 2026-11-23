@@ -10,14 +10,20 @@ export interface ReportItem {
   diagnostics: Diagnostic[];
 }
 
-export function reportJson(items: readonly ReportItem[]): string {
-  return `${JSON.stringify({ tool: "ccedit", version: CORE_VERSION, items }, null, 2)}\n`;
+/** `earlierOutputs`: files found in a directory that were skipped as earlier ccedit outputs (listed only when any). */
+export function reportJson(items: readonly ReportItem[], earlierOutputs: readonly string[] = []): string {
+  const skipped = earlierOutputs.length ? { skippedEarlierOutputs: earlierOutputs } : {};
+  return `${JSON.stringify({ tool: "ccedit", version: CORE_VERSION, items, ...skipped }, null, 2)}\n`;
 }
 
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
-export function reportMarkdown(items: readonly ReportItem[]): string {
+export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = []): string {
   const parts = [`# ccedit upgrade report\n\nccedit ${CORE_VERSION}\n`];
+  if (!items.length) parts.push("Nothing was upgraded.\n");
+  if (earlierOutputs.length) {
+    parts.push("## Skipped: earlier ccedit outputs\n", ...earlierOutputs.map((p) => `- ${p}`), "");
+  }
   for (const item of items) {
     parts.push(`## ${item.input}\n`);
     parts.push(`- status: ${item.status}${item.output ? ` → ${item.output}` : ""}${item.error ? ` (${item.error})` : ""}`);
