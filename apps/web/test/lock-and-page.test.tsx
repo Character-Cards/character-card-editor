@@ -237,21 +237,29 @@ describe("a read-only tab exports and backs up what is stored (I4)", () => {
     const wsA = await Workspace.open({ store });
     const id = await importCard(wsA, MINIMAL, "minimal.json");
     const wsB = await Workspace.open({ store });
-    await wsB.card(id); // B viewed the card: it holds a working copy
-    await wsA.edit(id, [{ op: "replace", path: NAME, value: "Edited in A" }], "Rename");
-    await wsA.flush();
     const name = `ccedit-lock-ro-${Math.random()}`;
     const editor = testLock(name);
     await editor.start();
     const mine = testLock(name);
-    return { wsB, id, mine };
+    /** Once B is read-only: B views the card (it holds a working copy), then A edits and saves it. */
+    const editInA = async () => {
+      await waitFor(() => expect(mine.state).toBe("read-only"));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20)); // the read-only reload has run
+        await wsB.card(id);
+        await wsA.edit(id, [{ op: "replace", path: NAME, value: "Edited in A" }], "Rename");
+        await wsA.flush();
+      });
+      expect(nameIn((await wsB.card(id))!.card)).toBe("Minimal"); // B's copy is stale
+    };
+    return { wsB, id, mine, editInA };
   }
 
   test("Back up", async () => {
     const user = userEvent.setup();
-    const { wsB, mine } = await twoTabs();
+    const { wsB, mine, editInA } = await twoTabs();
     render(<WorkspaceProvider workspace={wsB} lock={mine}><BackupMenu /></WorkspaceProvider>);
-    await waitFor(() => expect(mine.state).toBe("read-only"));
+    await editInA();
     await user.click(await screen.findByRole("button", { name: "Back up workspace" }));
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     const backup = readBackup(vi.mocked(download).mock.calls[0]![1]);
@@ -261,9 +269,9 @@ describe("a read-only tab exports and backs up what is stored (I4)", () => {
 
   test("Export", async () => {
     const user = userEvent.setup();
-    const { wsB, id, mine } = await twoTabs();
+    const { wsB, id, mine, editInA } = await twoTabs();
     render(<WorkspaceProvider workspace={wsB} lock={mine}><ExportDialog ids={[id]} open onOpenChange={() => {}} /></WorkspaceProvider>);
-    await waitFor(() => expect(mine.state).toBe("read-only"));
+    await editInA();
     await user.click(await screen.findByRole("button", { name: "Export" }));
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     const bytes = vi.mocked(download).mock.calls[0]![1];
