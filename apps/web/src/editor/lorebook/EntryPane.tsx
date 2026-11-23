@@ -56,7 +56,7 @@ export function EntryPane({ id, kind, index, entry, readOnly }: { id: CardId; ki
             onCommit={(n) => set("priority", n, "Set priority")} />
         </span>
       </div>
-      <DecoratorControls id={id} path={p("content")} content={text(entry.content)} useRegex={entry.use_regex === true} readOnly={readOnly} />
+      <DecoratorControls id={id} path={p("content")} entryId={entry.id} content={text(entry.content)} useRegex={entry.use_regex === true} readOnly={readOnly} />
     </div>
   );
 }

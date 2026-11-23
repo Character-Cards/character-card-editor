@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getAt, parseRun, type Json } from "@ccedit/core";
 import type { CardId, Workspace } from "@ccedit/workspace";
 import { LorebookTab } from "../src/editor/lorebook/LorebookTab.tsx";
 import { EditorTabs } from "../src/editor/EditorTabs.tsx";
-import { useSelection } from "../src/state/WorkspaceContext.tsx";
-import { codeView, importCard, openWorkspace, renderWithWorkspace, typeCode, v2Card } from "./helpers.tsx";
+import { WorkspaceProvider, useFlushRegistry, useSelection } from "../src/state/WorkspaceContext.tsx";
+import { codeView, importCard, openWorkspace, renderWithWorkspace, testLock, typeCode, v2Card } from "./helpers.tsx";
 
 const CONTENT = "@@additional_keys a ,b\n@@depth 2\n@@myapp_x  1\n\nBody text";
 const at = async (ws: Workspace, id: CardId, path: string): Promise<Json | undefined> => getAt((await ws.card(id))!.card, path);
@@ -220,5 +220,90 @@ describe("lorebook files and selection", () => {
     await user.click(await screen.findByRole("button", { name: "open" }));
     await screen.findByRole("group", { name: "Entry 2" });
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove tower"));
+  });
+});
+
+describe("uncommitted text in list, raw-line and number fields", () => {
+  function FlushButton() {
+    const { flush } = useFlushRegistry();
+    return <button type="button" onClick={() => void flush()}>flush now</button>;
+  }
+  const change = (name: string, value: string, role: "textbox" | "spinbutton" = "textbox") =>
+    fireEvent.change(screen.getByRole(role, { name }), { target: { value } });
+  const content = (ws: Workspace, id: CardId) => at(ws, id, content0);
+
+  test("a flush without blur commits a typed condition, exclude keys, raw line and number", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, card());
+    await renderWithWorkspace(workspace, <><LorebookTab id={id} /><FlushButton /></>);
+    await screen.findByRole("group", { name: "Entry 1" });
+    const user = userEvent.setup();
+
+    change("Condition 1", "p,q");
+    await user.click(screen.getByRole("button", { name: "flush now" }));
+    await waitFor(async () => expect(await content(workspace, id)).toBe("@@additional_keys p,q\n@@depth 2\n@@myapp_x  1\n\nBody text"));
+
+    change("Exclude keys (any)", "z");
+    await user.click(screen.getByRole("button", { name: "flush now" }));
+    await waitFor(async () => expect(String(await content(workspace, id))).toContain("@@exclude_keys z"));
+
+    change("Decorator line 3", "@@myapp_x 5");
+    await user.click(screen.getByRole("button", { name: "flush now" }));
+    await waitFor(async () => expect(String(await content(workspace, id))).toContain("@@myapp_x 5"));
+
+    change("Depth", "8", "spinbutton");
+    await user.click(screen.getByRole("button", { name: "flush now" }));
+    await waitFor(async () => expect(String(await content(workspace, id))).toContain("@@depth 8"));
+
+    change("Scan depth", "6", "spinbutton");
+    await user.click(screen.getByRole("button", { name: "flush now" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/character_book/scan_depth")).toBe(6));
+  });
+
+  test("the drafts are dropped, not committed, when the lock goes read-only", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, card());
+    const name = `ccedit-lock-lb-drop-${Math.random()}`;
+    const mine = testLock(name);
+    render(<WorkspaceProvider workspace={workspace} lock={mine}><LorebookTab id={id} /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    await screen.findByRole("group", { name: "Entry 1" });
+    change("Condition 1", "p,q");
+    change("Depth", "8", "spinbutton");
+    change("Scan depth", "6", "spinbutton");
+    const other = testLock(name);
+    await other.start();
+    other.takeOver();
+    await waitFor(() => expect(mine.state).toBe("read-only"));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Condition 1" }) as HTMLInputElement).value).toBe("a,b"));
+    expect((screen.getByRole("spinbutton", { name: "Depth" }) as HTMLInputElement).value).toBe("2");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(await content(workspace, id)).toBe(CONTENT);
+    expect(await at(workspace, id, "/data/character_book/scan_depth")).toBeUndefined();
+  });
+});
+
+describe("refused and stale edits", () => {
+  test("refused decorator text stays in the field; a stale form never writes into another entry", async () => {
+    const { workspace, id, user } = await setup();
+    const add = screen.getByRole("textbox", { name: "Add decorator line" });
+    await user.type(add, "not a decorator");
+    await user.tab();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/must start with @@/);
+    expect((screen.getByRole("textbox", { name: "Add decorator line" }) as HTMLInputElement).value).toBe("not a decorator");
+    expect(await at(workspace, id, content0)).toBe(CONTENT);
+
+    // The entry list changes under the form (another action reorders), then a stale control is used.
+    const depth = screen.getByRole("spinbutton", { name: "Depth" });
+    await workspace.edit(id, [
+      { op: "remove", path: "/data/character_book/entries/0" },
+      { op: "add", path: "/data/character_book/entries/1", value: { id: 1, keys: ["castle"], content: CONTENT, enabled: true, insertion_order: 1, extensions: {} } },
+    ], "reorder");
+    const tower = await at(workspace, id, content0);
+    expect(tower).toBe("The tower.");
+    fireEvent.change(depth, { target: { value: "9" } });
+    await user.tab();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await at(workspace, id, content0)).toBe("The tower.");
   });
 });

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  bodyText, EXCLUSIVE_PAIRS, getAt, joinList, knownDecorator, parseRun, serializeRun, splitList, withBodyText,
+  bodyText, EXCLUSIVE_PAIRS, getAt, type Json, joinList, knownDecorator, parseRun, serializeRun, splitList, withBodyText,
   type DecoratorRun, type KnownDecoratorName,
 } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
@@ -12,22 +12,39 @@ import {
   setCondition, setDecorator, setFlag, setOneOf,
 } from "./decorators.ts";
 
-/** A text input committed on blur or Enter (lists, raw lines): one edit per change. */
+/** A text input committed on blur or Enter (lists, raw lines): one edit per change. Registers with the flush
+ * registry like the other buffered fields: a flush commits the typed text, a discard (lock lost) drops it. */
 function CommitText({ label, value, onCommit, readOnly, multiline = false, clearOnCommit = false, placeholder }: {
-  label: string; value: string; onCommit: (v: string) => void | Promise<void>; readOnly: boolean;
+  label: string; value: string; onCommit: (v: string) => void | boolean | Promise<void | boolean>; readOnly: boolean;
   multiline?: boolean; clearOnCommit?: boolean; placeholder?: string;
 }) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const commit = () => {
-    if (text === value) return;
-    void onCommit(text);
-    if (clearOnCommit) setText("");
-  };
-  const common = { "aria-label": label, value: text, readOnly, placeholder, onBlur: commit };
+  const textRef = useRef(value);
+  const base = useRef(value);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  const change = (v: string) => { textRef.current = v; setText(v); };
+  useEffect(() => { base.current = value; textRef.current = value; setText(value); }, [value]);
+  const flush = useCallback(async () => {
+    const v = textRef.current;
+    if (v === base.current) return;
+    const before = base.current;
+    base.current = clearOnCommit ? "" : v;
+    if (clearOnCommit) { textRef.current = ""; setText(""); }
+    // A refused edit (false) keeps what was typed, so it is not lost.
+    if ((await commitRef.current(v)) === false) {
+      base.current = before;
+      if (textRef.current === (clearOnCommit ? "" : v)) { textRef.current = v; setText(v); }
+    }
+  }, [clearOnCommit]);
+  const discard = useCallback(() => { textRef.current = base.current; setText(base.current); }, []);
+  const { register } = useFlushRegistry();
+  useEffect(() => register(flush, discard), [register, flush, discard]);
+  useEffect(() => () => void flush(), [flush]);
+  const common = { "aria-label": label, value: text, readOnly, placeholder, onBlur: () => void flush() };
   return multiline
-    ? <textarea {...common} rows={Math.max(1, text.split("\n").length)} onChange={(e) => setText(e.target.value)} />
-    : <input type="text" {...common} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />;
+    ? <textarea {...common} rows={Math.max(1, text.split("\n").length)} onChange={(e) => change(e.target.value)} />
+    : <input type="text" {...common} onChange={(e) => change(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void flush(); }} />;
 }
 
 /** The EXCLUSIVE_PAIRS pair holding `name` (word matching, recursion). */
@@ -42,6 +59,8 @@ export interface DecoratorControlsProps {
   id: CardId;
   /** Pointer of the entry's `content`. */
   path: string;
+  /** The entry's id when the form rendered; writes only go to the entry that still has it. */
+  entryId: Json | undefined;
   content: string;
   useRegex: boolean;
   readOnly: boolean;
@@ -49,25 +68,50 @@ export interface DecoratorControlsProps {
 
 /** The decorator form of main §6.1 over the entry's content, and the raw CodeMirror view one toggle away.
  * Both edit the same DecoratorRun: lines the form doesn't touch keep their raw text byte for byte. */
-export function DecoratorControls({ id, path, content, useRegex, readOnly }: DecoratorControlsProps) {
+export function DecoratorControls({ id, path, entryId, content, useRegex, readOnly }: DecoratorControlsProps) {
   const workspace = useWorkspace();
   const edit = useEdit(id);
   const { flush } = useFlushRegistry();
   const [view, setView] = useState<"form" | "raw">("form");
   const [rawError, setRawError] = useState<string | undefined>();
+  const [editError, setEditError] = useState<string | undefined>();
   const run = useMemo(() => parseRun(content), [content]);
   const shown = formLines(run);
 
-  /** Apply `change` to the latest content (after committing any text still being typed), as one edit. */
-  const update = async (change: (r: DecoratorRun) => DecoratorRun, label: string) => {
-    await flush();
-    const record = await workspace.card(id);
-    const latest = record ? getAt(record.card, path) : undefined;
-    const before = typeof latest === "string" ? latest : "";
-    const next = serializeRun(change(parseRun(before)));
-    if (next !== before) await edit([{ op: "add", path, value: next }], label);
+  /** Apply `change` to the latest content (after committing any text still being typed), as one edit. The
+   * entry is looked up again by its id: when it has moved or was removed meanwhile, nothing is written. A failure is shown. */
+  const update = async (change: (r: DecoratorRun) => DecoratorRun, label: string): Promise<boolean> => {
+    try {
+      await flush();
+      const record = await workspace.card(id);
+      if (!record) return false;
+      if (JSON.stringify(getAt(record.card, path.replace(/\/content$/, "/id")) ?? null) !== JSON.stringify(entryId ?? null)) {
+        setEditError("This entry moved or was removed; nothing was written.");
+        return false;
+      }
+      const latest = getAt(record.card, path);
+      const before = typeof latest === "string" ? latest : "";
+      const next = serializeRun(change(parseRun(before)));
+      setEditError(undefined);
+      if (next !== before) await edit([{ op: "add", path, value: next }], label);
+      return true;
+    } catch (e) {
+      setEditError(`The edit failed: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
   };
-  const set = (name: KnownDecoratorName, args: string[] | undefined) => update((r) => setDecorator(r, name, args), `Set @@${name}`);
+  /** A raw decorator line typed by the user: text that isn't decorator lines is refused with a message and kept in the field. */
+  const commitRaw = async (index: number | undefined, text: string, label: string): Promise<boolean> => {
+    try {
+      replaceRaw(run, index, text);
+    } catch (e) {
+      setRawError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+    setRawError(undefined);
+    return update((r) => replaceRaw(r, index, text), label);
+  };
+  const set = async (name: KnownDecoratorName, args: string[] | undefined): Promise<void> => { await update((r) => setDecorator(r, name, args), `Set @@${name}`); };
   const flag = (name: KnownDecoratorName, on: boolean) => update((r) => setFlag(r, name, on), `${on ? "Add" : "Remove"} @@${name}`);
 
   const placementAside = placementSetAside(run);
@@ -137,7 +181,8 @@ export function DecoratorControls({ id, path, content, useRegex, readOnly }: Dec
       <div className="decorators">
         {toggle}
         <BufferedCodeField label="Content (raw)" value={content} readOnly={readOnly}
-          onCommit={(v) => edit([{ op: "add", path, value: v }], "Edit content")} />
+          onCommit={async (v) => { await update(() => parseRun(v), "Edit content"); }} />
+        {editError && <p role="alert" className="inline-error">{editError}</p>}
       </div>
     );
   }
@@ -208,34 +253,19 @@ export function DecoratorControls({ id, path, content, useRegex, readOnly }: Dec
         {run.lines.map((line, i) => shown[i] ? null : (
           <div key={`${i}:${line.raw}`} className="field-row">
             <CommitText multiline label={`Decorator line ${i + 1}`} value={lineText(line)} readOnly={readOnly}
-              onCommit={async (v) => {
-                try {
-                  replaceRaw(run, i, v);
-                  setRawError(undefined);
-                  await update((r) => replaceRaw(r, i, v), "Edit decorator line");
-                } catch (e) {
-                  setRawError(e instanceof Error ? e.message : String(e));
-                }
-              }} />
+              onCommit={(v) => commitRaw(i, v, "Edit decorator line")} />
           </div>
         ))}
         <CommitText label="Add decorator line" value="" clearOnCommit readOnly={readOnly} placeholder="@@name value"
-          onCommit={async (v) => {
-            try {
-              replaceRaw(run, undefined, v);
-              setRawError(undefined);
-              await update((r) => replaceRaw(r, undefined, v), "Add decorator line");
-            } catch (e) {
-              setRawError(e instanceof Error ? e.message : String(e));
-            }
-          }} />
+          onCommit={(v) => commitRaw(undefined, v, "Add decorator line")} />
         {rawError && <p role="alert" className="inline-error">{rawError}</p>}
       </fieldset>
+      {editError && <p role="alert" className="inline-error">{editError}</p>}
 
       <div className="field" data-path={path}>
         <span className="field-label">Text</span>
         <BufferedCodeField label="Content text" value={bodyText(run)} readOnly={readOnly}
-          onCommit={(text) => update((r) => withBodyText(r, text), "Edit content")} />
+          onCommit={async (text) => { await update((r) => withBodyText(r, text), "Edit content"); }} />
       </div>
     </div>
   );

@@ -28,34 +28,53 @@ export function TextInput({ label, value, onCommit, readOnly, path }: {
   );
 }
 
-/** A number committed on blur or Enter. Empty commits undefined (the field is removed) when `optional`. */
+/** A number committed on blur, Enter or flush. Empty commits undefined (the field is removed) when `optional`.
+ * Registers with the flush registry: a flush commits the typed number, a discard (lock lost) drops it. */
 export function NumberInput({ label, value, onCommit, readOnly, optional = false, integer = true, min, max }: {
   label: string; value: number | undefined; onCommit: (v: number | undefined) => void | Promise<void>; readOnly: boolean;
   optional?: boolean; integer?: boolean; min?: number; max?: number;
 }) {
-  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const shown = (v: number | undefined) => (v === undefined ? "" : String(v));
+  const [text, setText] = useState(shown(value));
   const [invalid, setInvalid] = useState(false);
-  useEffect(() => { setText(value === undefined ? "" : String(value)); setInvalid(false); }, [value]);
-  const commit = () => {
-    const t = text.trim();
+  const textRef = useRef(shown(value));
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  const rules = useRef({ optional, integer, min, max });
+  rules.current = { optional, integer, min, max };
+  const change = (v: string) => { textRef.current = v; setText(v); };
+  useEffect(() => { textRef.current = shown(value); setText(shown(value)); setInvalid(false); }, [value]);
+  const commit = useCallback(async () => {
+    const { optional: opt, integer: int, min: lo, max: hi } = rules.current;
+    const current = valueRef.current;
+    const t = textRef.current.trim();
     if (t === "") {
-      if (optional) { if (value !== undefined) void onCommit(undefined); setInvalid(false); }
-      else { setText(value === undefined ? "" : String(value)); }
+      if (opt) { setInvalid(false); if (current !== undefined) await commitRef.current(undefined); }
+      else change(shown(current));
       return;
     }
     const n = Number(t);
-    const ok = Number.isFinite(n) && (!integer || Number.isInteger(n)) && (min === undefined || n >= min) && (max === undefined || n <= max);
+    const ok = Number.isFinite(n) && (!int || Number.isInteger(n)) && (lo === undefined || n >= lo) && (hi === undefined || n <= hi);
     if (!ok) { setInvalid(true); return; }
     setInvalid(false);
-    if (n !== value) void onCommit(n);
-  };
+    if (n !== current) {
+      valueRef.current = n; // a second flush before the new value arrives must not commit it again
+      await commitRef.current(n);
+    }
+  }, []);
+  const discard = useCallback(() => { change(shown(valueRef.current)); setInvalid(false); }, []);
+  const { register } = useFlushRegistry();
+  useEffect(() => register(commit, discard), [register, commit, discard]);
+  useEffect(() => () => void commit(), [commit]);
   return (
     <label>
       {label}
       <input type="number" inputMode="numeric" value={text} readOnly={readOnly} aria-invalid={invalid || undefined}
         min={min} max={max} step={integer ? 1 : "any"}
-        onChange={(e) => setText(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+        onChange={(e) => change(e.target.value)} onBlur={() => void commit()}
+        onKeyDown={(e) => { if (e.key === "Enter") void commit(); }} />
       {invalid && <span className="inline-error">{integer ? "A whole number" : "A number"}{min !== undefined && max !== undefined ? ` from ${min} to ${max}` : ""}</span>}
     </label>
   );
