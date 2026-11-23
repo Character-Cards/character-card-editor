@@ -1,6 +1,6 @@
 import { zipSync, type Zippable } from "fflate";
 import { STORED } from "./backup.ts";
-import { outputName, writeCard, type Binaries, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
+import { outputName, planCard, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
@@ -45,6 +45,24 @@ export function itemOutput(kind: "card" | "lorebook", format: OutputFormat, targ
   return { format: "json", target: target === "v4+v31" ? "v4" : target };
 }
 
+/** The core write options for one item: what exportCards and previewChanges both pass, so they can't differ. */
+function cardOptions(item: ExportItem, target: Target, options: ExportOptions): WriteCardOptions {
+  return {
+    target,
+    ...(options.v4Only ? { v4Only: options.v4Only } : {}),
+    ...(options.provenance
+      ? { provenance: { sha256: item.original.sha256, fileName: item.original.fileName, form: item.original.form, converter: item.original.converter } }
+      : {}),
+  };
+}
+
+/** The changes exportCards records for this item (core planCard: the same layout and down-conversion, no bytes).
+ * Throws what the write throws. */
+export function previewChanges(item: ExportItem, options: ExportOptions): Change[] {
+  const { format, target } = itemOutput(item.kind, options.format, options.target ?? "v4");
+  return planCard(item.card, item.binaries, format, cardOptions(item, target, options)).changes;
+}
+
 /**
  * Files for the items in the chosen target: `<base>.<target>.<ext>` each (lorebooks always JSON). One requested card
  * gives its file; several give one zip. A card that can't be written (WriteError or anything else) is listed in
@@ -57,13 +75,7 @@ export function exportCards(items: readonly ExportItem[], requested: number, opt
   for (const item of items) {
     const { format, target } = itemOutput(item.kind, options.format, options.target ?? "v4");
     try {
-      const { bytes } = writeCard(item.card, item.binaries, format, {
-        target,
-        ...(options.v4Only ? { v4Only: options.v4Only } : {}),
-        ...(options.provenance
-          ? { provenance: { sha256: item.original.sha256, fileName: item.original.fileName, form: item.original.form, converter: item.original.converter } }
-          : {}),
-      });
+      const { bytes } = writeCard(item.card, item.binaries, format, cardOptions(item, target, options));
       written.push({ name: uniqueName(outputName(item.original.fileName, item.kind, format, target), taken), bytes });
     } catch (e) {
       failed.push({ id: item.id, name: item.name, reason: reason(e) });

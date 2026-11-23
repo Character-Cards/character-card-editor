@@ -189,6 +189,27 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
 
 const pretty = (doc: JsonObject): Uint8Array => encoder.encode(`${JSON.stringify(doc, null, 2)}\n`);
 
+export interface CardPlan {
+  doc: JsonObject;
+  /** The V3.1 document and its changes, for the targets that have one. */
+  down?: ReturnType<typeof v4AsV3>;
+  image?: Uint8Array;
+  files?: Record<string, Uint8Array>;
+  /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
+  changes: Change[];
+}
+
+/** writeCard without encoding: the laid-out document, the V3.1 document and every change it would record. The same
+ * code path writeCard takes, so a preview built on it can't differ from the export. Throws what writeCard throws. */
+export function planCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): CardPlan {
+  const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
+  checkTarget(kind, format, options.target);
+  const rec = new Recorder();
+  const { doc, image, files } = layout(source, binaries, format, options, rec);
+  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
+  return { doc, ...(down ? { down } : {}), ...(image ? { image } : {}), ...(files ? { files } : {}), changes: [...rec.changes, ...(down?.changes ?? [])] };
+}
+
 /**
  * Bytes of a card (json, png, charx) or a lorebook (json) for a target (phase 3 §3). The V3.1 document is made
  * from the V4 one as written (provenance, asset rewrites) by v4AsV3 on every call, never copied from a source file;
@@ -196,13 +217,8 @@ const pretty = (doc: JsonObject): Uint8Array => encoder.encode(`${JSON.stringify
  * every target. The document passed in is not changed.
  */
 export function writeCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): Written {
-  const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
-  checkTarget(kind, format, options.target);
-  const rec = new Recorder();
-  const { doc, image, files } = layout(source, binaries, format, options, rec);
+  const { doc, down, image, files, changes } = planCard(source, binaries, format, options);
   const v4 = options.target !== "v31";
-  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
-  const changes = [...rec.changes, ...(down?.changes ?? [])];
 
   if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
 

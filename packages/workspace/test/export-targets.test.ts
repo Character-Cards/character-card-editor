@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { unzipSync } from "fflate";
-import { readChunks, readText, v4AsV3, type JsonObject } from "@ccedit/core";
+import { readChunks, readText, v4AsV3, writeCard, type JsonObject } from "@ccedit/core";
 import { Workspace } from "../src/workspace.ts";
+import { itemOutput } from "../src/export.ts";
 import { MemoryStore } from "../src/memory-store.ts";
-import { cardChunk, jsonFile, makePng, v3Card, v3Lorebook } from "./fixtures.ts";
+import { cardChunk, jsonFile, makePng, pngWithAsset, v3Card, v3Lorebook } from "./fixtures.ts";
 
 const WARNINGS = "/data/content_warnings";
 
@@ -90,5 +91,49 @@ describe("previewExport", () => {
   test("an unknown card throws", async () => {
     const ws = await setup();
     await expect(ws.previewExport("gone", { format: "json", target: "v31" })).rejects.toThrow(/no card gone/);
+  });
+});
+
+describe("previewExport is what the export records", () => {
+  test("for every format, target, provenance and v4Only on a card with assets and V4-only fields", async () => {
+    let n = 0;
+    const ws = await Workspace.open({ store: new MemoryStore(), uuid: () => `id-${++n}` });
+    await ws.importFiles([{ name: "smile.png", bytes: pngWithAsset() }, jsonFile("world.json", v3Lorebook())]);
+    await ws.edit("id-1", [{ op: "add", path: WARNINGS, value: ["violence"] }], "Add warning");
+    for (const id of ["id-1", "id-2"]) {
+      const original = (await ws.original(id))!;
+      const { card } = (await ws.card(id))!;
+      const binaries = await ws.binaries(id);
+      const kind = id === "id-1" ? "card" : "lorebook";
+      for (const format of ["json", "png", "charx"] as const) {
+        for (const target of ["v4", "v4+v31", "v31"] as const) {
+          for (const provenance of [true, false]) {
+            for (const v4Only of ["keep", "drop"] as const) {
+              const out = itemOutput(kind, format, target);
+              const label = `${id} ${format} ${target} prov=${provenance} ${v4Only}`;
+              let expected: unknown;
+              try {
+                expected = writeCard(card, binaries, out.format, {
+                  target: out.target, v4Only,
+                  ...(provenance ? { provenance: { sha256: original.sha256, fileName: original.fileName, form: original.form, converter: original.converter } } : {}),
+                }).changes;
+              } catch (e) {
+                await expect(ws.previewExport(id, { format, target, provenance, v4Only }), label).rejects.toThrow((e as Error).message);
+                continue;
+              }
+              expect(await ws.previewExport(id, { format, target, provenance, v4Only }), label).toEqual(expected);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("v4 JSON of a card with an asset records the data: URI change", async () => {
+    let n = 0;
+    const ws = await Workspace.open({ store: new MemoryStore(), uuid: () => `id-${++n}` });
+    await ws.importFiles([{ name: "smile.png", bytes: pngWithAsset() }]);
+    const changes = await ws.previewExport("id-1", { format: "json", target: "v4" });
+    expect(changes.some((c) => c.step === "write.assets")).toBe(true);
   });
 });

@@ -68,16 +68,18 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
       return;
     }
     let live = true;
+    setPreviews(null);
     void (async () => {
       try {
-        await flush();
+        if (lockState === "read-only") await workspace.reload();
+        else await flush();
       } catch {
         /* the export itself reports a failed commit */
       }
       const out: Preview[] = [];
       for (const s of chosen) {
         try {
-          out.push({ id: s.id, name: s.name, changes: await workspace.previewExport(s.id, { format: effective, target: effectiveTarget, v4Only }) });
+          out.push({ id: s.id, name: s.name, changes: await workspace.previewExport(s.id, { format: effective, target: effectiveTarget, provenance, v4Only }) });
         } catch (e) {
           out.push({ id: s.id, name: s.name, error: e instanceof Error ? e.message : String(e) });
         }
@@ -86,7 +88,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     })();
     return () => { live = false; };
     // chosenKey stands for `chosen` (a new array each render).
-  }, [open, effective, effectiveTarget, v4Only, chosenKey, workspace, flush]);
+  }, [open, effective, effectiveTarget, v4Only, provenance, chosenKey, lockState, workspace, flush]);
 
   const run = async () => {
     setBusy(true);
@@ -137,7 +139,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
               </label>
             ))}
             {lorebookOnly && <p>Lorebooks are written as JSON only.</p>}
-            {someLorebooks && <p>Lorebooks in the selection are written as JSON{target === "v4+v31" ? ", as V4" : ""}.</p>}
+            {someLorebooks && <p>Lorebooks in the selection are written as JSON{effectiveTarget === "v4+v31" ? ", as V4" : ""}.</p>}
           </fieldset>
           <fieldset>
             <legend>Target</legend>
@@ -216,7 +218,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
           )}
           {error && <p role="alert">{error}</p>}
           <div className="dialog-actions">
-            <button type="button" onClick={() => void run()} disabled={busy || chosen.length === 0}>Export</button>
+            <button type="button" onClick={() => void run()} disabled={busy || chosen.length === 0 || previews === null}>Export</button>
             <Dialog.Close asChild><button type="button">Close</button></Dialog.Close>
           </div>
         </Dialog.Content>

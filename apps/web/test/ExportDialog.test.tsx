@@ -142,13 +142,13 @@ describe("ExportDialog", () => {
     const user = userEvent.setup();
     const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
     await ws.edit(ids[0]!, [{ op: "add", path: "/data/content_warnings", value: ["violence"] }], "Add warning");
+    await ws.flush(); // stored, so a read-only tab (which reloads before previewing) still sees it
     await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
     await within(dialog).findByText(/Minimal/);
     expect(within(dialog).queryByRole("region", { name: "Export changes" })).toBeNull();
     await user.click(within(dialog).getByLabelText("V3.1"));
-    const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
-    await waitFor(() => expect(within(changes).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Kept/));
+    await waitFor(() => expect(within(dialog).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Kept/));
     expect(within(dialog).getByLabelText(/Keep it/)).toHaveProperty("checked", true);
     await user.click(within(dialog).getByLabelText("Drop it"));
     await waitFor(() => expect(within(dialog).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Loss/));
@@ -165,13 +165,51 @@ describe("ExportDialog", () => {
   test("a card with nothing V3.1 can't carry says so", async () => {
     const user = userEvent.setup();
     const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
-    const before = await ws.previewExport(ids[0]!, { format: "json", target: "v31" });
     await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
     await within(dialog).findByText(/Minimal/);
     await user.click(within(dialog).getByLabelText("V3.1"));
     const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
-    if (before.length === 0) expect(await within(changes).findByText("Nothing changes.")).toBeTruthy();
-    else await waitFor(() => expect(within(changes).getAllByRole("listitem")).toHaveLength(before.length));
+    expect(await within(changes).findByText("Nothing changes.")).toBeTruthy();
+  });
+
+  test("an edit while the dialog is open refreshes the changes", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByLabelText("V3.1"));
+    await within(dialog).findByText("Nothing changes.");
+    await ws.edit(ids[0]!, [{ op: "add", path: "/data/content_warnings", value: ["gore"] }], "Add warning");
+    await ws.flush();
+    await waitFor(() => expect(within(dialog).getByText("/data/content_warnings").closest("li")!.textContent).toMatch(/^Kept/));
+  });
+
+  test("toggling provenance asks the preview again with the new setting", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    const spy = vi.spyOn(ws, "previewExport");
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByLabelText("V3.1"));
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(ids[0], expect.objectContaining({ target: "v31", provenance: true })));
+    await user.click(within(dialog).getByLabelText(/provenance/));
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(ids[0], expect.objectContaining({ target: "v31", provenance: false })));
+  });
+
+  test("Export is disabled while the changes are being computed", async () => {
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const real = ws.previewExport.bind(ws);
+    vi.spyOn(ws, "previewExport").mockImplementation(async (...a) => { await gate; return real(...a); });
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", true);
+    release();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
   });
 });
