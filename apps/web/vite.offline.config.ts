@@ -32,10 +32,13 @@ const inlineWorkers = (): Plugin => ({
   },
 });
 
-/** One self-contained file (dist-offline/ccedit.html) that opens from file:// with no server. */
+/** One self-contained file (dist-offline/ccedit.html) that opens from file:// with no server. No manifest, icons or
+ * service worker: service workers can't run from file:// (phase 4 §4), so public/ isn't copied. */
 export default defineConfig({
   base: "./",
+  publicDir: false,
   plugins: [inlineWorkers(), react(), csp(OFFLINE_CSP), viteSingleFile(), renameTo("ccedit.html")],
+  define: { __CCEDIT_SW__: "false" },
   resolve: { alias },
   build: { outDir, target: "es2024", emptyOutDir: true },
 });

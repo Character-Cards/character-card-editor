@@ -16,5 +16,6 @@
       "@ccedit/workspace": ["../../packages/workspace/src/index.ts"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/sw/sw.ts"]
 }

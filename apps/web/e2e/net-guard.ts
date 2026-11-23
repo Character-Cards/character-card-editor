@@ -1,8 +1,9 @@
 import type { BrowserContext, Request } from "@playwright/test";
 
 /** Collect every request that leaves the app. A request is "own" if it is data:/blob:/about:, a file: URL
- * under fileRoot, or has the allowed http(s) origin. Blocks the rest and records it. */
-export async function guardNetwork(context: BrowserContext, opts: { origin?: string; fileRoot?: string }): Promise<string[]> {
+ * under fileRoot, or has the allowed http(s) origin. Blocks the rest and records it; with `block: false` only records
+ * it (Playwright's Firefox bypasses service workers while request interception is on: e2e/pwa.spec.ts). */
+export async function guardNetwork(context: BrowserContext, opts: { origin?: string; fileRoot?: string; block?: boolean }): Promise<string[]> {
   const violations: string[] = [];
   const isOwn = (u: string) => {
     if (/^(data|blob|about):/.test(u)) return true;
@@ -13,6 +14,6 @@ export async function guardNetwork(context: BrowserContext, opts: { origin?: str
   context.on("request", (r: Request) => {
     if (!isOwn(r.url())) violations.push(r.url());
   });
-  await context.route((url) => !isOwn(url.href), (route) => route.abort("blockedbyclient"));
+  if (opts.block !== false) await context.route((url) => !isOwn(url.href), (route) => route.abort("blockedbyclient"));
   return violations;
 }

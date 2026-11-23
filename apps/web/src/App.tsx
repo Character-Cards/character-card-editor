@@ -11,6 +11,7 @@ import { ImportZone } from "./list/ImportZone.tsx";
 import { StorageBanner } from "./banners/StorageBanner.tsx";
 import { LockNotice } from "./banners/LockNotice.tsx";
 import { FlushErrorBanner } from "./banners/FlushErrorBanner.tsx";
+import { UpdateBanner } from "./banners/UpdateBanner.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 import { EditorTabs } from "./editor/EditorTabs.tsx";
@@ -94,6 +95,7 @@ function Shell() {
         <ThemeToggle />
         <Toolbar />
       </header>
+      <UpdateBanner />
       <StorageBanner />
       <LockNotice />
       <FlushErrorBanner />

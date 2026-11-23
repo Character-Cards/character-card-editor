@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "webworker"],
+    "types": [],
+    "noEmit": true,
+    "composite": false,
+    "declaration": false
+  },
+  "include": ["src/sw/sw.ts"]
+}

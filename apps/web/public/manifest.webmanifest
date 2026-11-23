@@ -1,0 +1,15 @@
+{
+  "name": "ccedit — Character Card Editor",
+  "short_name": "ccedit",
+  "description": "Edit, upgrade and export character cards in your browser. Your files stay on your device.",
+  "display": "standalone",
+  "start_url": "./",
+  "scope": "./",
+  "background_color": "#2b4c7e",
+  "theme_color": "#2b4c7e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

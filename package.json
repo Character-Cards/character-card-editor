@@ -7,7 +7,7 @@
   "engines": { "node": ">=26" },
   "scripts": {
     "build": "tsc -b packages/core packages/cli packages/workspace",
-    "typecheck": "tsc -b packages/core packages/cli packages/workspace && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json && tsc -p packages/workspace/tsconfig.test.json && tsc -p apps/web/tsconfig.json && tsc -p apps/web/tsconfig.test.json",
+    "typecheck": "tsc -b packages/core packages/cli packages/workspace && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json && tsc -p packages/workspace/tsconfig.test.json && tsc -p apps/web/tsconfig.json && tsc -p apps/web/tsconfig.test.json && tsc -p apps/web/tsconfig.sw.json",
     "test": "vitest run",
     "build:web": "pnpm --filter @ccedit/web run build",
     "build:offline": "pnpm --filter @ccedit/web run build:offline",
@@ -15,7 +15,8 @@
     "release-check": "pnpm build && pnpm typecheck && pnpm build:web && pnpm build:offline && pnpm test && pnpm pack-smoke && playwright test",
     "pack-smoke": "node tools/pack-smoke.mjs",
     "golden": "python3 -I -B tools/golden/gen_golden.py",
-    "vendor-schemas": "node tools/vendor-schemas.mjs"
+    "vendor-schemas": "node tools/vendor-schemas.mjs",
+    "icons": "node tools/make-icons.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
