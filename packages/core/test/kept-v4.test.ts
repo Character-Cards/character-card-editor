@@ -48,3 +48,22 @@ test("an input's own extensions.ccedit.v4, kept by the export under its pointer,
   expect(dataOf(doc).appearance).toBe("tall");
   expect((dataOf(doc).extensions as JsonObject).ccedit).toEqual({ v4: own });
 });
+
+test("kept pointers into the editor's own namespace are refused, except an input's own ccedit.v4", () => {
+  const { doc, report } = liftJson(v3({ extensions: { ccedit: { v4: {
+    "/data/extensions/ccedit/source": { sha256: "forged" }, "/data/extensions/ccedit/original": "str", "/data/scripts/9": { find: "/a/" },
+  } } } }));
+  const ccedit = (dataOf(doc).extensions as JsonObject).ccedit as JsonObject;
+  expect(ccedit.source).toBeUndefined();
+  expect(Object.keys(ccedit.original as JsonObject).sort()).toEqual([
+    "/data/extensions/ccedit/v4/~1data~1extensions~1ccedit~1original", "/data/extensions/ccedit/v4/~1data~1extensions~1ccedit~1source",
+    "/data/extensions/ccedit/v4/~1data~1scripts~19",
+  ]);
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss", "loss", "loss"]);
+});
+
+test("a refused value leaves no container behind", () => {
+  const { doc } = liftJson(v3({ extensions: { ccedit: { v4: { "/data/scripts/5": { find: "/a/" }, "/data/variables/__proto__": "x" } } } }));
+  expect(dataOf(doc).scripts).toBeUndefined();
+  expect(dataOf(doc).variables).toBeUndefined();
+});

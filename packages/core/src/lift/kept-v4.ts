@@ -23,7 +23,10 @@ function byPlace(a: string, b: string): number {
 function place(doc: JsonObject, at: string, value: Json): "placed" | "same" | "no" {
   const segs = parsePointer(at);
   if (segs[0] !== "data" || segs.length < 2) return "no";
+  // The editor's own namespace is not a V4 place; only an input's own ccedit.v4 is kept there (and comes back).
+  if (segs[1] === "extensions" && segs[2] === "ccedit" && !(segs.length === 4 && segs[3] === "v4")) return "no";
   const last = segs.pop()!;
+  let pending: { holder: JsonObject; key: string; made: Json } | undefined;
   let parent: Json = doc;
   for (const [i, seg] of segs.entries()) {
     const next: Json | undefined = Array.isArray(parent) ? parent[Number(seg)] : isObject(parent) ? (Object.hasOwn(parent, seg) ? parent[seg] : undefined) : undefined;
@@ -34,18 +37,20 @@ function place(doc: JsonObject, at: string, value: Json): "placed" | "same" | "n
     // Only the value's own container is made (a card whose variables or scripts all had to be kept has none).
     if (!isObject(parent) || seg === "__proto__" || i !== segs.length - 1) return "no";
     const made: Json = ARRAYS.has(seg) ? [] : {};
-    parent[seg] = made;
+    pending = { holder: parent, key: seg, made };
     parent = made;
   }
   if (Array.isArray(parent)) {
     const index = Number(last);
     if (!/^\d+$/.test(last) || index > parent.length) return "no";
     parent.splice(index, 0, value);
+    if (pending) pending.holder[pending.key] = pending.made;
     return "placed";
   }
   if (!isObject(parent) || last === "__proto__") return "no";
   if (Object.hasOwn(parent, last)) return deepEqual(parent[last], value) ? "same" : "no";
   parent[last] = value;
+  if (pending) pending.holder[pending.key] = pending.made;
   return "placed";
 }
 
