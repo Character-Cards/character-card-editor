@@ -249,9 +249,14 @@ export class Workspace {
 
   async undo(id: CardId): Promise<boolean> {
     this.#writable();
-    const w = this.#open.get(id);
-    const entry = w?.history.undo();
-    if (!w || !entry) return false;
+    if (!this.#open.has(id)) return false;
+    // After the card's asset operations (an in-flight picture replace), so the steps are undone in order.
+    return this.#exclusive(id, (w) => this.#undoNow(id, w));
+  }
+
+  async #undoNow(id: CardId, w: Working): Promise<boolean> {
+    const entry = w.history.undo();
+    if (!entry) return false;
     if (entry.image) {
       // The picture goes back first; if that write fails, the step stays undoable and the card is unchanged.
       try {
@@ -270,9 +275,13 @@ export class Workspace {
 
   async redo(id: CardId): Promise<boolean> {
     this.#writable();
-    const w = this.#open.get(id);
-    const entry = w?.history.redo();
-    if (!w || !entry) return false;
+    if (!this.#open.has(id)) return false;
+    return this.#exclusive(id, (w) => this.#redoNow(id, w));
+  }
+
+  async #redoNow(id: CardId, w: Working): Promise<boolean> {
+    const entry = w.history.redo();
+    if (!entry) return false;
     if (entry.image) {
       try {
         this.#writesOpen();
@@ -338,11 +347,11 @@ export class Workspace {
    * nothing) when the card was removed meanwhile.
    */
   async #writeFile(id: CardId, w: Working, key: string, bytes: Uint8Array): Promise<boolean> {
-    this.#writesOpen();
     const generation = this.#removals.get(id) ?? 0;
     const before = w.record;
-    w.record = { ...w.record, assetFiles: withAssetFiles(w.record, key) };
     try {
+      this.#writesOpen();
+      w.record = { ...w.record, assetFiles: withAssetFiles(w.record, key) };
       const stored = await this.#store.getRecord(id);
       if (stored) await this.#store.putRecord({ ...stored, assetFiles: withAssetFiles(stored, key) });
       if ((this.#removals.get(id) ?? 0) !== generation) return false;

@@ -264,3 +264,32 @@ describe("fix round 1", () => {
     expect(h.size).toBe(1);
   });
 });
+
+describe("fix round 2", () => {
+  test("undo during an in-flight picture replace waits for it; the pictures restored are the right ones", async () => {
+    const { ws, store } = await setup();
+    const old = (await store.getImage("id-2"))!;
+    const a = makePng([cardChunk("tEXt-free", { x: 1 })]);
+    const b = makePng([cardChunk("tEXt-free", { x: 2 })]);
+    await ws.replaceAssetFile("id-2", 0, a);
+    const second = ws.replaceAssetFile("id-2", 0, b);
+    const undone = ws.undo("id-2");
+    await second;
+    expect(await undone).toBe(true);
+    expect(await store.getImage("id-2")).toEqual(a);
+    await ws.undo("id-2");
+    expect(await store.getImage("id-2")).toEqual(old);
+    await ws.redo("id-2");
+    await ws.redo("id-2");
+    expect(await store.getImage("id-2")).toEqual(b);
+  });
+
+  test("a refused write releases the reserved name for the next add", async () => {
+    const { ws } = await setup();
+    ws.pauseWrites();
+    await expect(ws.addAsset("id-1", { name: "a.png", bytes: bytes(1), type: "icon" })).rejects.toThrow(/Writes are paused/);
+    ws.resumeWrites();
+    await ws.addAsset("id-1", { name: "a.png", bytes: bytes(1), type: "icon" });
+    expect(await at(ws, "id-1", "/data/assets/1/uri")).toBe("embeded://assets/icon/images/a.png");
+  });
+});

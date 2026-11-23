@@ -135,8 +135,11 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
   onNote: (note: string) => void; id: CardId; index: number; count: number; asset: JsonObject; preview: string | undefined; main: boolean; readOnly: boolean;
 }) {
   const workspace = useWorkspace();
-  const commit = useFreshEdit(id);
-  const { error, run } = useRun();
+  const commitPlain = useFreshEdit(id);
+  const commit: typeof commitPlain = (build, label) => { onNote(""); return commitPlain(build, label); };
+  const { error, run: runPlain } = useRun();
+  // Any asset action clears the extension note; a replace sets it again when it finishes.
+  const run: typeof runPlain = (fn) => { onNote(""); return runPlain(fn); };
   const p = (...rest: (string | number)[]) => pointer("data", "assets", index, ...rest);
   const set = (key: string, label: string) => (v: string) => commit((card) => assetFieldOps(card, index, key, v === "" ? undefined : v), label);
   const setRequired = (key: string, label: string) => (v: string) => commit((card) => assetFieldOps(card, index, key, v), label);
@@ -218,6 +221,7 @@ export function AssetsTab({ id }: { id: CardId }) {
   const add = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
+    setNote("");
     if (file) void run(async () => workspace.addAsset(id, { name: file.name, bytes: await readPicked(file), type: newType }));
   };
   return (
