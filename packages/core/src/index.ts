@@ -19,4 +19,5 @@ export { quickFix, validate, RULES, type LintRule } from "./validate/index.ts";
 export * from "./diff.ts";
 export * from "./names.ts";
 export { freshEntryId } from "./lift/entry.ts";
+export { v4AsV3, type DownOptions, type DownResult } from "./down/down.ts";
 export { writeV4, type OutputFormat, type Provenance, type Written, type WriteOptions } from "./write/write.ts";

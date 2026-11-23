@@ -1,0 +1,255 @@
+import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
+import type { Change } from "../model.ts";
+import { pointer } from "../patch.ts";
+import { Recorder, ownNamespace } from "../recorder.ts";
+import { V4_STANDARD } from "../lift/card.ts";
+import { povTags } from "../lift/pov.ts";
+import { risuVariableFits, stForm } from "./appendix-f.ts";
+
+export interface DownOptions {
+  /** What happens to a value V3.1 has no place for: kept under extensions.ccedit.v4 (info), or dropped (loss). */
+  v4Only?: "keep" | "drop";
+}
+
+export interface DownResult {
+  doc: JsonObject;
+  /** Kinds "info" and "loss" only. Paths are V4 pointers. */
+  changes: Change[];
+}
+
+/** 3.1's keys in extensions: a V4 card's own data under one of these names would be read as the field. */
+const STANDARD_EXT = [...V4_STANDARD, "localizations", "asset_info"];
+/** The keys whose presence makes a card 3.1 (CHANGES_V4 §12; depth_prompt and talkativeness don't count). */
+const V31_KEYS = ["localizations", "asset_info", "narration", "user_pov", "rating", "license"];
+const CARD_V4_ONLY = ["content_warnings", "characters_adult", "appearance", "picture_prompt", "voice"];
+const ASSET_V4_ONLY = ["alt", "rating", "credit", "license", "localizations"];
+const SPEC_REF = "CHANGES_V4 §12";
+
+/** Whether a text outside extensions (and outside scripts and variables, the applications' own forms) holds {{lang}}. */
+function hasLangMacro(value: Json, key = ""): boolean {
+  if (key === "extensions" || key === "scripts" || key === "variables") return false;
+  if (typeof value === "string") return /\{\{lang\}\}/i.test(value);
+  if (Array.isArray(value)) return value.some((v) => hasLangMacro(v));
+  if (isObject(value)) return Object.entries(value).some(([k, v]) => hasLangMacro(v, k));
+  return false;
+}
+
+class Down {
+  readonly rec = new Recorder();
+  readonly kept: JsonObject = {};
+  readonly mode: "keep" | "drop";
+  constructor(mode: "keep" | "drop") {
+    this.mode = mode;
+  }
+
+  /** A value V3.1 has no place for, at its V4 pointer: kept (info) or dropped (loss). */
+  noPlace(at: string, value: Json, what: string): void {
+    if (this.mode === "keep") {
+      this.kept[at] = clone(value);
+      this.rec.add({ step: "down.kept", kind: "info", path: at, before: value, after: undefined, specRef: SPEC_REF,
+        message: `${what} has no place in V3; it is kept in extensions.ccedit.v4.` });
+    } else {
+      this.rec.add({ step: "down.dropped", kind: "loss", path: at, before: value, after: undefined, specRef: SPEC_REF,
+        message: `${what} has no place in V3 and was left out.` });
+    }
+  }
+
+  fingerprint(at: string, value: Json): void {
+    this.rec.add({ step: "down.fingerprints", kind: "info", path: at, before: value, after: undefined, specRef: SPEC_REF,
+      message: "Fingerprints of the base text have no place in V3 and were left out." });
+  }
+
+  /** The book's own localizations and each entry's translations (card_v4.py:388-392); `at` points at the book. */
+  book(book: JsonObject, at: string): void {
+    if (Object.hasOwn(book, "localizations")) {
+      this.noPlace(`${at}/localizations`, book.localizations!, "The lorebook's own localizations");
+      delete book.localizations;
+    }
+    listed(book.entries).forEach((entry, i) => {
+      if (!isObject(entry)) return;
+      const here = `${at}/entries/${i}`;
+      const ext = dictOf(entry.extensions);
+      if (Object.hasOwn(ext, "localizations")) {
+        this.noPlace(`${here}/extensions/localizations`, ext.localizations!, "An application's own extensions.localizations on a lorebook entry");
+        delete ext.localizations;
+      }
+      entry.extensions = ext;
+      if (!isObject(entry.localizations)) return;
+      const out: JsonObject = {};
+      for (const [tag, found] of Object.entries(entry.localizations)) {
+        const loc = { ...dictOf(found) };
+        const where = `${here}/localizations${pointer(tag)}`;
+        if (Object.hasOwn(loc, "additional_keys")) {
+          this.noPlace(`${where}/additional_keys`, loc.additional_keys!, "A translation's additional_keys");
+          delete loc.additional_keys;
+        }
+        if (Object.hasOwn(loc, "base_hash")) {
+          this.fingerprint(`${where}/base_hash`, loc.base_hash!);
+          delete loc.base_hash;
+        }
+        out[tag] = loc;
+      }
+      delete entry.localizations;
+      ext.localizations = out;
+    });
+  }
+
+  /** Card locales for extensions.localizations.locales, their fingerprints left out. */
+  locales(locales: JsonObject): JsonObject {
+    const out: JsonObject = {};
+    for (const [tag, found] of Object.entries(locales)) {
+      if (isObject(found) && isObject(found.meta) && Object.hasOwn(found.meta, "base_hashes")) {
+        const { base_hashes: hashes, ...meta } = found.meta;
+        this.fingerprint(pointer("data", "localizations", tag, "meta", "base_hashes"), hashes!);
+        const { meta: _m, ...rest } = found;
+        out[tag] = Object.keys(meta).length ? { ...rest, meta } : rest;
+      } else out[tag] = found;
+    }
+    return out;
+  }
+
+  /** extensions.ccedit.v4 on the holder, when anything was kept. */
+  place(holder: JsonObject): void {
+    if (!Object.keys(this.kept).length) return;
+    const own = ownNamespace(holder);
+    own.v4 = { ...dictOf(own.v4), ...this.kept };
+  }
+}
+
+function card(doc: JsonObject, down: Down): JsonObject {
+  const data = clone(dictOf(doc.data));
+  const ext: JsonObject = (data.extensions = dictOf(data.extensions));
+  const lang = hasLangMacro(data);
+
+  // card_v4.py:366-369: on a V4 card these are an application's own data, not the fields of that name.
+  for (const k of STANDARD_EXT) {
+    if (!Object.hasOwn(ext, k)) continue;
+    down.noPlace(pointer("data", "extensions", k), ext[k]!, `The application data extensions.${k}`);
+    delete ext[k];
+  }
+  const home: JsonObject = {};
+  if (typeof data.language === "string") {
+    home.language = data.language;
+    delete data.language;
+  }
+  if (isObject(data.localizations)) {
+    home.locales = down.locales(data.localizations);
+    delete data.localizations;
+  }
+  if (Object.keys(home).length) ext.localizations = home;
+  for (const key of V4_STANDARD) {
+    if (data[key] === undefined || data[key] === null) continue;
+    ext[key] = data[key]!;
+    delete data[key];
+  }
+
+  // The older forms 3.1 keeps beside its keys: the nsfw tag for an adult rating, the point-of-view tags.
+  if (Array.isArray(data.tags)) {
+    const tags = data.tags;
+    const low = new Set(tags.map((t) => (typeof t === "string" ? t.trim().toLowerCase() : "")));
+    const added = [...(ext.rating === "adult" ? ["nsfw"] : []), ...povTags(ext.user_pov)].filter((t) => !low.has(t));
+    if (added.length) {
+      data.tags = [...tags, ...added];
+      down.rec.add({ step: "down.tags", kind: "info", path: "/data/tags", before: tags, after: data.tags, specRef: SPEC_REF,
+        message: `Tags were added so a 3.1 reader sees the rating and who the card is written for: ${added.join(", ")}.` });
+    }
+  }
+
+  const info: Json[] = [];
+  listed(data.assets).forEach((asset, i) => {
+    if (!isObject(asset)) return;
+    const at = pointer("data", "assets", i);
+    if (asset.type === "inline") {
+      asset.type = "x-risu-asset";
+      down.rec.add({ step: "down.assets", kind: "info", path: `${at}/type`, before: "inline", after: "x-risu-asset", specRef: SPEC_REF,
+        message: "The asset type inline is written x-risu-asset, its name in V3." });
+    }
+    for (const k of ASSET_V4_ONLY) {
+      if (!Object.hasOwn(asset, k)) continue;
+      down.noPlace(`${at}/${k}`, asset[k]!, `An asset's ${k}`);
+      delete asset[k];
+    }
+    const about: JsonObject = { type: asset.type ?? null, name: asset.name ?? null };
+    let any = false;
+    for (const k of ["lang", "variant_of"]) {
+      if (typeof asset[k] !== "string") continue;
+      about[k] = asset[k];
+      delete asset[k];
+      any = true;
+    }
+    if (any) info.push(about);
+  });
+  if (info.length) ext.asset_info = info;
+
+  if (isObject(data.character_book)) down.book(data.character_book, "/data/character_book");
+
+  if (Array.isArray(data.scripts) && data.scripts.length) {
+    const forms: Json[] = [];
+    data.scripts.forEach((script, i) => {
+      const form = Array.isArray(ext.regex_scripts) || ext.regex_scripts === undefined ? stForm(script) : undefined;
+      if (form) forms.push(form);
+      else down.noPlace(pointer("data", "scripts", i), script, `Script ${i + 1}, which SillyTavern's form can't carry exactly,`);
+    });
+    if (forms.length) {
+      ext.regex_scripts = [...listed(ext.regex_scripts), ...forms];
+      down.rec.add({ step: "down.scripts", kind: "info", path: "/data/scripts", before: undefined, after: undefined, specRef: "App. F.3",
+        message: `${forms.length} script${forms.length === 1 ? " was" : "s were"} written in SillyTavern's form (extensions.regex_scripts).` });
+    }
+    delete data.scripts;
+  } else if (data.scripts !== undefined) {
+    down.noPlace("/data/scripts", data.scripts, Array.isArray(data.scripts) ? "An empty scripts list" : "scripts");
+    delete data.scripts;
+  }
+
+  if (isObject(data.variables) && !Object.keys(data.variables).length) {
+    down.noPlace("/data/variables", data.variables, "An empty variables object");
+    delete data.variables;
+  } else if (data.variables !== undefined) {
+    const vars = data.variables;
+    const risu = ext.risuai;
+    const room = (risu === undefined || isObject(risu)) && dictOf(risu).defaultVariables === undefined;
+    const lines: string[] = [];
+    if (isObject(vars) && room) {
+      for (const [name, value] of Object.entries(vars)) {
+        if (risuVariableFits(name, value)) lines.push(`${name}=${value}`);
+        else down.noPlace(pointer("data", "variables", name), value, `The variable ${JSON.stringify(name)}, which RisuAI's form can't carry,`);
+      }
+      if (lines.length) {
+        ext.risuai = { ...dictOf(risu), defaultVariables: lines.join("\n") };
+        down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: undefined, after: undefined, specRef: "App. F.2",
+          message: `${lines.length} variable${lines.length === 1 ? " was" : "s were"} written as RisuAI's defaultVariables.` });
+      }
+    } else down.noPlace("/data/variables", vars, "variables (extensions.risuai.defaultVariables is taken)");
+    delete data.variables;
+  }
+
+  for (const k of CARD_V4_ONLY) {
+    if (!Object.hasOwn(data, k)) continue;
+    down.noPlace(pointer("data", k), data[k]!, k);
+    delete data[k];
+  }
+  down.place(data);
+  const v31 = lang || V31_KEYS.some((k) => Object.hasOwn(ext, k))
+    || listed(dictOf(data.character_book).entries).some((e) => isObject(e) && Object.hasOwn(dictOf(e.extensions), "localizations"));
+  return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data };
+}
+
+function lorebook(doc: JsonObject, down: Down): JsonObject {
+  const data = clone(dictOf(doc.data));
+  data.extensions = dictOf(data.extensions);
+  down.book(data, "/data");
+  down.place(data);
+  return { spec: "lorebook_v3", data };
+}
+
+/**
+ * A V4 card or lorebook as V3 with 3.1's keys (CHANGES_V4 §12; card_v4.py v4_as_v3 at line 360, extended as phase 3
+ * §2 says). What V3 has no place for is kept under extensions.ccedit.v4, keyed by its V4 pointer (info), or left out
+ * (loss) with `v4Only: "drop"`. Fingerprints are always left out (info). extensions.ccedit (provenance, kept
+ * originals) rides along unchanged. The document passed in is not changed. Never throws.
+ */
+export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
+  const down = new Down(options.v4Only ?? "keep");
+  const out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
+  return { doc: out, changes: down.rec.changes };
+}

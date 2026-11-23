@@ -18,3 +18,36 @@ Other known divergences, kept out of the corpus. In both the TS side is delibera
 
 V1 cards (a bare object with no `spec`) are not in the corpus: `v3_as_v4` does not reject them but reads none of their
 fields and returns an empty card, so there is nothing meaningful to compare. Task 6 unit tests cover V1.
+
+## Down-conversion (`v4AsV3`, phase 3)
+
+The second golden test compares `v4AsV3(liftJson(input, { appendixF: false }).doc, "card").doc` to `v4_as_v3`'s
+`.v31.json`, after removing `ccedit` from every `extensions` object on the TS side. `v4_as_v3` is the form Annwyl's
+importer reads, which keeps V4's fields in place for a later `/ccv4`; the TS export writes V3 for other applications
+as CHANGES_V4 §12 advises. The test applies these differences to the Python output (`asTs` in
+`packages/core/test/golden-down.test.ts`), and everything else must match exactly:
+
+5. **`spec_version`.** Python always writes `"3.1"`. The TS writes `"3.0"` unless the card has one of 3.1's keys
+   (`localizations`, `asset_info`, `narration`, `user_pov`, `rating`, `license`, or an entry's
+   `extensions.localizations`) or `{{lang}}` in a text (CHANGES_V4 §12).
+6. **`inline`.** Python leaves the V4 asset type; the TS writes `x-risu-asset`, the name V3 knows, on the asset and
+   in its `asset_info` item.
+7. **What V3 has no place for.** Python leaves `content_warnings`, `characters_adult`, `appearance`,
+   `picture_prompt`, `voice`, an asset's `alt` / `rating` / `credit` / `license` / `localizations` and the
+   lorebook's own `localizations` where they are, and renames a translation's `additional_keys` to
+   `secondary_keys`. The TS moves each under `extensions.ccedit.v4`, keyed by its V4 pointer (or leaves it out with
+   `v4Only: "drop"`): V3 does not restore an entry's `secondary_keys`, so a translation of them would describe
+   nothing.
+8. **Fingerprints.** Python keeps `meta.base_hashes` and `base_hash`; the TS leaves them out (an emptied `meta` with
+   them).
+
+Outside the corpus (no lifted V3 card has them), covered by `packages/core/test/down.test.ts`:
+
+9. **A V4 card's own `extensions` keys named like 3.1's** (`rating`, `localizations`, …): Python moves them to
+   `extensions.ccv4_extensions` (and Annwyl's `extensions.v4` with them); the TS keeps them under
+   `extensions.ccedit.v4` like any other value V3 can't hold, so a later upgrade puts them back.
+10. **Added tags.** `rating: "adult"` adds the `nsfw` tag and `user_pov` its point-of-view tags when missing;
+    Python adds neither.
+11. **`scripts` and `variables`.** Python leaves them in place; the TS writes each script SillyTavern's form carries
+    exactly into `extensions.regex_scripts`, and each variable a `name=value` line can carry into
+    `extensions.risuai.defaultVariables` (Appendix F); the rest go to `extensions.ccedit.v4`.
