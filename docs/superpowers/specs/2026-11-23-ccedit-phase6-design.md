@@ -1,4 +1,4 @@
-# Character Card Editor, phase 6: sort, folder import and full-size pictures
+# Character Card Editor, phase 6: library comforts, World Info and two lint rules
 
 Status: design, approved on 2026-11-23.
 Parent specs: `2026-11-22-character-card-editor-design.md` ("main §"), `2026-11-22-ccedit-phase2-web-design.md`
@@ -6,18 +6,23 @@ Parent specs: `2026-11-22-character-card-editor-design.md` ("main §"), `2026-11
 
 ## 1. Goal and scope
 
-Three small additions to the web editor, from a comparison with ST-CardGen (a card generator with a card library):
+Six additions, from comparisons with ST-CardGen (a card generator with a card library) and character-architect (a
+CCv2/CCv3 editor):
 
 - **Sort** the card list (§2).
 - **Import a folder** of cards, read-only (§3).
 - **View a picture full size** (§4).
+- **Read SillyTavern World Info** lorebooks (§5), in the core, so the CLI and the web app both take them.
+- Lint **`repeated-text`**: the same passage in two places (§6).
+- Lint **`remote-image-link`**: text that makes a frontend fetch a picture from the web (§7).
 
 **Binding rules carried over unchanged:** originals are never overwritten (no write-back API: `showSaveFilePicker`,
 `createWritable`, `showDirectoryPicker`, read-write `showOpenFilePicker`); no network use with card data; one editing
 tab at a time and every phase 2 editing rule (controls disabled read-only, failures shown through `useRun`).
 
-**User decisions (2026-11-23):** these three features, from the ST-CardGen comparison; AI generation, a library that
-moves or deletes files, and V2-only output are out.
+**User decisions (2026-11-23):** these six features (three from the ST-CardGen comparison, three from the
+character-architect comparison), one spec and one plan; AI generation, prompt simulation and lorebook trigger testing,
+network integrations, a library that moves or deletes files, and V2-only output are out.
 
 Out of scope: packing a phase 5 card folder in the browser (§3 skips them), thumbnails larger than today's.
 
@@ -60,7 +65,62 @@ Out of scope: packing a phase 5 card folder in the browser (§3 skips them), thu
 - Read-only: it changes nothing, so it works in a read-only tab. The blob URL is revoked when the dialog closes unless
   the list or tab still uses it.
 
-## 5. Error handling
+## 5. SillyTavern World Info
+
+SillyTavern's World Info export is a bare object whose `entries` is an **object keyed by uid** (`{"entries": {"0":
+{...}, "1": {...}}}`), with SillyTavern's own entry names: `uid`, `key`, `keysecondary`, `comment`, `content`,
+`constant`, `selective`, `selectiveLogic`, `order`, `position`, `depth`, `disable`, `probability`, `useProbability`,
+`group`, `scanDepth`, `caseSensitive`, `matchWholeWords`, `excludeRecursion`, `displayIndex`, and others.
+
+- **Detect.** `detect()` gains the form `"st-world-info"` (kind `lorebook`): no `spec`, `entries` an object (not an
+  array) whose values are all objects. Anything else stays as today (a bare `entries` array is `lorebook-v2`).
+- **Read.** A new first lift step, `lift/world-info.ts`, turns the file into the V2 lorebook the existing steps read,
+  the way SillyTavern itself turns World Info into a character book: entries in `displayIndex` order (then uid);
+  `id` = `uid`; `keys` = `key`; `secondary_keys` = `keysecondary`; `comment`; `content`; `constant`; `selective`;
+  `insertion_order` = `order`; `enabled` = `!disable`; `case_sensitive` = `caseSensitive`; `position` =
+  `"before_char"` for 0 and `"after_char"` otherwise; and every SillyTavern field with no V2 name kept in the entry's
+  `extensions` under SillyTavern's own names, so the existing Appendix F entry step (decorators from SillyTavern's
+  settings) reads them as it reads a SillyTavern character book. Top-level fields other than `entries` (a name, an
+  `originalData`) are kept in the book's `extensions`.
+- **Record.** One `mechanical` change, step `world-info`: "Read as SillyTavern World Info (entries keyed by uid,
+  ordered by displayIndex)". Values the mapping can't carry are kept, never dropped; a wrong-typed value follows main
+  §11 (read as absent, a `loss` change, the value kept under `extensions.ccedit.original`).
+- **Everywhere.** The CLI (`inspect`, `validate`, `upgrade`) and the web import take World Info files through the
+  core with no other change; the summary's source form reads "st-world-info → V4".
+
+## 6. Lint: `repeated-text`
+
+- **What.** The same passage in two places: sentences of 8 or more words that appear, after normalising (lower case,
+  runs of whitespace to one space, punctuation removed, `{{char}}`/`{{user}}` kept), in two different fields of the
+  card (description, personality, scenario, system_prompt, post_history_instructions, first_mes, each alternate and
+  group greeting, mes_example, appearance) or in a field and a lorebook entry's `content`.
+- **Report.** A `warning` on the later place (in the order just listed, then entries in order), naming the earlier:
+  "This sentence also appears in description: “…first 60 characters…”". At most one diagnostic per place pair, citing
+  the first repeated sentence and how many more there are.
+- **No quick fix:** which copy should go is the author's call. `creator_notes` and translations are not checked.
+- Same rule in the CLI's `validate` and the web Problems panel (one registry, main §8). Lint registry entry added to
+  main §8's table.
+
+## 7. Lint: `remote-image-link`
+
+- **What.** Text that makes a frontend load a picture from the web when the text is shown: a Markdown image
+  `![…](http://…)` or `![…](https://…)`, an HTML `<img … src="http…">` (any quoting, any case), or a CSS
+  `url(http…)` — in every text field above, `creator_notes`, every greeting, every lorebook entry's `content`, and the
+  same fields in translations. `data:` URIs, `embeded://`, `ccdefault:` and relative paths are not reported.
+- **Report.** A `warning` per field: "Shows a picture from <host> — the frontend fetches it when this is displayed,
+  so <host> sees who reads the card", listing each host once. The message names the host only, never the full URL's
+  query.
+- **No quick fix:** the editor never downloads the picture (no network).
+
+## 8. Error handling (sections 5–7)
+
+| Situation | Behaviour |
+|---|---|
+| World Info entry that isn't an object | skipped as a `loss` change, kept under `extensions.ccedit.original` |
+| World Info `entries` empty | an empty lorebook, as a `lorebook-v2` with no entries reads today |
+| A field too large to scan for repeats (over 200,000 characters) | not checked for `repeated-text`; no diagnostic |
+
+## 9. Error handling (sections 2–4)
 
 | Situation | Behaviour |
 |---|---|
@@ -71,24 +131,32 @@ Out of scope: packing a phase 5 card folder in the browser (§3 skips them), thu
 | Storage may be too small | confirm before starting |
 | A picture that won't decode | the dialog says "This picture can't be shown" with its file size |
 
-## 6. Testing
+## 10. Testing
 
 - Unit: `sortSummaries` for every key, ties and the composition with `filterSummaries`; the folder file selector
   (extensions, dot paths, card-folder subtrees) as a pure function over relative paths.
 - Component (Testing Library): the Sort select and its persistence (including throwing storage); Import folder with a
   faked `webkitdirectory` FileList (batches, progress, Cancel, summary, read-only); the picture dialog (fit/100%, sizes,
   Escape, focus return, read-only).
-- Playwright (Chromium, Firefox; both builds; network guard on): sort by name; import a fixture folder holding cards, a
+- Core: World Info detection (object entries; arrays stay lorebook-v2; non-object values), the mapping field by field
+  against a fixture exported by SillyTavern, the Appendix F decorators it yields, the change record, and a property
+  that no field is lost (every input key reaches the V4 book or an `extensions` entry); `repeated-text` and
+  `remote-image-link` each with positive, negative and edge cases (the 8-word threshold, `{{char}}`, quoting and case of
+  `<img>`, `data:` not reported), and CLI `validate` showing them.
+- Playwright (Chromium, Firefox; both builds; network guard on): import a World Info file and see it listed as a
+  lorebook; sort by name; import a fixture folder holding cards, a
   `.DS_Store` and a phase 5 card folder via `setInputFiles` on the directory input, and check the summary; open a
   picture full size and close it.
 
-## 7. Order of work
+## 11. Order of work
 
-1. Sort (filter.ts, CardList, persistence).
-2. Folder import (selector, batching, progress/Cancel, drop of folders, storage check).
-3. Full-size picture dialog (list thumbnail, Assets tab).
-4. Playwright, README, main §13 phase 6 entry, final verification.
+1. Core: SillyTavern World Info (detect, lift step, record).
+2. Core: lint rules `repeated-text` and `remote-image-link` (main §8 table).
+3. Web: sort (filter.ts, CardList, persistence).
+4. Web: folder import (selector, batching, progress/Cancel, drop of folders, storage check).
+5. Web: full-size picture dialog (list thumbnail, Assets tab).
+6. Playwright, README, main §13 phase 6 entry, final verification.
 
-## 8. Open questions
+## 12. Open questions
 
 None blocking.
