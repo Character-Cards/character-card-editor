@@ -62,9 +62,13 @@ describe("ExportDialog", () => {
   test("a card that can't be written as PNG is listed as a failure", async () => {
     const user = userEvent.setup();
     const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    // An embedded main icon that isn't a PNG: PNG is offered (phase 4 §2.5), and the writer refuses the file.
+    await ws.addAsset(ids[0]!, { name: "main.jpg", bytes: new Uint8Array([1]), type: "icon" });
+    await ws.flush();
     await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
-    await within(dialog).findByText(/Minimal/);
+    await within(dialog).findByText(/^1 card: Minimal/);
+    await waitFor(() => expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", false));
     await user.click(within(dialog).getByLabelText("PNG"));
     await user.click(within(dialog).getByRole("button", { name: "Export" }));
     const failures = await within(dialog).findByRole("alert", { name: "Export failures" });
@@ -115,9 +119,12 @@ describe("ExportDialog", () => {
   test("the target defaults by format: V4 for JSON (V4 + V3.1 disabled), V4 + V3.1 for PNG and CHARX", async () => {
     const user = userEvent.setup();
     const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await ws.addAsset(ids[0]!, { name: "main.png", bytes: new Uint8Array([1]), type: "icon" }); // PNG needs a main picture
+    await ws.flush();
     await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
-    await within(dialog).findByText(/Minimal/);
+    await within(dialog).findByText(/^1 card: Minimal/);
+    await waitFor(() => expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", false));
     expect(within(dialog).getByLabelText("V4")).toHaveProperty("checked", true);
     expect(within(dialog).getByLabelText("V4 + V3.1")).toHaveProperty("disabled", true);
     await user.click(within(dialog).getByLabelText("PNG"));

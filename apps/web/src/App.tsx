@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Tabs } from "radix-ui";
-import { EditorLock, Workspace } from "@ccedit/workspace";
-import { WorkspaceProvider, broadcastLockChannel, pageLock, useSelection } from "./state/WorkspaceContext.tsx";
+import { EditorLock, Workspace, originOf } from "@ccedit/workspace";
+import { WorkspaceProvider, broadcastLockChannel, pageLock, useCard, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
 import { Columns } from "./layout/Columns.tsx";
 import { StatusBar } from "./layout/StatusBar.tsx";
@@ -65,13 +65,18 @@ function EditorArea() {
 }
 
 function SidePanel() {
+  const { current } = useSelection();
+  const record = useCard(current);
+  const [tab, setTab] = useState("review");
+  // A card made in the editor had no upgrade, so it has nothing to review (phase 4 §2.4): only Problems shows.
+  const authored = record !== undefined && originOf(record) !== "imported";
   return (
-    <Tabs.Root className="side-panel" defaultValue="review">
+    <Tabs.Root className="side-panel" value={authored ? "problems" : tab} onValueChange={setTab}>
       <Tabs.List aria-label="Side panel" className="tab-list">
-        <Tabs.Trigger value="review">Review</Tabs.Trigger>
+        {!authored && <Tabs.Trigger value="review">Review</Tabs.Trigger>}
         <Tabs.Trigger value="problems">Problems</Tabs.Trigger>
       </Tabs.List>
-      <Tabs.Content value="review"><ErrorBoundary name="review"><ReviewPanel /></ErrorBoundary></Tabs.Content>
+      {!authored && <Tabs.Content value="review"><ErrorBoundary name="review"><ReviewPanel /></ErrorBoundary></Tabs.Content>}
       <Tabs.Content value="problems"><ErrorBoundary name="problems"><ProblemsPanel /></ErrorBoundary></Tabs.Content>
     </Tabs.Root>
   );

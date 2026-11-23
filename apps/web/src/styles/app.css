@@ -56,6 +56,13 @@ label { display: inline-flex; gap: 4px; align-items: center; }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
 .badge-pending { color: var(--warning-text); background: var(--warning-bg); }
 .badge-error { color: var(--error-text); background: var(--error-bg); }
+.badge-origin { color: var(--text-muted); }
+
+/* New menu */
+.menu { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px; min-width: 160px; z-index: 10; }
+.menu-item { padding: 4px 8px; border-radius: var(--radius); cursor: default; outline: none; }
+.menu-item[data-highlighted] { outline: 2px solid var(--focus); }
+.menu-item[data-disabled] { opacity: 0.5; }
 
 .dialog-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); }
 .dialog { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 16px; width: min(480px, 92vw); max-height: 85vh; overflow: auto; border: 1px solid var(--border); }

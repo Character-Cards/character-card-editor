@@ -6,6 +6,7 @@ import { entryIndexFromPath } from "../../state/selection.ts";
 import { NumberInput, TextInput } from "../fields.tsx";
 import { EntryList } from "./EntryList.tsx";
 import { EntryPane } from "./EntryPane.tsx";
+import { ExtractLorebook } from "./ExtractLorebook.tsx";
 import { bookOf, bookPointer, entriesOf, entryPointer, freshId, newEntry } from "./book.ts";
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
@@ -39,6 +40,7 @@ export function LorebookTab({ id }: { id: CardId }) {
           onClick={() => void edit([{ op: "add", path: bookPointer(kind), value: { extensions: {}, entries: [] } }], "Add lorebook")}>
           Add a lorebook
         </button>
+        {kind === "card" && <ExtractLorebook id={id} card={record.card} />}
       </div>
     );
   }
@@ -94,6 +96,8 @@ export function LorebookTab({ id }: { id: CardId }) {
 
   return (
     <div className="lorebook-tab">
+      {kind === "card" && <ExtractLorebook id={id} card={record.card} />}
+      {record.extractedFrom && <p className="hint">Extracted from {record.extractedFrom.name || "(no name)"}.</p>}
       <fieldset className="book-settings" data-path={bookPointer(kind)}>
         <legend>Book</legend>
         <TextInput label="Book name" path={bookPointer(kind, "name")} value={text(book.name)} readOnly={readOnly}

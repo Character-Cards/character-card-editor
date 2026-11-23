@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog } from "radix-ui";
 import { applyPatch, getAt, type Change, type Json } from "@ccedit/core";
-import { editPath, type CardId, type CardRecord, type Decision } from "@ccedit/workspace";
+import { editPath, originOf, type CardId, type CardRecord, type Decision } from "@ccedit/workspace";
 import { useCard, useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { tabForPath } from "../state/selection.ts";
 import { download } from "../download.ts";
@@ -140,6 +140,8 @@ export function ReviewPanel() {
 
   if (cardId === undefined) return <p className="empty">Select a card to review its upgrade.</p>;
   if (!record) return <p role="status">Loading…</p>;
+  // No original and no upgrade: nothing to review, and no decisions file to name after an original.
+  if (originOf(record) !== "imported") return <p className="empty">This card was made in the editor, so there is no upgrade to review.</p>;
   const up = record.upgrade;
   if (!up) return <p className="empty">The review of this card is finished. Its changes are part of the card now.</p>;
 

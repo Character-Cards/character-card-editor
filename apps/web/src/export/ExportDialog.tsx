@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Dialog } from "radix-ui";
 import { defaultTarget, type Change, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, ExportResult } from "@ccedit/workspace";
 import { download } from "../download.ts";
+import { hasEmbeddedMainIcon } from "./picture.ts";
 import { mediaType } from "../media-type.ts";
 import { useFlushRegistry, useLock, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
 
@@ -36,6 +37,9 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[] | null>(null);
+  /** Cards (of those without a stored picture) whose main icon is an embedded file the PNG writer can take. */
+  const [embeddedIcon, setEmbeddedIcon] = useState<ReadonlySet<CardId>>(new Set());
+  const pngReasonId = useId();
 
   useEffect(() => {
     if (open) {
@@ -47,13 +51,37 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const chosen = summaries.filter((s) => ids.includes(s.id));
   const lorebookOnly = chosen.length > 0 && chosen.every((s) => s.kind === "lorebook");
   const someLorebooks = !lorebookOnly && chosen.some((s) => s.kind === "lorebook");
-  const effective: OutputFormat = lorebookOnly ? "json" : format;
+  // PNG needs a main picture (phase 4 §2.5): the stored picture, or an embedded main icon (a CHARX card's).
+  const withoutPicture = chosen.filter((s) => s.kind === "card" && !s.hasImage && !embeddedIcon.has(s.id));
+  const pngOff = withoutPicture.length > 0;
+  // Without a picture the dialog falls back to JSON with its default target (V4).
+  const pngForced = !lorebookOnly && format === "png" && pngOff;
+  const effective: OutputFormat = lorebookOnly || pngForced ? "json" : format;
+  const chosenTarget: Target = pngForced ? defaultTarget("json") : target;
   // V4 + V3.1 has no JSON form, and lorebooks are JSON only.
   const companionOff = effective === "json";
-  const effectiveTarget: Target = companionOff && target === "v4+v31" ? "v4" : target;
+  const effectiveTarget: Target = companionOff && chosenTarget === "v4+v31" ? "v4" : chosenTarget;
   const pending = chosen.filter((s) => s.pending > 0);
   const withErrors = chosen.filter((s) => s.errors > 0);
   const chosenKey = chosen.map((s) => `${s.id}:${s.updatedAt}`).join(",");
+
+  const pictureKey = chosen.filter((s) => s.kind === "card" && !s.hasImage).map((s) => s.id).join(",");
+  useEffect(() => {
+    if (!open || pictureKey === "") {
+      setEmbeddedIcon(new Set());
+      return;
+    }
+    let live = true;
+    void (async () => {
+      const found = new Set<CardId>();
+      for (const id of pictureKey.split(",")) {
+        const record = await workspace.card(id).catch(() => undefined);
+        if (record && hasEmbeddedMainIcon(record.card)) found.add(id);
+      }
+      if (live) setEmbeddedIcon(found);
+    })();
+    return () => { live = false; };
+  }, [open, pictureKey, workspace]);
 
   const pickFormat = (f: OutputFormat) => {
     setFormat(f);
@@ -133,12 +161,18 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
                   name="export-format"
                   value={f.value}
                   checked={effective === f.value}
-                  disabled={lorebookOnly && f.value !== "json"}
+                  disabled={(lorebookOnly && f.value !== "json") || (f.value === "png" && pngOff)}
+                  aria-describedby={f.value === "png" && pngOff && !lorebookOnly ? pngReasonId : undefined}
                   onChange={() => pickFormat(f.value)}
                 />
                 {f.label}
               </label>
             ))}
+            {pngOff && !lorebookOnly && (
+              <p id={pngReasonId} className="hint">
+                Add a main picture in Assets to export as PNG{chosen.length > 1 ? ` (none yet: ${withoutPicture.map((s) => s.name || "(no name)").join(", ")})` : ""}.
+              </p>
+            )}
             {lorebookOnly && <p>Lorebooks are written as JSON only.</p>}
             {someLorebooks && <p>Lorebooks in the selection are written as JSON{effectiveTarget === "v4+v31" ? ", as V4" : ""}.</p>}
           </fieldset>

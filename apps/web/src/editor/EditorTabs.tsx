@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
-import type { CardId } from "@ccedit/workspace";
+import { originOf, type CardId } from "@ccedit/workspace";
 import { useCard, useSelection } from "../state/WorkspaceContext.tsx";
 import { focusField, type EditorTab } from "../state/selection.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -49,7 +49,9 @@ export function EditorTabs({ id }: { id: CardId }) {
   const selection = useSelection();
   const content = useRef<HTMLDivElement>(null);
 
-  const tabs = record?.kind === "lorebook" ? LOREBOOK_TABS : CARD_TABS;
+  const all = record?.kind === "lorebook" ? LOREBOOK_TABS : CARD_TABS;
+  // A record made in the editor has no original file: no Original tab (phase 4 §2.4).
+  const tabs = record && originOf(record) !== "imported" ? all.filter((t) => t.tab !== "original") : all;
   const tab = tabs.some((t) => t.tab === selection.tab) ? selection.tab : tabs[0]!.tab;
 
   // Bring the selected field into view once its tab (and, in the lorebook, its entry) has rendered.

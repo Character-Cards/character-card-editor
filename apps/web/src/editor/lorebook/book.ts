@@ -13,6 +13,13 @@ export function bookOf(card: JsonObject, kind: "card" | "lorebook"): JsonObject 
   return isObject(data.character_book) ? data.character_book : undefined;
 }
 
+/** Why a card's lorebook can't be extracted (workspace extractLorebook's ExtractError reasons), or undefined. */
+export function extractBlocker(card: JsonObject): "no-book" | "no-entries" | undefined {
+  const book = bookOf(card, "card");
+  if (!book) return "no-book";
+  return Array.isArray(book.entries) && book.entries.length > 0 ? undefined : "no-entries";
+}
+
 export const entriesOf = (book: JsonObject | undefined): JsonObject[] => listed(book?.entries).map((e) => dictOf(e));
 
 /** A new id for `entry` as the `n`th (1-based) entry of the book, with the lift's scheme (core freshEntryId:

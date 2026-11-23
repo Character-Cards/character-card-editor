@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Dialog } from "radix-ui";
+import { Dialog, DropdownMenu } from "radix-ui";
 import type { SourceForm } from "@ccedit/core";
-import type { CardSummary } from "@ccedit/workspace";
+import { originOf, type CardSummary } from "@ccedit/workspace";
+import { useRun } from "../panels/useRun.ts";
 import { useLock, useSelection, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { VirtualList } from "../layout/VirtualList.tsx";
 import { Thumbnail } from "./Thumbnail.tsx";
@@ -34,6 +35,7 @@ export function CardList() {
   const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
   const [confirming, setConfirming] = useState(false);
   const [removeError, setRemoveError] = useState<string | undefined>();
+  const { error: newError, run, clear: clearNewError } = useRun();
 
   // The remove dialog must not reopen by itself when this tab regains the lock.
   useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
@@ -61,6 +63,13 @@ export function CardList() {
     }
   };
 
+  /** New menu: a blank card or lorebook, opened at once on its first tab (phase 4 §2.2). */
+  const create = (kind: "card" | "lorebook") => void run(async () => {
+    const id = await workspace.createBlank(kind);
+    selection.selectCard(id);
+    selection.setTab(kind === "card" ? "character" : "lorebook");
+  });
+
   return (
     <div className="card-list">
       <div className="list-filters" role="group" aria-label="Filter cards">
@@ -78,6 +87,17 @@ export function CardList() {
       </div>
 
       <div className="list-actions">
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button type="button" disabled={readOnly}>New</button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="menu" align="start">
+              <DropdownMenu.Item className="menu-item" disabled={readOnly} onSelect={() => create("card")}>Blank card</DropdownMenu.Item>
+              <DropdownMenu.Item className="menu-item" disabled={readOnly} onSelect={() => create("lorebook")}>Blank lorebook</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
         <label>
           <input type="checkbox" aria-label="Select all shown"
             checked={shown.length > 0 && shown.every((s) => checked.has(s.id))}
@@ -107,13 +127,23 @@ export function CardList() {
                   <Thumbnail summary={s} />
                   <span className="card-text">
                     <span className="card-name">{s.name || "(no name)"}</span>
-                    <span className="card-form">{formLabel(s.form)}{s.kind === "lorebook" ? " · lorebook" : ""}</span>
+                    <span className="card-form">
+                      {originOf(s) === "imported" ? formLabel(s.form) : <span className="badge badge-origin">{originOf(s)}</span>}
+                      {s.kind === "lorebook" ? " · lorebook" : ""}
+                    </span>
                   </span>
                   <Badges s={s} />
                 </button>
               </div>
             );
           }} />
+      )}
+
+      {newError !== undefined && (
+        <p role="alert" className="notice notice-failed">
+          <span aria-hidden="true">✖</span> {newError}{" "}
+          <button type="button" className="link" onClick={clearNewError}>Dismiss</button>
+        </p>
       )}
 
       {removeError !== undefined && (
