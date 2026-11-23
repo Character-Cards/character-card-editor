@@ -128,4 +128,10 @@ describe("decorator-in-translation (warning, §8.6)", () => {
     expect(loc).toEqual({ fr: { content: "Texte" }, de: { content: "Gut" } });
     expect(validate(fixed, "card")).toEqual([]);
   });
+  test("quick fix keeps text that only looks like decorators after the run ended", () => {
+    const fixed = fixAll(translated("@@a\n\n@@keep this text"), ID);
+    const loc = (((fixed.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.localizations as JsonObject;
+    expect((loc.fr as JsonObject).content).toBe("\n@@keep this text");
+    expect(found(fixed, ID)).toEqual([]);
+  });
 });

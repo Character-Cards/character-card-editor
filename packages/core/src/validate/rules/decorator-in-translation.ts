@@ -1,4 +1,4 @@
-import { withoutDecorators } from "../../decorators.ts";
+import { parseRun, withLines } from "../../decorator-run.ts";
 import { dictOf, isObject } from "../../json.ts";
 import type { Diagnostic } from "../../model.ts";
 import { pointer } from "../../patch.ts";
@@ -11,7 +11,7 @@ const ID = "decorator-in-translation";
 function found(entryPath: string, locales: unknown): [string, string, string][] {
   return Object.entries(dictOf(locales)).flatMap(([tag, loc]) => {
     const content = isObject(loc) ? loc.content : undefined;
-    return typeof content === "string" && withoutDecorators(content) !== content
+    return typeof content === "string" && parseRun(content).lines.length > 0
       ? [[tag, `${entryPath}${pointer("localizations", tag, "content")}`, content] as [string, string, string]] : [];
   });
 }
@@ -33,6 +33,6 @@ export const decoratorInTranslation: LintRule = {
   fix(doc, kind, d) {
     const at = entryFor(doc, kind, d.path);
     const hit = at && found(at.path, at.entry.localizations).find(([, p]) => p === d.path);
-    return hit ? [{ op: "replace", path: d.path, value: withoutDecorators(hit[2]) }] : undefined;
+    return hit ? [{ op: "replace", path: d.path, value: withLines(parseRun(hit[2]), []).body }] : undefined;
   },
 };
