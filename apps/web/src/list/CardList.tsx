@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DropdownMenu } from "radix-ui";
 import type { SourceForm } from "@ccedit/core";
-import { originOf, type CardSummary } from "@ccedit/workspace";
+import { originOf, type CardId, type CardSummary } from "@ccedit/workspace";
 import { useRun } from "../panels/useRun.ts";
 import { useLock, useSelection, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { VirtualList } from "../layout/VirtualList.tsx";
+import { PictureDialog } from "../picture/PictureDialog.tsx";
 import { Thumbnail } from "./Thumbnail.tsx";
 import { NO_FILTER, SORT_OPTIONS, filterSummaries, formLabel, isSortKey, loadSort, saveSort, sortSummaries, type ListFilter, type SortKey } from "./filter.ts";
 
@@ -37,9 +38,20 @@ export function CardList() {
   const [confirming, setConfirming] = useState(false);
   const [removeError, setRemoveError] = useState<string | undefined>();
   const { error: newError, run, clear: clearNewError } = useRun();
+  const [picture, setPicture] = useState<{ id: CardId; label: string } | undefined>();
+  const [pictureBytes, setPictureBytes] = useState<Uint8Array | undefined>();
 
   // The remove dialog must not reopen by itself when this tab regains the lock.
   useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
+
+  // The picture shown full size (§4): read when the dialog opens; a missing one shows as a picture that can't be shown.
+  useEffect(() => {
+    setPictureBytes(undefined);
+    if (picture === undefined) return;
+    let live = true;
+    void workspace.image(picture.id).then((b) => { if (live) setPictureBytes(b ?? new Uint8Array()); }, () => { if (live) setPictureBytes(new Uint8Array()); });
+    return () => { live = false; };
+  }, [workspace, picture]);
 
   const all = summaries ?? [];
   const shown = useMemo(() => sortSummaries(filterSummaries(all, filter), sort), [all, filter, sort]);
@@ -129,9 +141,15 @@ export function CardList() {
               <div className={`card-row${current ? " current" : ""}`}>
                 <input type="checkbox" aria-label={`Select ${s.name || "(no name)"}`} checked={checked.has(s.id)}
                   onChange={(e) => toggle(s.id, e.target.checked)} />
+                {s.hasImage && (
+                  <button type="button" className="thumb-open" aria-label={`View the picture of ${s.name || "(no name)"} full size`}
+                    onClick={() => setPicture({ id: s.id, label: `Picture of ${s.name || "(no name)"}` })}>
+                    <Thumbnail summary={s} />
+                  </button>
+                )}
                 <button type="button" className="card-open" aria-current={current ? "true" : undefined}
                   onClick={() => selection.selectCard(s.id)}>
-                  <Thumbnail summary={s} />
+                  {!s.hasImage && <Thumbnail summary={s} />}
                   <span className="card-text">
                     <span className="card-name">{s.name || "(no name)"}</span>
                     <span className="card-form">
@@ -159,6 +177,9 @@ export function CardList() {
           <button type="button" className="link" onClick={() => setRemoveError(undefined)}>Dismiss</button>
         </p>
       )}
+
+      <PictureDialog open={picture !== undefined} onOpenChange={(open) => { if (!open) setPicture(undefined); }}
+        bytes={pictureBytes} label={picture?.label ?? ""} />
 
       <Dialog.Root open={confirming && !readOnly} onOpenChange={setConfirming}>
         <Dialog.Portal>

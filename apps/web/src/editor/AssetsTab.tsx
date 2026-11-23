@@ -3,6 +3,7 @@ import { clone, deepEqual, dictOf, isObject, languageTag, mediaType, pointer, ty
 import { ASSET_FILE_LIMIT, assetsOf, type CardId } from "@ccedit/workspace";
 import { useRun } from "../panels/useRun.ts";
 import { useCard, useLock, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { PictureDialog } from "../picture/PictureDialog.tsx";
 import { SelectInput, TextInput } from "./fields.tsx";
 import { useFreshEdit } from "./useFreshEdit.ts";
 
@@ -86,11 +87,26 @@ function mainIndex(assets: readonly JsonObject[]): number {
   return icons.find(({ a }) => a.name === "main")?.i ?? -1;
 }
 
+/** A data: URI's bytes (base64 or percent-encoded); undefined when it can't be read. */
+function dataBytes(uri: string): Uint8Array | undefined {
+  const comma = uri.indexOf(",");
+  if (comma < 0) return undefined;
+  try {
+    const body = decodeURIComponent(uri.slice(comma + 1));
+    return /;base64$/i.test(uri.slice(0, comma)) ? Uint8Array.fromBase64(body.replace(/\s+/g, "")) : new TextEncoder().encode(body);
+  } catch {
+    return undefined;
+  }
+}
+
+interface Preview { url: string; bytes: Uint8Array | undefined }
+
 /** Previews: a blob URL per asset that is a picture whose file the workspace has (data: pictures as they are; web
- * URLs are never loaded). Read again when the assets' files or the picture change, not on every edit. */
-function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number): (string | undefined)[] {
+ * URLs are never loaded), with its bytes for the full-size view. Read again when the assets' files or the picture
+ * change, not on every edit. */
+function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number): (Preview | undefined)[] {
   const workspace = useWorkspace();
-  const [urls, setUrls] = useState<(string | undefined)[]>([]);
+  const [urls, setUrls] = useState<(Preview | undefined)[]>([]);
   const key = assets.map((a) => `${text(a.type)}|${text(a.uri)}|${text(a.ext)}`).join("\n");
   const current = useRef(assets);
   current.current = assets;
@@ -102,7 +118,7 @@ function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number
       if (!live) return;
       setUrls(current.current.map((a) => {
         const uri = text(a.uri);
-        if (uri.startsWith("data:image/")) return uri;
+        if (uri.startsWith("data:image/")) return { url: uri, bytes: dataBytes(uri) };
         const picture = uri === "ccdefault:" && a.type === "icon";
         const type = picture ? "image/png" : mediaType(a.ext);
         if (!type.startsWith("image/")) return undefined;
@@ -110,7 +126,7 @@ function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number
         if (!file) return undefined;
         const url = URL.createObjectURL(new Blob([file as Uint8Array<ArrayBuffer>], { type }));
         made.push(url);
-        return url;
+        return { url, bytes: file };
       }));
     }, () => undefined);
     return () => {
@@ -132,9 +148,10 @@ async function readPicked(file: File): Promise<Uint8Array> {
 }
 
 function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: {
-  onNote: (note: string) => void; id: CardId; index: number; count: number; asset: JsonObject; preview: string | undefined; main: boolean; readOnly: boolean;
+  onNote: (note: string) => void; id: CardId; index: number; count: number; asset: JsonObject; preview: Preview | undefined; main: boolean; readOnly: boolean;
 }) {
   const workspace = useWorkspace();
+  const [viewing, setViewing] = useState(false);
   const commitPlain = useFreshEdit(id);
   const commit: typeof commitPlain = (build, label) => { onNote(""); return commitPlain(build, label); };
   const { error, run: runPlain } = useRun();
@@ -165,8 +182,16 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
   return (
     <li className="asset-row" role="group" aria-label={`${name} (${type || "asset"})`} data-path={p()}>
       <div className="asset-preview">
-        {preview ? <img src={preview} alt={text(asset.alt) || name} width={96} height={96} />
-          : <span className="hint">{uri.startsWith("https://") || uri.startsWith("http://") ? "A file on the web (not loaded)" : "No preview"}</span>}
+        {preview === undefined ? <span className="hint">{uri.startsWith("https://") || uri.startsWith("http://") ? "A file on the web (not loaded)" : "No preview"}</span>
+          : preview.bytes === undefined ? <img src={preview.url} alt={text(asset.alt) || name} width={96} height={96} />
+          : (
+            <button type="button" className="picture-open" aria-label={`View ${name} full size`} onClick={() => setViewing(true)}>
+              <img src={preview.url} alt={text(asset.alt) || name} width={96} height={96} />
+            </button>
+          )}
+        {preview?.bytes !== undefined && (
+          <PictureDialog open={viewing} onOpenChange={setViewing} bytes={preview.bytes} label={`${name} (${type || "asset"})`} />
+        )}
       </div>
       <div className="asset-fields">
         {main && <p className="badge">Main icon</p>}

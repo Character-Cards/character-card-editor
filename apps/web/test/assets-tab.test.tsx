@@ -152,7 +152,11 @@ describe("Assets tab", () => {
     const r = await workspace.importFiles([{ name: "pic.png", bytes: png({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Pic", assets: [ICON, { ...ICON, name: "two" }] } }) }]);
     await renderReadOnly(workspace, <AssetsTab id={r.imported[0]!} />);
     await screen.findByRole("group", { name: "main (icon)" });
-    for (const b of screen.getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    // Viewing a picture full size changes nothing, so it stays enabled (phase 6 §4); every other button is disabled.
+    const [edits, views] = [screen.getAllByRole("button").filter((b) => !/full size$/.test(b.getAttribute("aria-label") ?? "")),
+      screen.getAllByRole("button", { name: /full size$/ })];
+    for (const b of edits) expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(views.map((b) => (b as HTMLButtonElement).disabled)).toEqual([false, false]);
     for (const s of screen.getAllByRole("combobox")) expect((s as HTMLSelectElement).disabled).toBe(true);
     for (const t of screen.getAllByRole("textbox")) expect((t as HTMLInputElement).readOnly).toBe(true);
     for (const f of document.querySelectorAll<HTMLInputElement>('input[type="file"]')) expect(f.disabled).toBe(true);
