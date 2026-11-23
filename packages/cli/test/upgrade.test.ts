@@ -284,6 +284,57 @@ describe("upgrade", () => {
     expect(r.err).toMatch(/earlier \.v4 outputs/);
   });
 
+  describe("a file operand inside a directory operand is always an input, whatever the order", () => {
+    const setup = async () => {
+      const w = await workspace();
+      const p1 = join(w.root, "p1");
+      await mkdir(p1);
+      const alice = join(p1, "Alice.json");
+      await writeFile(alice, JSON.stringify(v3({ name: "Alice" })));
+      await cliKeeping([...all(w), alice], "upgrade", alice, "-o", p1); // p1/Alice.v4.json, an earlier output
+      const earlier = join(p1, "Alice.v4.json");
+      return { w, p1, alice, earlier };
+    };
+    const identity = async (p: string) => {
+      const s = await stat(p);
+      return { ino: s.ino, mtime: s.mtimeMs };
+    };
+    test("directory first, then the file itself", async () => {
+      const { w, p1, alice, earlier } = await setup();
+      const before = await identity(earlier);
+      const r = await cliKeeping([...all(w), alice, earlier], "upgrade", p1, earlier, "-o", p1, "--force");
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/refusing to run, nothing was written:[\s\S]*Alice\.v4\.json: is an input/);
+      expect(r.out).not.toMatch(/skipped/);
+      expect(await identity(earlier)).toEqual(before);
+    });
+    test("directory first, then a symlink to the file", async () => {
+      const { w, p1, alice, earlier } = await setup();
+      const viaLink = join(w.root, "elsewhere.v4.json");
+      await symlink(earlier, viaLink);
+      const before = await identity(earlier);
+      const r = await cliKeeping([...all(w), alice, earlier], "upgrade", p1, viaLink, "-o", p1, "--force");
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/refusing to run, nothing was written:[\s\S]*Alice\.v4\.json: is an input/);
+      expect(await identity(earlier)).toEqual(before);
+    });
+  });
+
+  test("nothing left to upgrade still writes the requested report", async () => {
+    const w = await workspace();
+    const done = join(w.root, "done");
+    await cliKeeping(all(w), "upgrade", w.files.plain, w.files.pic, "-o", done);
+    const outputs = [join(done, "pic.v4.png"), join(done, "plain.v4.json")];
+    const report = join(w.root, "report.json");
+    const r = await cliKeeping([...all(w), ...outputs], "upgrade", done, "-o", done, "--report", report);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/nothing to upgrade/);
+    expect(await read(report)).toMatchObject({ tool: "ccedit", items: [], skippedEarlierOutputs: outputs });
+    const md = join(w.root, "report.md");
+    await cliKeeping([...all(w), ...outputs], "upgrade", done, "-o", done, "--report", md);
+    expect(await readFile(md, "utf8")).toMatch(/Nothing was upgraded[\s\S]*Skipped: earlier ccedit outputs[\s\S]*plain\.v4\.json/);
+  });
+
   test("a renamed earlier output (provenance, but not a .v4. name) found in a directory is upgraded as an input", async () => {
     const w = await workspace();
     const lib = join(w.root, "lib");
