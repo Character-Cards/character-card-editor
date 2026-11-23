@@ -1,0 +1,111 @@
+import { describe, expect, test } from "vitest";
+import { unzipSync } from "fflate";
+import {
+  defaultTarget, liftFile, liftJson, readChunks, readText, unpack, v4AsV3, writeCard, writeV4, WriteError,
+  type JsonObject, type Target,
+} from "../src/index.ts";
+import { makePng } from "./helpers/png.ts";
+
+const decoder = new TextDecoder();
+const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: {
+  name: "Kaylee", appearance: "tall", rating: "adult", content_warnings: ["violence"],
+  assets: [{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }],
+} }).doc;
+const provenance = { sha256: "ab", fileName: "kaylee.png", form: "v4" as const, converter: "0.1.0" };
+const image = makePng();
+const keywords = (bytes: Uint8Array) => readChunks(bytes).flatMap((c) => readText(c)?.keyword ?? []);
+const chunkJson = (bytes: Uint8Array, keyword: string): unknown => {
+  const found = readChunks(bytes).map(readText).find((t) => t?.keyword === keyword);
+  return JSON.parse(decoder.decode(Uint8Array.fromBase64(found!.text)));
+};
+const zipFiles = (bytes: Uint8Array) => unzipSync(bytes);
+
+test("defaultTarget: PNG and CHARX carry the V3.1 companion, JSON is V4", () => {
+  expect(defaultTarget("png")).toBe("v4+v31");
+  expect(defaultTarget("charx")).toBe("v4+v31");
+  expect(defaultTarget("json")).toBe("v4");
+});
+
+describe("png", () => {
+  test("v4+v31: a ccv4 and a ccv3 chunk, never chara; the ccv3 card is v4AsV3 of the V4 card as written", () => {
+    const written = writeCard(v4, { image, assets: {} }, "png", { target: "v4+v31", provenance });
+    expect(keywords(written.bytes)).toEqual(["ccv4", "ccv3"]);
+    expect(chunkJson(written.bytes, "ccv4")).toEqual(written.doc);
+    const v3 = chunkJson(written.bytes, "ccv3") as JsonObject;
+    expect(v3).toEqual(v4AsV3(written.doc, "card").doc);
+    expect(((v3.data as JsonObject).extensions as JsonObject).ccedit).toMatchObject({ source: provenance, v4: { "/data/appearance": "tall" } });
+    expect(written.changes.filter((c) => c.step === "down.kept").map((c) => c.path)).toEqual(["/data/content_warnings", "/data/appearance"]);
+  });
+
+  test("v4+v31 reads back as the V4 card, with no loss", () => {
+    const written = writeCard(v4, { image, assets: {} }, "png", { target: "v4+v31" });
+    const again = liftFile(written.bytes, "k.png");
+    expect(again.report.form).toBe("v4");
+    expect(again.doc).toEqual(written.doc);
+    expect(again.report.changes.filter((c) => c.kind !== "info")).toEqual([]);
+  });
+
+  test("v31: a ccv3 chunk only", () => {
+    const written = writeCard(v4, { image, assets: {} }, "png", { target: "v31" });
+    expect(keywords(written.bytes)).toEqual(["ccv3"]);
+    expect(unpack(written.bytes).chosen.location).toEqual({ kind: "png-chunk", keyword: "ccv3" });
+  });
+
+  test("a source picture's old card chunks are replaced, chara included", () => {
+    const old = makePng([{ type: "tEXt", data: new TextEncoder().encode("chara\0e30=") }]);
+    expect(keywords(writeCard(v4, { image: old, assets: {} }, "png", { target: "v4+v31" }).bytes)).toEqual(["ccv4", "ccv3"]);
+  });
+});
+
+describe("charx", () => {
+  test("v4+v31: card_v4.json and card.json", () => {
+    const written = writeCard(v4, { image, assets: {} }, "charx", { target: "v4+v31" });
+    const files = zipFiles(written.bytes);
+    expect(Object.keys(files).sort()).toEqual(["assets/icon/images/main.png", "card.json", "card_v4.json"]);
+    expect(JSON.parse(decoder.decode(files["card_v4.json"]))).toEqual(written.doc);
+    expect(JSON.parse(decoder.decode(files["card.json"]))).toEqual(v4AsV3(written.doc, "card").doc);
+    expect(liftFile(written.bytes, "k.charx").doc).toEqual(written.doc);
+  });
+
+  test("v31: card.json only", () => {
+    const files = zipFiles(writeCard(v4, { image, assets: {} }, "charx", { target: "v31" }).bytes);
+    expect(Object.keys(files).sort()).toEqual(["assets/icon/images/main.png", "card.json"]);
+  });
+});
+
+describe("json", () => {
+  test("v31 is the V3 document; v4 is writeV4", () => {
+    const written = writeCard(v4, { assets: {} }, "json", { target: "v31", v4Only: "drop" });
+    const v3 = JSON.parse(decoder.decode(written.bytes)) as JsonObject;
+    expect(v3).toEqual(v4AsV3(written.doc, "card", { v4Only: "drop" }).doc);
+    expect(v3.spec).toBe("chara_card_v3");
+    expect(written.changes.filter((c) => c.kind === "loss").map((c) => c.path)).toEqual(["/data/content_warnings", "/data/appearance"]);
+    expect(writeCard(v4, { assets: {} }, "json", { target: "v4" }).bytes).toEqual(writeV4(v4, { assets: {} }, "json").bytes);
+  });
+
+  test("v4+v31 is refused, pointing to v4 and v31", () => {
+    const attempt = () => writeCard(v4, { assets: {} }, "json", { target: "v4+v31" });
+    expect(attempt).toThrow(WriteError);
+    expect(attempt).toThrow(/v4 or v31/);
+    try {
+      attempt();
+    } catch (e) {
+      expect((e as WriteError).code).toBe("bad-format");
+    }
+  });
+});
+
+describe("lorebooks", () => {
+  const book = liftJson({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "B", localizations: { fr: { name: "L" } }, entries: [] } }).doc;
+
+  test("v31 writes a V3 lorebook JSON; v4 a V4 one", () => {
+    const v3 = JSON.parse(decoder.decode(writeCard(book, { assets: {} }, "json", { target: "v31" }).bytes)) as JsonObject;
+    expect(v3.spec).toBe("lorebook_v3");
+    expect(liftJson(v3).doc).toEqual(book);
+    expect(JSON.parse(decoder.decode(writeCard(book, { assets: {} }, "json", { target: "v4" }).bytes)).spec).toBe("lorebook_v4");
+  });
+
+  test.each<[Target, "png" | "charx" | "json"]>([["v4+v31", "json"], ["v31", "png"], ["v4", "charx"]])("%s as %s is refused", (target, format) => {
+    expect(() => writeCard(book, { image, assets: {} }, format, { target })).toThrow(WriteError);
+  });
+});

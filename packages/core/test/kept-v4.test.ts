@@ -1,0 +1,50 @@
+import { expect, test } from "vitest";
+import { liftJson, type JsonObject } from "../src/index.ts";
+
+const v3 = (data: JsonObject): JsonObject => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "A", ...data } });
+const dataOf = (doc: JsonObject) => doc.data as JsonObject;
+
+test("a V3 card's extensions.ccedit.v4 goes back to its V4 pointers, and the map is removed", () => {
+  const { doc, report } = liftJson(v3({
+    assets: [{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }],
+    extensions: { ccedit: { v4: { "/data/appearance": "tall", "/data/assets/0/alt": "a face", "/data/variables/hp": "10", "/data/extensions/rating": "theirs" } } },
+  }));
+  const data = dataOf(doc);
+  expect(data.appearance).toBe("tall");
+  expect((data.assets as JsonObject[])[0]!.alt).toBe("a face");
+  expect(data.variables).toEqual({ hp: "10" });
+  expect(data.extensions).toEqual({ rating: "theirs" });
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => [c.kind, c.path])).toEqual([
+    ["mechanical", "/data/appearance"], ["mechanical", "/data/assets/0/alt"], ["mechanical", "/data/extensions/rating"], ["mechanical", "/data/variables/hp"],
+  ]);
+});
+
+test("kept scripts go back at their indexes, between the ones Appendix F read", () => {
+  const s = (n: number) => ({ find: `/s${n}/`, replace: "x", targets: ["translation"], mode: "display" });
+  const { doc } = liftJson(v3({ extensions: {
+    regex_scripts: [{ scriptName: "one", findRegex: "/s1/", replaceString: "x", placement: [2] }],
+    ccedit: { v4: { "/data/scripts/2": s(2), "/data/scripts/0": s(0) } },
+  } }));
+  expect((dataOf(doc).scripts as JsonObject[]).map((x) => x.find)).toEqual(["/s0/", "/s1/", "/s2/"]);
+});
+
+test("a value whose place is gone or taken is kept in extensions.ccedit.original as a loss", () => {
+  const { doc, report } = liftJson(v3({ description: "edited", extensions: { ccedit: { v4: { "/data/assets/3/alt": "x", "/data/description": "old" } } } }));
+  expect(dataOf(doc).description).toBe("edited");
+  expect((dataOf(doc).extensions as JsonObject).ccedit).toEqual({ original: {
+    "/data/extensions/ccedit/v4/~1data~1assets~13~1alt": "x", "/data/extensions/ccedit/v4/~1data~1description": "old",
+  } });
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss", "loss"]);
+});
+
+test("a V4 card's extensions.ccedit.v4 is left alone", () => {
+  const { doc } = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "A", extensions: { ccedit: { v4: { "/data/appearance": "x" } } } } });
+  expect(dataOf(doc).appearance).toBeUndefined();
+});
+
+test("an input's own extensions.ccedit.v4, kept by the export under its pointer, comes back", () => {
+  const own = { "/data/appearance": "x" };
+  const { doc } = liftJson(v3({ extensions: { ccedit: { v4: { "/data/appearance": "tall", "/data/extensions/ccedit/v4": own } } } }));
+  expect(dataOf(doc).appearance).toBe("tall");
+  expect((dataOf(doc).extensions as JsonObject).ccedit).toEqual({ v4: own });
+});

@@ -7,6 +7,7 @@ import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
 import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
+import { restoreKeptV4 } from "./kept-v4.ts";
 
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
@@ -59,5 +60,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   if (options.appendixF !== false && detected.kind === "card" && detected.form !== "v4") {
     applyAppendixFCard(doc.data as JsonObject, rec);
   }
+  // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
+  if (detected.form !== "v4" && detected.form !== "lorebook-v4") restoreKeptV4(doc, detected.kind, rec);
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
 }

@@ -1,0 +1,127 @@
+import { describe, expect, test } from "vitest";
+import fc from "fast-check";
+import { unzipSync } from "fflate";
+import {
+  liftFile, liftJson, readChunks, readText, v4AsV3, validate, writeCard, type Json, type JsonObject, type OutputFormat,
+} from "../src/index.ts";
+import { makePng } from "./helpers/png.ts";
+
+// Texts without <BOT>/<CHAR>/<USER> (the lift rewrites those), tags without nsfw and point-of-view tags (a 3.1
+// reader reads those as a rating and a user_pov), and no fingerprints (V3 has no place for them; dropped by design).
+const text = fc.stringMatching(/^[a-z ]{0,6}$/);
+// A V3 entry's leading blank lines are not content (card_v4.py v4_entry), so entry texts start with a letter.
+const content = fc.stringMatching(/^(?:[a-z][a-z ]{0,5})?$/);
+const word = fc.stringMatching(/^[a-z]{1,5}$/).filter((w) => w !== "nsfw");
+const maybe = <T>(arb: fc.Arbitrary<T>) => fc.option(arb, { nil: undefined });
+const defined = (o: Record<string, unknown>): JsonObject =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as JsonObject;
+
+const script = fc.record({
+  name: maybe(text),
+  find: fc.constantFrom("/a/g", "/b(c)/", "/x/i"),
+  replace: fc.constantFrom("y", "[$&]", "$1", "$$", "$`", "$&1"),
+  targets: fc.constantFrom(["user_input"], ["ai_output", "lorebook"], ["translation"], ["reasoning"]),
+  mode: fc.constantFrom("save", "display", "prompt"),
+  enabled: maybe(fc.constant(false)),
+  lang: maybe(fc.constant("fr")),
+}).map(defined);
+const asset = fc.record({
+  type: fc.constantFrom("icon", "inline", "emotion"),
+  uri: fc.constant("ccdefault:"),
+  name: word,
+  ext: fc.constant("png"),
+  lang: maybe(fc.constant("fr")),
+  variant_of: maybe(word),
+  alt: maybe(text),
+  rating: maybe(fc.constantFrom("general", "adult")),
+  credit: maybe(text),
+  license: maybe(fc.constant({ id: "CC0-1.0" })),
+}).map(defined);
+const entry = (i: number) => fc.record({
+  id: fc.constant(`e${i}`),
+  keys: fc.array(word, { maxLength: 2 }),
+  content,
+  localizations: maybe(fc.record({ fr: fc.record({ content, additional_keys: maybe(fc.array(word, { maxLength: 2 })) }).map(defined) })),
+}).map(defined);
+const cardArb = fc.record({
+  name: text,
+  description: text,
+  tags: fc.uniqueArray(word, { maxLength: 3 }),
+  alternate_greetings: fc.array(text, { maxLength: 2 }),
+  rating: maybe(fc.constantFrom("general", "mature", "adult")),
+  user_pov: maybe(fc.record({ genders: fc.subarray(["female", "male", "nonbinary"]) })),
+  narration: maybe(fc.record({ person: fc.constantFrom("second", "third") })),
+  license: maybe(fc.constant({ id: "CC-BY-4.0" })),
+  depth_prompt: maybe(fc.record({ prompt: text, depth: fc.nat(5) })),
+  talkativeness: maybe(fc.double({ min: 0, max: 1, noNaN: true })),
+  content_warnings: maybe(fc.uniqueArray(fc.constantFrom("violence", "x_custom"), { maxLength: 2 })),
+  characters_adult: maybe(fc.boolean()),
+  appearance: maybe(text),
+  picture_prompt: maybe(fc.record({ positive: text })),
+  voice: maybe(fc.record({ gender: fc.constantFrom("female", "male") })),
+  language: maybe(fc.constantFrom("en", "de-AT")),
+  localizations: maybe(fc.record({ fr: fc.record({ description: text, alternate_greetings: maybe(fc.array(text, { maxLength: 2 })) }).map(defined) })),
+  assets: maybe(fc.uniqueArray(asset, { maxLength: 3, selector: (a) => `${String(a.type)}/${String(a.name)}` })),
+  scripts: maybe(fc.array(script, { maxLength: 4 })),
+  variables: maybe(fc.dictionary(fc.stringMatching(/^[a-z]{1,3}=?$/), fc.stringMatching(/^[a-z]{0,3}$/), { maxKeys: 3 })),
+  book: maybe(fc.record({
+    name: maybe(text),
+    localizations: maybe(fc.constant({ fr: { name: "livre" } })),
+    entries: fc.integer({ min: 0, max: 3 }).chain((n) => fc.tuple(...Array.from({ length: n }, (_, i) => entry(i)))),
+  }).map(defined)),
+  extensions: fc.record({ other: maybe(fc.integer()), rating: maybe(fc.constant("their own")) }).map(defined),
+}).map(({ book, ...data }) => liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: defined({ ...data, character_book: book }) }).doc);
+
+const POV = new Set(["female pov", "male pov", "any pov", "nsfw"]);
+/** The V4 card as the round trip must give it back: what V3 makes of extensions (regex_scripts, risuai) and the
+ * tags 3.1 needs (nsfw, point-of-view) aside. */
+function comparable(doc: JsonObject): JsonObject {
+  const data = { ...(doc.data as JsonObject) };
+  const { regex_scripts: _r, risuai: _x, ccedit: _c, ...ext } = data.extensions as JsonObject;
+  data.extensions = ext;
+  data.tags = (data.tags as string[]).filter((t) => !POV.has(t));
+  return { ...doc, data };
+}
+const json = (bytes: Uint8Array): Json => JSON.parse(new TextDecoder().decode(bytes));
+
+describe("V4 → V3.1 (keep) → upgrade → V4", () => {
+  test("restores every V4 field", () => {
+    fc.assert(fc.property(cardArb, (v4) => {
+      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31" }).bytes);
+      const back = liftJson(v3);
+      expect(comparable(back.doc)).toEqual(comparable(v4));
+      expect(back.report.changes.filter((c) => c.kind === "loss")).toEqual([]);
+      // the tags put in for 3.1 readers are only ones the card's rating and user_pov give
+      const added = ((back.doc.data as JsonObject).tags as string[]).filter((t) => !((v4.data as JsonObject).tags as string[]).includes(t));
+      expect(added.every((t) => POV.has(t))).toBe(true);
+    }), { numRuns: 300 });
+  });
+
+  test("validating a v31 output read as V4 finds no error the V4 card didn't have", () => {
+    fc.assert(fc.property(cardArb, fc.constantFrom<"keep" | "drop">("keep", "drop"), (v4, v4Only) => {
+      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31", v4Only }).bytes);
+      const errors = (doc: JsonObject) => validate(doc, "card").filter((d) => d.severity === "error").map((d) => `${d.rule} ${d.path}`);
+      const back = liftJson(v3).doc;
+      expect(errors(back).filter((e) => !errors(v4).includes(e))).toEqual([]);
+    }), { numRuns: 100 });
+  });
+});
+
+describe("v4+v31 reads back as V4 with no loss; the companion is v4AsV3 of the card", () => {
+  const FORMATS: OutputFormat[] = ["png", "charx"];
+  for (const format of FORMATS) {
+    test(format, () => {
+      fc.assert(fc.property(cardArb, (v4) => {
+        const written = writeCard(v4, { image: makePng(), assets: {} }, format, { target: "v4+v31" });
+        const again = liftFile(written.bytes, `x.${format}`);
+        expect(again.report.form).toBe("v4");
+        expect(again.doc).toEqual(written.doc);
+        expect(again.report.changes.filter((c) => c.kind !== "info")).toEqual([]);
+        const companion = format === "png"
+          ? json(Uint8Array.fromBase64(readChunks(written.bytes).map(readText).find((t) => t?.keyword === "ccv3")!.text))
+          : json(unzipSync(written.bytes)["card.json"]!);
+        expect(companion).toEqual(v4AsV3(written.doc, "card").doc);
+      }), { numRuns: 50 });
+    });
+  }
+});

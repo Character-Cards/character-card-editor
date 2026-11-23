@@ -5,6 +5,7 @@ import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
 import { isPng, readChunks, readText, textChunk, writeChunks } from "../container/png.ts";
 import { mediaType } from "../assets.ts";
+import { v4AsV3 } from "../down/down.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
@@ -116,29 +117,46 @@ function archivePath(uri: string): string {
   return path;
 }
 
-/** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json). The document passed in is not changed. */
-export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions = {}): Written {
+export type Target = "v4" | "v4+v31" | "v31";
+
+export interface WriteCardOptions extends WriteOptions {
+  /** v4: the V4 card; v4+v31: the V4 card and a V3.1 companion (PNG, CHARX); v31: V3.1 only. */
+  target: Target;
+  /** For v4+v31 and v31: what V3.1 has no place for is kept under extensions.ccedit.v4 (default) or dropped. */
+  v4Only?: "keep" | "drop";
+}
+
+/** The target an output format gets when none is chosen (phase 3 §3): PNG and CHARX carry the V3.1 companion. */
+export function defaultTarget(format: OutputFormat): Target {
+  return format === "json" ? "v4" : "v4+v31";
+}
+
+/** Throws WriteError "bad-format" when `kind` can't be written as `format` with `target`: a lorebook is JSON only,
+ * and JSON has no companion form. */
+export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, target: Target): void {
+  if (kind === "lorebook" && format !== "json") throw new WriteError("bad-format", "A lorebook is written as JSON only.");
+  if (format === "json" && target === "v4+v31") {
+    throw new WriteError("bad-format", "JSON has no companion form: write the target v4 or v31 instead of v4+v31.");
+  }
+}
+
+/** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
+function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Record<string, Uint8Array> } {
   const doc = clone(source);
-  const rec = new Recorder();
-  if (doc.spec === "lorebook_v4" && format !== "json") throw new WriteError("bad-format", "A lorebook is written as JSON only.");
   if (options.provenance) withProvenance(doc, options.provenance);
   const carried: Carried = new Set();
 
   if (format === "json") {
     inlineAssets(doc, binaries, rec, carried);
     leftOut(binaries, carried, format, rec);
-    return { bytes: encoder.encode(`${JSON.stringify(doc, null, 2)}\n`), doc, changes: rec.changes };
+    return { doc };
   }
 
   if (format === "png") {
     const image = pngImage(doc, binaries, rec, carried);
     inlineAssets(doc, binaries, rec, carried);
     leftOut(binaries, carried, format, rec);
-    const chunks = readChunks(image).filter((c) => !CARD_CHUNKS.has(readText(c)?.keyword ?? ""));
-    const card = textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64());
-    const end = chunks.findIndex((c) => c.type === "IEND");
-    chunks.splice(end < 0 ? chunks.length : end, 0, card);
-    return { bytes: writeChunks(chunks), doc, changes: rec.changes };
+    return { doc, image };
   }
 
   const files: Record<string, Uint8Array> = {};
@@ -166,6 +184,46 @@ export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFo
       message: "CHARX has no picture of its own, so the default icon was written as a file of the archive." });
   }
   leftOut(binaries, carried, format, rec);
-  files["card_v4.json"] = encoder.encode(`${JSON.stringify(doc, null, 2)}\n`);
-  return { bytes: zipSync(files), doc, changes: rec.changes };
+  return { doc, files };
+}
+
+const pretty = (doc: JsonObject): Uint8Array => encoder.encode(`${JSON.stringify(doc, null, 2)}\n`);
+
+/**
+ * Bytes of a card (json, png, charx) or a lorebook (json) for a target (phase 3 §3). The V3.1 document is made
+ * from the V4 one as written (provenance, asset rewrites) by v4AsV3 on every call, never copied from a source file;
+ * its changes are part of `changes`. No `chara` chunk is ever written. `doc` is the V4 document as written, for
+ * every target. The document passed in is not changed.
+ */
+export function writeCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): Written {
+  const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
+  checkTarget(kind, format, options.target);
+  const rec = new Recorder();
+  const { doc, image, files } = layout(source, binaries, format, options, rec);
+  const v4 = options.target !== "v31";
+  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
+  const changes = [...rec.changes, ...(down?.changes ?? [])];
+
+  if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
+
+  if (format === "png") {
+    const chunks = readChunks(image!).filter((c) => !CARD_CHUNKS.has(readText(c)?.keyword ?? ""));
+    const cards = [
+      ...(v4 ? [textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64())] : []),
+      ...(down ? [textChunk("ccv3", encoder.encode(JSON.stringify(down.doc)).toBase64())] : []),
+    ];
+    const end = chunks.findIndex((c) => c.type === "IEND");
+    chunks.splice(end < 0 ? chunks.length : end, 0, ...cards);
+    return { bytes: writeChunks(chunks), doc, changes };
+  }
+
+  const archive = { ...files! };
+  if (v4) archive["card_v4.json"] = pretty(doc);
+  if (down) archive["card.json"] = pretty(down.doc);
+  return { bytes: zipSync(archive), doc, changes };
+}
+
+/** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json): writeCard with the target v4. */
+export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions = {}): Written {
+  return writeCard(source, binaries, format, { ...options, target: "v4" });
 }
