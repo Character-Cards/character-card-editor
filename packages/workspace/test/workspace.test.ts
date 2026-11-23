@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { PatchError, pointer, writeV4, liftJson, type JsonObject } from "@ccedit/core";
 import { ReadOnlyWorkspaceError, Workspace, type WorkspaceEvent } from "../src/workspace.ts";
 import { MemoryStore } from "../src/memory-store.ts";
@@ -77,6 +78,15 @@ describe("importFiles", () => {
     expect((await ws.original("id-1"))?.container).toBe("png");
     expect((await ws.card("id-2"))?.kind).toBe("lorebook");
     expect((await ws.card("id-2"))?.summary.name).toBe("World");
+  });
+
+  test("SillyTavern World Info imports as a lorebook, form st-world-info", async () => {
+    const { ws } = await setup();
+    const bytes = new Uint8Array(readFileSync(new URL("../../../fixtures/world-info/saltmarsh.json", import.meta.url)));
+    await ws.importFiles([{ name: "saltmarsh.json", bytes }]);
+    const stored = await ws.card("id-1");
+    expect(stored?.kind).toBe("lorebook");
+    expect(stored?.summary).toMatchObject({ kind: "lorebook", form: "st-world-info", errors: 0, pending: 5 });
   });
 
   test("a file already in the workspace is a duplicate, also within one batch", async () => {

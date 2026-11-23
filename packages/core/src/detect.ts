@@ -40,6 +40,12 @@ export function detect(json: unknown): Detected {
       if (isObject(json.data)) return { kind: "card", form: "v2", specVersion: null };
       // A bare lorebook may have a name; a V1 card never has an entries list.
       if (Array.isArray(json.entries)) return { kind: "lorebook", form: "lorebook-v2", specVersion: null };
+      // SillyTavern's World Info: entries keyed by uid (§5). One object among them is enough; the others are kept
+      // as losses by the lift.
+      if (isObject(json.entries)) {
+        const values = Object.values(json.entries);
+        if (!values.length || values.some(isObject)) return { kind: "lorebook", form: "st-world-info", specVersion: null };
+      }
       if (typeof json.name === "string") return { kind: "card", form: "v1", specVersion: null };
       throw notCard();
     default:
