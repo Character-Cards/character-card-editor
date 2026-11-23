@@ -41,7 +41,7 @@ test("an input that changed between the passes fails that card only; the report 
   const r = await cliKeeping(Object.values(w.files), "upgrade", w.files.plain, w.files.pic, "-o", w.outDir, "--report", report);
   expect(r.code).toBe(1);
   expect(r.out).toContain(`${w.files.plain}: failed: input changed during the run; not written`);
-  expect(await readdir(w.outDir)).toEqual(["pic.v4.png"]);
+  expect(await readdir(w.outDir)).toEqual(["pic.v4+v31.png"]);
   const items = (JSON.parse(await readFile(report, "utf8")) as { items: { input: string; status: string; changes: unknown[] }[] }).items;
   expect(items.map((i) => [i.input, i.status])).toEqual([[w.files.plain, "failed"], [w.files.pic, "written"]]);
   expect(items[1]!.changes.length).toBeGreaterThan(0);

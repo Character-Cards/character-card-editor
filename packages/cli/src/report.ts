@@ -5,29 +5,36 @@ export interface ReportItem {
   status: "written" | "skipped" | "failed";
   output?: string;
   error?: string;
+  /** --decisions: keys of decisions that matched no judgement of this card (main §10.1). */
+  notApplied?: string[];
   form?: SourceForm;
   changes: Change[];
   diagnostics: Diagnostic[];
 }
 
-/** `earlierOutputs`: files found in a directory that were skipped as earlier ccedit outputs (listed only when any). */
-export function reportJson(items: readonly ReportItem[], earlierOutputs: readonly string[] = []): string {
-  const skipped = earlierOutputs.length ? { skippedEarlierOutputs: earlierOutputs } : {};
+/** `earlierOutputs`: files found in a directory that were skipped as earlier ccedit outputs; `notV4`: files found in
+ * a directory that export skipped as not V4 (each listed only when any). */
+export function reportJson(items: readonly ReportItem[], earlierOutputs: readonly string[] = [], notV4: readonly string[] = []): string {
+  const skipped = { ...(earlierOutputs.length ? { skippedEarlierOutputs: earlierOutputs } : {}), ...(notV4.length ? { skippedNotV4: notV4 } : {}) };
   return `${JSON.stringify({ tool: "ccedit", version: CORE_VERSION, items, ...skipped }, null, 2)}\n`;
 }
 
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
-export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = []): string {
-  const parts = [`# ccedit upgrade report\n\nccedit ${CORE_VERSION}\n`];
-  if (!items.length) parts.push("Nothing was upgraded.\n");
+export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = [], command: "upgrade" | "export" = "upgrade", notV4: readonly string[] = []): string {
+  const parts = [`# ccedit ${command} report\n\nccedit ${CORE_VERSION}\n`];
+  if (!items.length) parts.push(`Nothing was ${command === "upgrade" ? "upgraded" : "exported"}.\n`);
   if (earlierOutputs.length) {
     parts.push("## Skipped: earlier ccedit outputs\n", ...earlierOutputs.map((p) => `- ${p}`), "");
+  }
+  if (notV4.length) {
+    parts.push("## Skipped: not V4 cards (run ccedit upgrade)\n", ...notV4.map((p) => `- ${p}`), "");
   }
   for (const item of items) {
     parts.push(`## ${item.input}\n`);
     parts.push(`- status: ${item.status}${item.output ? ` → ${item.output}` : ""}${item.error ? ` (${item.error})` : ""}`);
     if (item.form) parts.push(`- source form: ${item.form}`);
+    if (item.notApplied?.length) parts.push(`- decisions not applied: ${item.notApplied.map((k) => `\`${k}\``).join(", ")}`);
     parts.push("");
     if (item.changes.length) {
       parts.push("| kind | step | path | message |", "|---|---|---|---|");

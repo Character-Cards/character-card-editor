@@ -105,11 +105,12 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
   };
 }
 
-/** The CLI's --guesses: keep the provisional judgements, or apply each one's default alternative. */
-export function applyGuesses(doc: JsonObject, report: UpgradeReport, mode: "accept" | "reject"): JsonObject {
+/** The CLI's --guesses: keep the provisional judgements, or apply each one's default alternative. Judgements in
+ * `decided` (replayed from a decisions file) are left alone. */
+export function applyGuesses(doc: JsonObject, report: UpgradeReport, mode: "accept" | "reject", decided: ReadonlySet<string> = new Set()): JsonObject {
   if (mode === "accept") return doc;
   return report.changes
-    .filter((c) => c.kind === "judgement")
+    .filter((c) => c.kind === "judgement" && !decided.has(c.id))
     .reduce((d, c) => {
       const alt = c.alternatives?.[0];
       if (!alt) throw new Error(`Judgement ${c.id} has no alternatives; the lift should always give one.`);

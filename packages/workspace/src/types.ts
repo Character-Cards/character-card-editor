@@ -1,4 +1,4 @@
-import type { Binaries, Json, JsonObject, PayloadSummary, SourceForm, UpgradeReport } from "@ccedit/core";
+import type { Binaries, Decision, Json, JsonObject, PayloadSummary, SourceForm, UpgradeReport } from "@ccedit/core";
 
 export type CardId = string;
 
@@ -15,7 +15,8 @@ export interface OriginalRecord {
   importedAt: string;
 }
 
-export type Decision = { kind: "accept" } | { kind: "reject" } | { kind: "edit"; value: Json };
+/** A judgement's decision; core's, so a decisions file means the same to the CLI. */
+export type { Decision };
 
 /** What the import still has to say: the lift's report, the judgements not yet decided and the decisions made. */
 export interface UpgradeSidecar {

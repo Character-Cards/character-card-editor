@@ -69,7 +69,7 @@ export async function isEarlierOutput(path: string, kind: Target["kind"]): Promi
     const bytes = new Uint8Array(await readFile(path));
     if (kind === "report") {
       const text = decoder.decode(bytes);
-      if (text.startsWith("# ccedit upgrade report")) return true;
+      if (/^# ccedit (?:upgrade|export) report\n/.test(text)) return true;
       const parsed: unknown = JSON.parse(text);
       return isObject(parsed) && parsed.tool === "ccedit" && Array.isArray(parsed.items);
     }

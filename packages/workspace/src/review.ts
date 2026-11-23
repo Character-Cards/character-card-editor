@@ -1,4 +1,4 @@
-import { getAt, parsePointer, pointer, type Change, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
+import type { Change, PatchOp } from "@ccedit/core";
 import type { DecisionState, DecisionStep } from "./history.ts";
 import type { Decision, UpgradeSidecar } from "./types.ts";
 
@@ -32,25 +32,8 @@ export function rejectOps(change: Change): PatchOp[] {
   return alt.apply;
 }
 
-/**
- * Where an edited value goes: the path of alternatives[0]'s op when it has exactly one (that is where the judged
- * value lives; for a SillyTavern entry judgement the change's path is the entry but the value is its content),
- * else the change's path.
- */
-export function editPath(change: Change): string {
-  const ops = change.alternatives?.[0]?.apply ?? [];
-  return ops.length === 1 ? ops[0]!.path : change.path;
-}
-
-/** Ops that set the judged value to `value`: replace an array item in place, otherwise add (set) the key. */
-export function editOps(card: JsonObject, change: Change, value: Json): PatchOp[] {
-  const path = editPath(change);
-  const segs = parsePointer(path);
-  const last = segs.pop();
-  const parent = getAt(card, pointer(...segs));
-  if (Array.isArray(parent) && Number(last) < parent.length) return [{ op: "replace", path, value }];
-  return [{ op: "add", path, value }];
-}
+// Where an edited value goes, and the ops that put it there, are core's (the CLI's --decisions replays edits too).
+export { editOps, editPath } from "@ccedit/core";
 
 /** The pending judgements of one step, in report order. */
 export function pendingInStep(sidecar: UpgradeSidecar, step: string): string[] {

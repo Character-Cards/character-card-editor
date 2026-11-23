@@ -17,13 +17,16 @@ export function parseReadOnlyArgs(args: readonly string[]): ReadOnlyArgs {
   return { json: values.json ?? false, recursive: values.recursive ?? false, help: values.help ?? false, positionals };
 }
 
-export interface UpgradeArgs {
+export interface ConvertArgs {
   out: string | undefined;
-  target: string;
+  /** Absent: each card gets defaultTarget(format). */
+  target: string | undefined;
   format: string;
+  v4Only: string;
+  /** upgrade only (export has no judgements). */
   guesses: string;
-  report: string | undefined;
   decisions: string | undefined;
+  report: string | undefined;
   provenance: boolean;
   recursive: boolean;
   force: boolean;
@@ -31,27 +34,29 @@ export interface UpgradeArgs {
   positionals: string[];
 }
 
-/** upgrade's options. Value checks live in the command, which words each refusal. */
-export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
+/** upgrade's and export's options; export doesn't take --guesses or --decisions (an unknown option there).
+ * Value checks live in the command, which words each refusal. */
+export function parseConvertArgs(args: readonly string[], command: "upgrade" | "export"): ConvertArgs {
   const { values, positionals } = parseArgs({
     args: [...args],
     allowPositionals: true,
     options: {
       out: { type: "string", short: "o" },
-      target: { type: "string", default: "v4" },
+      target: { type: "string" },
       format: { type: "string", default: "same" },
-      guesses: { type: "string", default: "fail" },
+      "v4-only": { type: "string", default: "keep" },
+      ...(command === "upgrade" ? { guesses: { type: "string", default: "fail" }, decisions: { type: "string" } } as const : {}),
       report: { type: "string" },
-      decisions: { type: "string" },
       "no-provenance": { type: "boolean" },
       recursive: { type: "boolean", short: "r" },
       force: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
+  const v = values as typeof values & { guesses?: string; decisions?: string };
   return {
-    out: values.out, target: values.target, format: values.format, guesses: values.guesses, report: values.report,
-    decisions: values.decisions, provenance: !values["no-provenance"], recursive: values.recursive ?? false,
-    force: values.force ?? false, help: values.help ?? false, positionals,
+    out: v.out, target: v.target, format: v.format, v4Only: v["v4-only"], guesses: v.guesses ?? "accept", decisions: v.decisions,
+    report: v.report, provenance: !v["no-provenance"], recursive: v.recursive ?? false, force: v.force ?? false,
+    help: v.help ?? false, positionals,
   };
 }

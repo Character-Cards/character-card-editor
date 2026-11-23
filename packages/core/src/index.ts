@@ -18,6 +18,7 @@ export { liftFile, applyGuesses, type LiftedFile, type SourceInfo, type PayloadS
 export { quickFix, validate, RULES, type LintRule } from "./validate/index.ts";
 export * from "./diff.ts";
 export * from "./names.ts";
+export * from "./decisions.ts";
 export { freshEntryId } from "./lift/entry.ts";
 export { v4AsV3, type DownOptions, type DownResult } from "./down/down.ts";
 export {

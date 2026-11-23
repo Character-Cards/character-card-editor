@@ -14,7 +14,7 @@ describe("upgrade", () => {
     const w = await workspace();
     const r = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.outDir);
     expect(r.code).toBe(2);
-    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4.png", "plain.v4.json"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4+v31.png", "plain.v4.json"]);
     expect(r.out + r.err).toMatch(/adult\.json: skipped, 1 judgement/);
   });
 
@@ -41,7 +41,7 @@ describe("upgrade", () => {
   test("writing beside the inputs is allowed and leaves them alone", async () => {
     const w = await workspace();
     expect((await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept")).code).toBe(0);
-    expect((await readdir(w.inDir)).sort()).toEqual(["adult.json", "adult.v4.json", "pic.png", "pic.v4.png", "plain.json", "plain.v4.json"]);
+    expect((await readdir(w.inDir)).sort()).toEqual(["adult.json", "adult.v4.json", "pic.png", "pic.v4+v31.png", "plain.json", "plain.v4.json"]);
   });
 
   test("a symlink trap refuses the whole run", async () => {
@@ -52,7 +52,7 @@ describe("upgrade", () => {
     const r = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.outDir, "--guesses", "accept", "--force");
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/refusing to run, nothing was written/);
-    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4.png", "plain.v4.json"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4+v31.png", "plain.v4.json"]);
   });
 
   test("a hard-link trap refuses the whole run", async () => {
@@ -75,7 +75,7 @@ describe("upgrade", () => {
     const collided = r.out.split("\n").filter((l) => /more than one output/.test(l));
     expect(collided).toHaveLength(2);
     for (const line of collided) expect(line).toContain(`from ${w.files.plain}, ${twin}`);
-    expect(await readdir(w.outDir)).toEqual(["pic.v4.png"]);
+    expect(await readdir(w.outDir)).toEqual(["pic.v4+v31.png"]);
   });
 
   test("directory operands keep their sub-folders under -o, so duplicate names don't collide", async () => {
@@ -146,10 +146,11 @@ describe("upgrade", () => {
     expect(await readFile(md, "utf8")).toContain("| kind | step | path | message |");
   });
 
-  test("not yet available options", async () => {
+  test("option values are checked before anything is read or written", async () => {
     const w = await workspace();
-    expect((await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--target", "v31")).err).toMatch(/not available yet/);
-    expect((await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--decisions", "d.json")).err).toMatch(/not available yet/);
+    expect((await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--target", "v5")).err).toMatch(/--target v5 is not one of v4, v4\+v31, v31/);
+    expect((await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--v4-only", "lose")).err).toMatch(/--v4-only lose is not one of keep, drop/);
+    expect((await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--decisions", join(w.root, "d.json"))).err).toMatch(/--decisions .*d\.json: .*no such file.*nothing was written/);
     expect((await cliKeeping(all(w), "upgrade", w.files.plain)).code).toBe(1);
     expect(await readdir(w.root)).toEqual(["in"]);
   });
@@ -160,7 +161,7 @@ describe("upgrade", () => {
     await writeFile(bad, "{nope");
     const r = await cliKeeping([...all(w), bad], "upgrade", w.inDir, "-o", w.outDir, "--guesses", "accept");
     expect(r.code).toBe(1);
-    expect((await readdir(w.outDir)).sort()).toEqual(["adult.v4.json", "pic.v4.png", "plain.v4.json"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["adult.v4.json", "pic.v4+v31.png", "plain.v4.json"]);
   });
 
   test("a missing operand is reported and the rest are still written", async () => {
@@ -186,7 +187,7 @@ describe("upgrade", () => {
     const r = await cliKeeping(all(w), "upgrade", w.files.plain, w.files.pic, "-o", w.outDir, "--format", "png");
     expect(r.code).toBe(1);
     expect(r.out + r.err).toMatch(/plain\.json: failed: .*picture/);
-    expect(await readdir(w.outDir)).toEqual(["pic.v4.png"]);
+    expect(await readdir(w.outDir)).toEqual(["pic.v4+v31.png"]);
   });
 
   test("an unwritable output folder is a per-card failure, not a crash (exit 1)", async () => {
@@ -220,13 +221,13 @@ describe("upgrade", () => {
     await writeFile(book, JSON.stringify({ name: "Book", entries: [] }));
     await cliKeeping([...all(w), apng, book], "upgrade", w.files.pic, "-o", w.root, "--format", "charx");
     const charx = join(w.inDir, "box.charx");
-    await link(join(w.root, "pic.v4.charx"), charx);
+    await link(join(w.root, "pic.v4+v31.charx"), charx);
     const r = await cliKeeping([...all(w), apng, book, charx], "upgrade", apng, book, charx, "-o", w.outDir, "--guesses", "accept");
     expect(r.code).toBe(0);
-    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4.png", "book.v4.json", "box.v4.charx"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4+v31.png", "book.v4.json", "box.v4+v31.charx"]);
     const forced = await cliKeeping([...all(w), book], "upgrade", book, "-o", w.outDir, "--format", "png", "--force");
     expect(forced.code).toBe(0);
-    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4.png", "book.v4.json", "box.v4.charx"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4+v31.png", "book.v4.json", "box.v4+v31.charx"]);
   });
 
   test("--force never replaces a same-named file that isn't an earlier ccedit output", async () => {
@@ -237,7 +238,7 @@ describe("upgrade", () => {
     expect(r.code).toBe(1);
     expect(r.out + r.err).toMatch(/not an earlier ccedit output/);
     expect(await readFile(join(w.outDir, "plain.v4.json"), "utf8")).toBe("mine");
-    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4.png", "plain.v4.json"]);
+    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4+v31.png", "plain.v4.json"]);
   });
 
   test("a refused run creates no directories", async () => {
@@ -257,7 +258,7 @@ describe("upgrade", () => {
   test("re-running in place skips earlier outputs, and --force replaces only them", async () => {
     const w = await workspace();
     expect((await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept")).code).toBe(0);
-    const outputs = ["adult.v4.json", "pic.v4.png", "plain.v4.json"].map((n) => join(w.inDir, n));
+    const outputs = ["adult.v4.json", "pic.v4+v31.png", "plain.v4.json"].map((n) => join(w.inDir, n));
     const inodes = async () => Promise.all(outputs.map(async (p) => (await stat(p)).ino));
     const first = await snapshot(outputs);
     const firstInodes = await inodes();
@@ -268,7 +269,7 @@ describe("upgrade", () => {
     const forced = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept", "--force");
     expect(forced.code).toBe(0);
     expect(forced.out.match(/skipped, an earlier ccedit output/g)).toHaveLength(3);
-    expect((await readdir(w.inDir)).sort()).toEqual(["adult.json", "adult.v4.json", "pic.png", "pic.v4.png", "plain.json", "plain.v4.json"]);
+    expect((await readdir(w.inDir)).sort()).toEqual(["adult.json", "adult.v4.json", "pic.png", "pic.v4+v31.png", "plain.json", "plain.v4.json"]);
     const second = await snapshot(outputs);
     expect(second.map((s) => s.sha)).toEqual(first.map((s) => s.sha)); // same bytes ...
     for (const [i, ino] of (await inodes()).entries()) expect(ino).not.toBe(firstInodes[i]); // ... in new files
@@ -281,7 +282,7 @@ describe("upgrade", () => {
     const r = await cliKeeping([...all(w), earlier], "upgrade", w.files.plain, earlier, "-o", w.inDir, "--force");
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/plain\.v4\.json: is an input/);
-    expect(r.err).toMatch(/earlier \.v4 outputs/);
+    expect(r.err).toMatch(/Some inputs are earlier ccedit outputs/);
   });
 
   describe("a file operand inside a directory operand is always an input, whatever the order", () => {
@@ -324,7 +325,7 @@ describe("upgrade", () => {
     const w = await workspace();
     const done = join(w.root, "done");
     await cliKeeping(all(w), "upgrade", w.files.plain, w.files.pic, "-o", done);
-    const outputs = [join(done, "pic.v4.png"), join(done, "plain.v4.json")];
+    const outputs = [join(done, "pic.v4+v31.png"), join(done, "plain.v4.json")];
     const report = join(w.root, "report.json");
     const r = await cliKeeping([...all(w), ...outputs], "upgrade", done, "-o", done, "--report", report);
     expect(r.code).toBe(0);

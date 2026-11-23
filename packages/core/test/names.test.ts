@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import fc from "fast-check";
 import { basename, extname } from "node:path";
-import { outputName } from "../src/names.ts";
+import { OUTPUT_TARGETS, outputName } from "../src/names.ts";
 
 describe("outputName", () => {
   test.each([
@@ -17,6 +17,14 @@ describe("outputName", () => {
   ] as const)("%s (%s, %s) → %s", (name, kind, format, expected) => {
     expect(outputName(name, kind, format)).toBe(expected);
   });
+  test("the target names the output: <base>.<target>.<ext>", () => {
+    expect(OUTPUT_TARGETS).toEqual(["v4", "v4+v31", "v31"]);
+    expect(outputName("kaylee.png", "card", "png", "v4+v31")).toBe("kaylee.v4+v31.png");
+    expect(outputName("kaylee.charx", "card", "charx", "v31")).toBe("kaylee.v31.charx");
+    expect(outputName("world.json", "lorebook", "png", "v31")).toBe("world.v31.json");
+    expect(outputName("kaylee.png", "card", "png", "v4")).toBe(outputName("kaylee.png", "card", "png"));
+  });
+
   test("the base is Node's basename(name, extname(name)), as the CLI had it", () => {
     fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom("a", ".", "/", "b", " ") , maxLength: 8 }), (name) => {
