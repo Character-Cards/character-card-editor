@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { PatchOp } from "@ccedit/core";
-import { EditorLock } from "@ccedit/workspace";
+import { EditorLock, LOCK_WAIT_MS } from "@ccedit/workspace";
 import type {
   CardId, CardRecord, CardSummary, EditorLockOptions, LockChannel, LockState, SaveState, StorageMode, Workspace,
 } from "@ccedit/workspace";
@@ -223,10 +223,12 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
   // Switching cards writes the previous card's pending autosave at once (§4.2), then drops idle working copies
   // from memory (every saved card but the one shown; workspace.evictIdle) ...
   const previousCard = useRef<CardId | undefined>(sel.current);
+  const shownRef = useRef<CardId | undefined>(sel.current);
+  shownRef.current = sel.current;
   useEffect(() => {
     const shown = sel.current;
     if (previousCard.current !== undefined && previousCard.current !== shown) {
-      void workspace.flush().then(() => workspace.evictIdle(shown === undefined ? [] : [shown]), () => undefined);
+      void workspace.flush().then(() => workspace.evictIdle(shownRef.current === undefined ? [] : [shownRef.current]), () => undefined);
     }
     previousCard.current = shown;
   }, [sel.current, workspace]);
@@ -268,10 +270,15 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
     // check() first: a backup started right after a stall notices it and waits for the check.
     const now = current.check();
     if (now !== "checking") return Promise.resolve(now);
-    return new Promise<LockState>((resolve) => {
+    return new Promise<LockState>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error("The editing lock didn't answer; try again."));
+      }, LOCK_WAIT_MS);
       const off = current.onChange((s) => {
         if (s === "checking") return;
         off();
+        clearTimeout(timer);
         resolve(s);
       });
     });

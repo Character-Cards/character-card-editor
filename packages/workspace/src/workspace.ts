@@ -60,6 +60,9 @@ export class NotEditorError extends Error {
   }
 }
 
+/** The longest restore / reset wait for the editing lock's check to end. */
+export const LOCK_WAIT_MS = 30_000;
+
 export class WorkspaceError extends Error {
   constructor(message: string) {
     super(message);
@@ -585,8 +588,13 @@ export class Workspace {
   /** Lift the original again: card, binaries and sidecar replaced, history cleared. The original is not touched. */
   async reset(id: CardId): Promise<void> {
     this.#writable();
+    // After the card's asset operations (an in-flight picture or file write): the reset must not leave their writes behind.
+    await this.#exclusive(id, () => this.#resetNow(id));
+  }
+
+  async #resetNow(id: CardId): Promise<void> {
     const generation = this.#removals.get(id) ?? 0;
-    await this.#require(id);
+    const old = await this.#require(id);
     const removed = (): boolean => (this.#removals.get(id) ?? 0) !== generation;
     const lifted = liftOriginal(await this.#original(id));
     const fresh = recordOf(id, lifted, this.#now());
@@ -606,7 +614,7 @@ export class Workspace {
     if (removed()) return;
     this.#autosave.forget(id);
     this.#parked.delete(id);
-    this.#open.set(id, { record, history: new History(), queue: Promise.resolve(), reserved: new Set(), busy: 0 });
+    this.#open.set(id, { record, history: new History(), queue: old.queue, reserved: new Set(), busy: 0 });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
@@ -824,8 +832,23 @@ export class Workspace {
       // held() runs the check first: it may notice a stall and pause writes.
       if (!this.#autosave.held()) return;
       if (!this.#autosave.paused) throw new NotEditorError(detail);
-      await new Promise<void>((resolve) => this.#resumed.push(resolve));
+      await this.#untilResumed();
     }
+  }
+
+  /** Waits for resumeWrites(), at most LOCK_WAIT_MS: a lock check that never ends must not hang a restore. */
+  #untilResumed(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const wake = (): void => {
+        globalThis.clearTimeout(timer);
+        resolve();
+      };
+      const timer = globalThis.setTimeout(() => {
+        this.#resumed = this.#resumed.filter((w) => w !== wake);
+        reject(new WorkspaceError("The editing lock didn't answer; try again."));
+      }, LOCK_WAIT_MS);
+      this.#resumed.push(wake);
+    });
   }
 
   /** Cards with changes not yet stored (waiting, being written, or failed). */

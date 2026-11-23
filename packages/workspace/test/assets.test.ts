@@ -255,13 +255,35 @@ describe("fix round 1", () => {
   });
 
   test("picture history is bounded: past the budget the oldest steps can't be undone", async () => {
-    const { History, IMAGE_HISTORY_BYTES } = await import("../src/history.ts");
-    const h = new History(500, Number.POSITIVE_INFINITY) // the byte cap (HISTORY_BYTES) is tested in followups.test.ts;
-    const big = new Uint8Array(IMAGE_HISTORY_BYTES / 4 + 1);
-    for (let i = 0; i < 5; i++) h.push({ ops: [], inverse: [], label: `p${i}`, decisions: [], image: { before: undefined, after: big } });
-    expect(h.size).toBe(3);
-    h.push({ ops: [], inverse: [], label: "huge", decisions: [], image: { before: undefined, after: new Uint8Array(IMAGE_HISTORY_BYTES + 5) } });
-    expect(h.size).toBe(1);
+    const { History, HISTORY_BYTES } = await import("../src/history.ts");
+    const h = new History();
+    const MiB = 1024 * 1024;
+    const pic = (): Uint8Array => new Uint8Array(20 * MiB);
+    for (let i = 0; i < 5; i++) h.push({ ops: [], inverse: [], label: `p${i}`, decisions: [], image: { before: undefined, after: pic() } });
+    expect(h.size).toBe(3); // 3 x 20 MiB fits in 64 MiB, a fourth doesn't
+    h.push({ ops: [], inverse: [], label: "huge", decisions: [], image: { before: undefined, after: new Uint8Array(HISTORY_BYTES + 5) } });
+    expect(h.size).toBe(1); // the newest always stays
+  });
+
+  test("a picture shared by two steps (one's after is the next one's before) is counted once", async () => {
+    const { History } = await import("../src/history.ts");
+    const MiB = 1024 * 1024;
+    const h = new History();
+    let before: Uint8Array | undefined;
+    for (let i = 0; i < 4; i++) {
+      const after = new Uint8Array(4 * MiB);
+      h.push({ ops: [], inverse: [], label: `r${i}`, decisions: [], image: { before, after } });
+      before = after;
+    }
+    expect(h.size).toBe(4); // 4 buffers of 4 MiB = 16 MiB, not 28
+    expect(h.bytes).toBeLessThan(17 * MiB);
+    for (let i = 4; i < 40; i++) {
+      const after = new Uint8Array(4 * MiB);
+      h.push({ ops: [], inverse: [], label: `r${i}`, decisions: [], image: { before, after } });
+      before = after;
+    }
+    expect(h.size).toBeLessThanOrEqual(16); // past 64 MiB the oldest go
+    expect(h.size).toBeGreaterThan(10);
   });
 });
 

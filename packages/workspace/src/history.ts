@@ -27,10 +27,10 @@ export interface HistoryEntry {
 export const HISTORY_CAP = 500;
 
 /**
- * The most undo + redo history one card keeps, by entryBytes() (16 MiB). Past it the oldest entries go, but the
+ * The most undo + redo history one card keeps, by entryBytes() (64 MiB, text and pictures). Past it the oldest entries go, but the
  * newest one always stays, however large, so the last change can be undone.
  */
-export const HISTORY_BYTES = 16 * 1024 * 1024;
+export const HISTORY_BYTES = 64 * 1024 * 1024;
 
 /**
  * An entry's estimated size in memory: 2 bytes per UTF-16 code unit of its ops, inverse and decisions as JSON, plus
@@ -41,11 +41,6 @@ export function entryBytes(entry: HistoryEntry): number {
   const units = JSON.stringify(entry.ops).length + JSON.stringify(entry.inverse).length + JSON.stringify(entry.decisions).length + entry.label.length;
   return 2 * units + (entry.image?.before?.byteLength ?? 0) + (entry.image?.after?.byteLength ?? 0);
 }
-
-/** The most picture bytes (before and after of every step) the undo stack keeps. */
-export const IMAGE_HISTORY_BYTES = 64 * 1024 * 1024;
-
-const imageBytes = (e: HistoryEntry): number => (e.image ? (e.image.before?.length ?? 0) + (e.image.after?.length ?? 0) : 0);
 
 /** The op that undoes `op` on `doc` (the document before `op`), or undefined when `op` changes nothing. */
 function inverseOf(doc: Json, op: PatchOp): PatchOp | undefined {
@@ -98,18 +93,14 @@ export class History {
   push(entry: HistoryEntry): void {
     for (const r of this.#redo) this.#bytes -= r.bytes;
     this.#redo.length = 0;
-    const bytes = entryBytes(entry);
+    // A picture buffer is one allocation: a step whose `before` is the previous step's `after` doesn't count it twice.
+    const prev = this.#undo[this.#undo.length - 1]?.entry.image?.after;
+    const shared = prev !== undefined && entry.image?.before === prev ? prev.byteLength : 0;
+    const bytes = entryBytes(entry) - shared;
     this.#undo.push({ entry, bytes });
     this.#bytes += bytes;
     while (this.#undo.length > this.#cap || (this.#bytes > this.#maxBytes && this.#undo.length > 1)) {
       this.#bytes -= this.#undo.shift()!.bytes;
-    }
-    // Past the picture budget the oldest steps go (the newest always stays).
-    let total = this.#undo.reduce((n, e) => n + imageBytes(e.entry), 0);
-    while (total > IMAGE_HISTORY_BYTES && this.#undo.length > 1) {
-      const gone = this.#undo.shift()!;
-      total -= imageBytes(gone.entry);
-      this.#bytes -= gone.bytes;
     }
   }
 

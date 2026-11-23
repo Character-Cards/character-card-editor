@@ -5,7 +5,7 @@ import { IdbStore, MIGRATIONS, type Migration } from "../src/idb-store.ts";
 import { MemoryStore } from "../src/memory-store.ts";
 import { openStore } from "../src/open.ts";
 import { checkSidecar, readBackup } from "../src/backup.ts";
-import { NotEditorError, Workspace } from "../src/workspace.ts";
+import { LOCK_WAIT_MS, NotEditorError, Workspace } from "../src/workspace.ts";
 import { FlakyStore } from "./flaky-store.ts";
 import { jsonFile, storedCard, v3Card } from "./fixtures.ts";
 
@@ -337,5 +337,84 @@ describe("restore checks the backup instead of trusting it", () => {
     const id = sidecar.pending[0]!;
     expect(() => checkSidecar({ ...sidecar, decisions: { [id]: { kind: "edit" } } })).toThrow(`decision ${id} is not accept, reject or edit with a value`);
     expect(() => checkSidecar({ ...sidecar, pending: [id, id] })).toThrow("pending names a change twice");
+  });
+});
+
+describe("reset runs after the card's asset operations", () => {
+  const ICON = { type: "icon", uri: "ccdefault:", name: "main", ext: "png" };
+  class Gated extends MemoryStore {
+    gate: ((key: string) => boolean) | undefined;
+    release!: () => void;
+    hit!: Promise<void>;
+    #hit!: () => void;
+    arm(pred: (key: string) => boolean) {
+      this.gate = pred;
+      this.hit = new Promise((r) => (this.#hit = r));
+    }
+    override async putBinary(id: string, key: string, bytes: Uint8Array | undefined) {
+      if (this.gate?.(key)) {
+        this.gate = undefined;
+        const wait = new Promise<void>((r) => (this.release = r));
+        this.#hit();
+        await wait;
+      }
+      return super.putBinary(id, key, bytes);
+    }
+  }
+  async function start() {
+    const store = new Gated();
+    let n = 0;
+    const ws = await Workspace.open({ store, uuid: () => `id-${++n}`, autosaveMs: 10 });
+    await ws.importFiles([jsonFile("j.json", v3Card({ assets: [ICON] }))]);
+    return { ws, store };
+  }
+
+  test("a picture replace in flight lands first; the reset then restores the original picture", async () => {
+    const { ws, store } = await start();
+    const before = await store.getImage("id-1");
+    store.arm((k) => !k.startsWith("embeded://"));
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const replacing = ws.replaceAssetFile("id-1", 0, png);
+    await store.hit;
+    const resetting = ws.reset("id-1");
+    await new Promise((r) => setTimeout(r, 20));
+    store.release();
+    await Promise.all([replacing, resetting]);
+    await ws.flush();
+    expect(await store.getImage("id-1")).toEqual(before);
+    expect((await store.getRecord("id-1"))?.summary.hasImage).toBe(before !== undefined);
+  });
+
+  test("an addAsset in flight leaves no orphan binary after the reset", async () => {
+    const { ws, store } = await start();
+    store.arm((k) => k.startsWith("embeded://"));
+    const adding = ws.addAsset("id-1", { name: "smile.png", bytes: new Uint8Array([1, 2]), type: "emotion" });
+    await store.hit;
+    const resetting = ws.reset("id-1");
+    await new Promise((r) => setTimeout(r, 20));
+    store.release();
+    await Promise.all([adding, resetting]);
+    await ws.flush();
+    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect((await store.getRecord("id-1"))?.assetFiles).toBeUndefined();
+  });
+});
+
+describe("waiting for the lock is bounded", () => {
+  test("a check that never ends stops the restore after LOCK_WAIT_MS", async () => {
+    const source = await withCards(1);
+    const { bytes } = await source.ws.backup();
+    const { ws } = await withCards(0);
+    ws.setWriteCheck(() => true);
+    ws.pauseWrites();
+    vi.useFakeTimers();
+    try {
+      const restoring = ws.restore(bytes, async () => "replace");
+      const settled = expect(restoring).rejects.toThrow("The editing lock didn't answer; try again.");
+      await vi.advanceTimersByTimeAsync(LOCK_WAIT_MS + 1);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -42,3 +42,25 @@ test("Workspace.open() without a store uses IndexedDB when the probe passes", as
   const ws = await Workspace.open();
   expect(ws.mode).toBe("idb");
 });
+
+test("reset with a slow replaceCard: an edit made meanwhile never brings the pre-reset card back", async () => {
+  const store = await IdbStore.open({ name: "ccedit-ws-reset-race" });
+  const ws = await Workspace.open({ store, autosaveMs: 5 });
+  const png = makePng([cardChunk("ccv3", v3Card())]);
+  const id = (await ws.importFiles([{ name: "k.png", bytes: png }])).imported[0]!;
+  await ws.edit(id, [{ op: "replace", path: pointer("data", "name"), value: "Before reset" }], "Rename");
+  await ws.flush();
+  const real = store.replaceCard.bind(store);
+  store.replaceCard = async (...args) => {
+    await new Promise((r) => setTimeout(r, 50));
+    return real(...args);
+  };
+  const resetting = ws.reset(id);
+  await new Promise((r) => setTimeout(r, 10));
+  const editing = ws.edit(id, [{ op: "replace", path: pointer("data", "name"), value: "During reset" }], "Rename");
+  await Promise.all([resetting, editing]);
+  await ws.flush();
+  const stored = ((await store.getRecord(id))!.card.data as JsonObject).name;
+  expect(["Kaylee", "During reset"]).toContain(stored);
+  expect(stored).not.toBe("Before reset");
+});
