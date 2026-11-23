@@ -70,3 +70,9 @@ export const stCard = (): JsonObject => ({
     character_book: { entries: [{ keys: ["a"], content: "one", extensions: { position: 1 } }, { keys: ["b"], content: "two", extensions: { position: 1 } }] },
   },
 });
+/** A PNG card with one legacy asset chunk: binaries get the picture and "embeded://assets/emotion/images/smile.png". */
+export const pngWithAsset = (data: JsonObject = {}): Uint8Array =>
+  makePng([
+    cardChunk("ccv3", v3Card({ assets: [{ type: "emotion", uri: "__asset:smile.png", name: "smile", ext: "png" }], ...data })),
+    textChunk("chara-ext-asset_:smile.png", btoa("PIX")),
+  ]);

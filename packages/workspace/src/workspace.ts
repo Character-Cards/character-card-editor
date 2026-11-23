@@ -1,14 +1,16 @@
-import { applyPatch, diff, liftFile, ReadError, type Binaries, type DiffEntry, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
+import { applyPatch, diff, liftFile, ReadError, type Binaries, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp } from "@ccedit/core";
 import { Autosave } from "./autosave.ts";
+import { backupZip, readBackup, withId } from "./backup.ts";
 import { decisionsFileOf, encodeDecisions } from "./decisions.ts";
 import { Emitter } from "./events.ts";
+import { exportCards, type ExportItem } from "./export.ts";
 import { History, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
 import { openStore } from "./open.ts";
 import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
 import { decisionStep, editOps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
 import type { Store } from "./store.ts";
 import { summarize } from "./summary.ts";
-import type { CardId, CardRecord, CardSummary, Decision, OriginalRecord, SaveState, StorageMode, UpgradeSidecar } from "./types.ts";
+import type { CardId, CardRecord, CardSummary, Decision, OriginalRecord, SaveState, StorageMode, StoredCard, UpgradeSidecar } from "./types.ts";
 
 export interface ImportResult {
   imported: CardId[];
@@ -356,6 +358,76 @@ export class Workspace {
     if (!ops.length) return;
     const { doc, inverse } = applyWithInverse(w.record.card, ops);
     this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: "Take from re-upgrade", decisions: [] });
+  }
+
+  /** V4 files for `ids` (working copies, so unsaved edits are included); see exportCards. */
+  async exportV4(ids: CardId[], options: { format: OutputFormat; provenance: boolean }): Promise<ExportResult> {
+    const items: ExportItem[] = [];
+    const missing: ExportResult["failed"] = [];
+    for (const id of ids) {
+      const w = await this.#working(id);
+      const original = await this.#store.getOriginal(id);
+      if (!w || !original) {
+        missing.push({ id, name: w?.record.summary.name ?? id, reason: "The card is no longer in the workspace." });
+        continue;
+      }
+      items.push({ id, name: w.record.summary.name || original.fileName, kind: w.record.kind, card: w.record.card, binaries: await this.#store.getBinaries(id), original });
+    }
+    const result = exportCards(items, ids.length, options);
+    return { files: result.files, failed: [...missing, ...result.failed] };
+  }
+
+  /** Every card (working copy, original, binaries) as one zip (spec §4.4). */
+  async backup(): Promise<{ name: string; bytes: Uint8Array }> {
+    const cards: StoredCard[] = [];
+    for (const s of await this.summaries()) {
+      const w = await this.#working(s.id);
+      const original = await this.#store.getOriginal(s.id);
+      if (!w || !original) throw new Error(`Card ${s.id} is missing its ${w ? "original" : "record"}; the backup was not made.`);
+      cards.push({ record: w.record, original, binaries: await this.#store.getBinaries(s.id) });
+    }
+    const now = this.#now();
+    return { name: `ccedit-backup-${now.slice(0, 10)}.zip`, bytes: backupZip(cards, now) };
+  }
+
+  /**
+   * Add the cards of a backup. An id already here asks `onConflict`: "replace" overwrites that card (its unsaved
+   * edits and history are dropped), "keep-both" restores under a new id. Throws BackupError for a file that isn't a
+   * backup or has a newer format; a bad card fails only itself.
+   */
+  async restore(bytes: Uint8Array, onConflict: (id: CardId, name: string) => Promise<"replace" | "keep-both">): Promise<ImportResult> {
+    this.#writable();
+    const backup = readBackup(bytes);
+    const result: ImportResult = { imported: [], duplicates: [], failed: [] };
+    for (const entry of backup.cards) {
+      if (!entry.ok) {
+        result.failed.push({ fileName: entry.fileName, reason: entry.reason });
+        continue;
+      }
+      let card = entry.card;
+      const id = card.record.id;
+      let replacing = false;
+      try {
+        if (this.#open.has(id) || (await this.#store.getRecord(id))) {
+          if ((await onConflict(id, card.record.summary.name)) === "keep-both") card = withId(card, this.#uuid());
+          else replacing = true;
+        }
+        await this.#store.putCard(card);
+      } catch (e) {
+        result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
+        continue;
+      }
+      if (replacing) {
+        // The stored card is replaced: drop the working copy, its unsaved edits and its history.
+        this.#autosave.forget(id);
+        this.#open.delete(id);
+        this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
+      }
+      result.imported.push(card.record.id);
+      this.#events.emit({ type: "cardChanged", id: card.record.id });
+    }
+    if (result.imported.length) this.#events.emit({ type: "listChanged" });
+    return result;
   }
 
   /** Delete the workspace copies (record, original, binaries). Imported files elsewhere are not touched. */

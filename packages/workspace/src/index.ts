@@ -10,3 +10,6 @@ export { Autosave, type Timers } from "./autosave.ts";
 export { Workspace, ReadOnlyWorkspaceError, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
 export { canonicalJson, decisionKey, decisionsFileOf, encodeDecisions, type DecisionsFile } from "./decisions.ts";
 export { editPath, pendingInStep } from "./review.ts";
+export { exportCards, uniqueName, EXPORT_ZIP, type ExportItem } from "./export.ts";
+export { backupZip, readBackup, encodeKey, decodeKey, withId, BackupError, BACKUP_FORMAT, MANIFEST, type BackupManifest, type BackupCard } from "./backup.ts";
+export { EditorLock, type LockChannel, type LockState, type EditorLockOptions } from "./lock.ts";
