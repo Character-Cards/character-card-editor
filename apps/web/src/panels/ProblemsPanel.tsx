@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import type { CardId } from "@ccedit/workspace";
-import { quickFix, validate, type Diagnostic } from "@ccedit/core";
+import { useEffect } from "react";
+import { quickFix, type Diagnostic } from "@ccedit/core";
 import { useCard, useEdit, useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { useValidation } from "../validate/useValidation.ts";
 import { tabForPath } from "../state/selection.ts";
 import { readablePath } from "./kept.ts";
 import { useRun } from "./useRun.ts";
@@ -16,7 +16,10 @@ export function sortDiagnostics(list: readonly Diagnostic[]): Diagnostic[] {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** §5.4 Problems: validate() diagnostics, refreshed 300 ms after edits stop, each linked to its field, with quick fixes. */
+const NO_PENDING: readonly string[] = [];
+
+/** §5.4 Problems: validate() diagnostics from the validation Worker, refreshed 300 ms after edits stop, each linked
+ * to its field, with quick fixes. Judgements still awaiting a decision are passed as `pending`. */
 export function ProblemsPanel() {
   const { current: cardId, openField } = useSelection();
   const record = useCard(cardId);
@@ -24,24 +27,13 @@ export function ProblemsPanel() {
   const edit = useEdit(cardId);
   const { readOnly } = useLock();
   const { error, run, clear } = useRun();
-  const [result, setResult] = useState<{ id: CardId; card: unknown; list: Diagnostic[] } | undefined>();
-  const card = record?.card;
-  const kind = record?.kind;
-  // The judgements still awaiting a decision, as one string so an equal list doesn't re-run validation.
-  const pendingKey = JSON.stringify(record?.upgrade?.pending ?? []);
-
-  useEffect(() => {
-    if (!card || !kind) return;
-    if (cardId === undefined) return;
-    const pending = JSON.parse(pendingKey) as string[];
-    const t = setTimeout(() => setResult({ id: cardId, card, list: sortDiagnostics(validate(card, kind, { pending })) }), 300);
-    return () => clearTimeout(t);
-  }, [card, kind, cardId, pendingKey]);
+  const result = useValidation(cardId, record?.card, record?.kind, record?.upgrade?.pending ?? NO_PENDING);
   useEffect(() => { clear(); }, [cardId, clear]);
 
   if (cardId === undefined) return <p className="empty">Select a card to see its problems.</p>;
   if (!record || !result || result.id !== cardId) return <p role="status">Checking…</p>;
-  const list = result.list;
+  if (result.error !== undefined) return <p role="alert" className="inline-error">Could not check this card: {result.error}</p>;
+  const list = sortDiagnostics(result.list);
   if (list.length === 0) return <p className="empty">No problems found.</p>;
   const by = (s: Diagnostic["severity"]) => list.filter((d) => d.severity === s).length;
 

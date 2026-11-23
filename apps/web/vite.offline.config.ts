@@ -17,10 +17,25 @@ const renameTo = (fileName: string): Plugin => ({
   },
 });
 
+const spawn = fileURLToPath(new URL("./src/workers/spawn.ts", import.meta.url));
+const spawnOffline = fileURLToPath(new URL("./src/workers/spawn.offline.ts", import.meta.url));
+
+/** Swaps src/workers/spawn.ts for spawn.offline.ts, whose Workers are inlined (`?worker&inline`) and start from
+ * blob: URLs: vite-plugin-singlefile inlines scripts, not Worker files, and a file:// page can't load one. */
+const inlineWorkers = (): Plugin => ({
+  name: "ccedit-inline-workers",
+  enforce: "pre",
+  async resolveId(source, importer, options) {
+    if (!/\bspawn(\.ts)?$/.test(source)) return null;
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+    return resolved?.id === spawn ? spawnOffline : null;
+  },
+});
+
 /** One self-contained file (dist-offline/ccedit.html) that opens from file:// with no server. */
 export default defineConfig({
   base: "./",
-  plugins: [react(), csp(OFFLINE_CSP), viteSingleFile(), renameTo("ccedit.html")],
+  plugins: [inlineWorkers(), react(), csp(OFFLINE_CSP), viteSingleFile(), renameTo("ccedit.html")],
   resolve: { alias },
   build: { outDir, target: "es2024", emptyOutDir: true },
 });

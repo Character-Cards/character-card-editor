@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
+import { validate, type JsonObject } from "@ccedit/core";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Diagnostic } from "@ccedit/core";
+import { ValidatorContext } from "../src/validate/useValidation.ts";
+import type { Validator } from "../src/validate/client.ts";
 import type { CardId } from "@ccedit/workspace";
 import { ProblemsPanel, sortDiagnostics } from "../src/panels/ProblemsPanel.tsx";
 import { EditorTabs } from "../src/editor/EditorTabs.tsx";
@@ -75,5 +78,36 @@ describe("Problems panel", () => {
     await user.click(within(list).getByRole("button", { name: "data.character_book.entries[1].id" }));
     await waitFor(() => expect(screen.getByRole("tab", { name: "Lorebook" }).getAttribute("aria-selected")).toBe("true"));
     expect((await screen.findByRole("group", { name: "Entry 1" })).dataset.path).toBe("/data/character_book/entries/1");
+  });
+
+  test("the panel asks its validator (the Worker in the app) once edits pause, with the pending judgements", async () => {
+    const calls: { doc: JsonObject; pending: readonly string[] }[] = [];
+    const validator: Validator = {
+      validate: async (doc, kind, pending) => { calls.push({ doc, pending }); return validate(doc, kind, { pending }); },
+      dispose: () => {},
+    };
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v2Card());
+    await renderWithWorkspace(workspace, <ValidatorContext value={validator}><Shell id={id} /></ValidatorContext>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "select" }));
+    await screen.findByText("0 errors, 1 warning, 0 notes");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.pending).toEqual(["tags-rating:/data/rating"]);
+
+    for (const name of ["A", "Ab", "Abc"]) await workspace.edit(id, [{ op: "replace", path: "/data/name", value: name }], "Rename");
+    await waitFor(() => expect(calls).toHaveLength(2)); // three quick edits, one validation
+    expect((calls[1]!.doc.data as JsonObject).name).toBe("Abc");
+    await sleep(400);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a validation failure is shown, not swallowed", async () => {
+    const validator: Validator = { validate: async () => { throw new Error("The validation worker stopped."); }, dispose: () => {} };
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, settled());
+    await renderWithWorkspace(workspace, <ValidatorContext value={validator}><Shell id={id} /></ValidatorContext>);
+    await userEvent.setup().click(screen.getByRole("button", { name: "select" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not check this card: The validation worker stopped.");
   });
 });

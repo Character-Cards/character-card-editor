@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OFFLINE_CSP, STATIC_CSP } from "../csp.ts";
@@ -50,6 +50,13 @@ describe("the policies of apps/web/csp.ts", () => {
     expect(effective(policy, "connect-src")).toEqual(["'none'"]);
     expect(policy.get("default-src")).toEqual(["'none'"]);
   });
+  test("Workers: the static folder's are its own files, the offline file's start from blob: URLs, and nothing else changed", () => {
+    expect(effective(parse(STATIC_CSP), "worker-src")).toEqual(["'self'"]);
+    expect(effective(parse(OFFLINE_CSP), "worker-src")).toEqual(["blob:"]);
+    // Phase 2's policies plus the one worker-src directive each (phase 3 §5.3).
+    expect(STATIC_CSP).toBe("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'");
+    expect(OFFLINE_CSP).toBe("default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; worker-src blob:");
+  });
   for (const [name, csp] of [["STATIC_CSP", STATIC_CSP], ["OFFLINE_CSP", OFFLINE_CSP]] as const) {
     test(`${name} names no remote source and no 'unsafe-eval'`, () => {
       for (const [directive, sources] of parse(csp)) {
@@ -78,4 +85,28 @@ describe("the built pages carry their policy", () => {
       expect(html).not.toMatch(/<script[^>]+src=["']https?:/i);
     });
   }
+});
+
+describe("the built Workers", () => {
+  test("the static folder ships the validation Worker as its own file", (ctx) => {
+    const assets = join(web, "dist", "assets");
+    if (!existsSync(assets)) {
+      ctx.skip(`apps/web/dist is missing: ${MISSING}`);
+      return;
+    }
+    expect(readdirSync(assets).filter((f) => /^validate\.worker-.*\.js$/.test(f))).toHaveLength(1);
+  });
+  test("the offline file is one file and starts its Workers from blob: URLs", (ctx) => {
+    const dir = join(web, "dist-offline");
+    if (!existsSync(join(dir, "ccedit.html"))) {
+      ctx.skip(`dist-offline/ccedit.html is missing: ${MISSING}`);
+      return;
+    }
+    expect(readdirSync(dir)).toEqual(["ccedit.html"]);
+    const html = readFileSync(join(dir, "ccedit.html"), "utf8");
+    // Checked as booleans: a failure would otherwise print the whole page.
+    expect(html.includes(".createObjectURL("), "creates blob: URLs").toBe(true);
+    expect(html.includes("ccedit-validate"), "names the validation Worker").toBe(true);
+    expect(/validate\.worker-[\w-]+\.js/.test(html), "refers to no Worker file").toBe(false);
+  });
 });
