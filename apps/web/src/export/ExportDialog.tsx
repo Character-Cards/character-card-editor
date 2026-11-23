@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { defaultTarget, type Change, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, ExportResult } from "@ccedit/workspace";
@@ -40,6 +40,10 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   /** Cards (of those without a stored picture) whose main icon is an embedded file the PNG writer can take. */
   const [embeddedIcon, setEmbeddedIcon] = useState<ReadonlySet<CardId>>(new Set());
   const pngReasonId = useId();
+  /** A read-only tab re-reads the store once each time the dialog opens (or the tab turns read-only), not on every
+   * option toggled (§3.2.3). */
+  const reloaded = useRef<Promise<void> | null>(null);
+  useEffect(() => { reloaded.current = null; }, [open, lockState]);
 
   useEffect(() => {
     if (open) {
@@ -99,7 +103,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     setPreviews(null);
     void (async () => {
       try {
-        if (lockState === "read-only") await workspace.reload();
+        if (lockState === "read-only") await (reloaded.current ??= workspace.reload());
         else await flush();
       } catch {
         /* the export itself reports a failed commit */

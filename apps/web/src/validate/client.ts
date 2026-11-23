@@ -1,6 +1,6 @@
 import type { Diagnostic, JsonObject } from "@ccedit/core";
 import { spawnValidationWorker } from "../workers/spawn.ts";
-import { handleValidate, type ValidateResponse } from "./protocol.ts";
+import { handleValidate, type ValidateRequest, type ValidateResponse } from "./protocol.ts";
 
 /** What the client needs of a Worker (a real one, or a fake in tests). */
 export interface WorkerLike {
@@ -20,11 +20,13 @@ export interface Validator {
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 /** Validation in a Worker (main §8). Requests are answered in any order, each by its `seq`. When the Worker fails,
- * the requests waiting on it are rejected and the next request starts a new one. */
+ * the requests waiting on it are rejected and the next request starts a new one. A request that times out is
+ * rejected on its own: its Worker is presumed hung and replaced, and the newer requests still waiting are sent to
+ * the new Worker (phase 4 §3.2.4). */
 export function workerValidator(spawn: () => WorkerLike): Validator {
   let worker: WorkerLike | undefined;
   let seq = 0;
-  const waiting = new Map<number, { resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const waiting = new Map<number, { request: ValidateRequest; resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   const stop = (message: string) => {
     for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error(message)); }
     waiting.clear();
@@ -51,19 +53,38 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
     worker = w;
     return w;
   };
+  /** Post request `n` (to a new Worker if needed); a failure to post rejects that request alone. */
+  const send = (n: number) => {
+    const w = waiting.get(n);
+    if (!w) return;
+    try {
+      ensure().postMessage(w.request);
+    } catch (e) {
+      clearTimeout(w.timer);
+      waiting.delete(n);
+      w.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+  const timedOut = (n: number) => {
+    const w = waiting.get(n);
+    if (!w) return;
+    waiting.delete(n);
+    w.reject(new Error("Validation timed out."));
+    worker?.terminate();
+    worker = undefined;
+    for (const [m, other] of [...waiting]) {
+      clearTimeout(other.timer);
+      other.timer = setTimeout(() => timedOut(m), REQUEST_TIMEOUT_MS);
+      send(m);
+    }
+  };
   return {
     validate(doc, kind, pending) {
       return new Promise((resolve, reject) => {
         const n = ++seq;
-        const timer = setTimeout(() => stop("Validation timed out."), REQUEST_TIMEOUT_MS);
-        waiting.set(n, { resolve, reject, timer });
-        try {
-          ensure().postMessage({ seq: n, doc, kind, pending: [...pending] });
-        } catch (e) {
-          clearTimeout(timer);
-          waiting.delete(n);
-          reject(e instanceof Error ? e : new Error(String(e)));
-        }
+        const timer = setTimeout(() => timedOut(n), REQUEST_TIMEOUT_MS);
+        waiting.set(n, { request: { seq: n, doc, kind, pending: [...pending] }, resolve, reject, timer });
+        send(n);
       });
     },
     dispose: () => stop("The validation worker was closed."),

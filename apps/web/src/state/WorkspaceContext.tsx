@@ -425,12 +425,13 @@ export function useFlushError(): { error: string | undefined; dismiss(): void } 
 /**
  * workspace.edit for one card; does nothing for no ops, or when this tab may not change cards. A draft committed
  * while input is blocked for a lock check or a hand-over still applies (in memory; the check holds writes back).
+ * `options.since` (workspace.reloads when the commit was queued) refuses a commit that a reload overtook.
  */
-export function useEdit(id: CardId | undefined): (ops: PatchOp[], label: string) => Promise<void> {
+export function useEdit(id: CardId | undefined): (ops: PatchOp[], label: string, options?: { since?: number }) => Promise<void> {
   const { workspace, lockState, lockReady } = useCtx();
   const mayCommit = !workspace.readOnly && lockReady && lockState !== "read-only";
-  return useCallback(async (ops, label) => {
+  return useCallback(async (ops, label, options) => {
     if (id === undefined || !mayCommit || ops.length === 0) return;
-    await workspace.edit(id, ops, label);
+    await workspace.edit(id, ops, label, options);
   }, [workspace, id, mayCommit]);
 }

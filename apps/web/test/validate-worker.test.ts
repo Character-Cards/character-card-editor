@@ -128,4 +128,28 @@ describe("the client", () => {
       vi.useRealTimers();
     }
   });
+  test("a timeout rejects only its own request: a newer one waiting on the hung Worker goes to the new Worker", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: ChannelWorker[] = [];
+      const validator = workerValidator(() => {
+        const w = new ChannelWorker();
+        if (workers.length === 0) w.postMessage = () => {}; // hung: swallows requests
+        workers.push(w);
+        return w;
+      });
+      const older = validator.validate(busy(), "card", []);
+      const failed = expect(older).rejects.toThrow("Validation timed out.");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2);
+      const newer = validator.validate(lifted("v3-minimal.json").doc, "card", []);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2);
+      await failed;
+      expect(workers[0]!.terminated).toBe(true);
+      vi.useRealTimers();
+      await expect(newer).resolves.toEqual(validate(lifted("v3-minimal.json").doc, "card"));
+      expect(workers).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -97,6 +97,6 @@ describe("PatternTester", () => {
     renderWith(tester);
     await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
     expect(await screen.findByText("Output truncated at 100,000 characters.")).toBeTruthy();
-    expect(screen.getByText("More matches not shown.")).toBeTruthy();
+    expect(screen.getByText("0 matches (only the first are listed)")).toBeTruthy();
   });
 });

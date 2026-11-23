@@ -1,10 +1,12 @@
-import { dictOf, getAt, isObject, languageTag, listed, patternProblem, pointer, splitPattern, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
+import { useId, useRef, useState } from "react";
+import { canonicalJson, dictOf, getAt, isObject, languageTag, listed, patternProblem, pointer, splitPattern, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { PatternTester } from "../scripts/PatternTester.tsx";
 import { useRun } from "../panels/useRun.ts";
 import { useCard, useLock } from "../state/WorkspaceContext.tsx";
 import { ChipInput, NumberInput, SelectInput, TextInput } from "./fields.tsx";
 import { useFreshEdit } from "./useFreshEdit.ts";
+import { carryKeys } from "./scriptKeys.ts";
 
 const SCRIPTS = pointer("data", "scripts");
 /** V4 §11.2. */
@@ -52,6 +54,8 @@ const listOps = (list: Json[]): PatchOp[] => (list.length ? [{ op: "add", path: 
 function ScriptPane({ id, index, count, script, readOnly }: { id: CardId; index: number; count: number; script: JsonObject; readOnly: boolean }) {
   const commit = useFreshEdit(id);
   const { error, run } = useRun();
+  const [testing, setTesting] = useState(false);
+  const testId = useId();
   const p = (...rest: (string | number)[]) => pointer("data", "scripts", index, ...rest);
   const find = splitFind(text(script.find));
   const problem = patternProblem(text(script.find));
@@ -144,11 +148,14 @@ function ScriptPane({ id, index, count, script, readOnly }: { id: CardId; index:
       <TextInput label="Language (BCP 47)" path={p("lang")} value={lang} readOnly={readOnly}
         onCommit={(v) => set("lang", "Set script language")(v === "" ? undefined : (languageTag(v) ?? v))} />
       {lang !== "" && languageTag(lang) === null && <p className="inline-error">"{lang}" isn't a language tag (such as en or zh-Hant).</p>}
-      <details className="script-test">
-        <summary>Test</summary>
-        {/* The tester changes nothing on the card, so it stays usable in a read-only tab. */}
-        <PatternTester label={`Test ${title}`} pattern={find.pattern} flags={find.flags} replacement={text(script.replace)} />
-      </details>
+      <div className="script-test">
+        {/* A disclosure button (a <summary> has no role to find it by). The tester stays mounted while hidden, so
+            its sample text is kept; it changes nothing on the card, so it stays usable in a read-only tab. */}
+        <button type="button" aria-expanded={testing} aria-controls={testId} onClick={() => setTesting((t) => !t)}>Test</button>
+        <div id={testId} hidden={!testing}>
+          <PatternTester label={`Test ${title}`} pattern={find.pattern} flags={find.flags} replacement={text(script.replace)} />
+        </div>
+      </div>
     </section>
   );
 }
@@ -160,8 +167,16 @@ export function ScriptsTab({ id }: { id: CardId }) {
   const { readOnly } = useLock();
   const { error, run } = useRun();
   const commit = useFreshEdit(id);
+  const keyed = useRef<{ texts: string[]; keys: string[]; next: number }>({ texts: [], keys: [], next: 0 });
   if (!record) return <p role="status">Loading…</p>;
   const scripts = scriptsOf(record.card);
+  // Each pane is keyed by its script, not its position, so its open Test panel and sample text move with it (§3.2.1).
+  const texts = scripts.map((s) => canonicalJson(s));
+  const k = keyed.current;
+  if (texts.length !== k.texts.length || texts.some((t, i) => t !== k.texts[i])) {
+    keyed.current = { texts, keys: carryKeys(k.texts, k.keys, texts, () => `script-${++k.next}`), next: k.next };
+  }
+  const keys = keyed.current.keys;
   const add = () => run(() => commit((card) => listOps([...scriptsOf(card), newScript()]), "Add script"));
   return (
     <div className="scripts-tab" data-path={SCRIPTS}>
@@ -169,8 +184,8 @@ export function ScriptsTab({ id }: { id: CardId }) {
       {error && <p role="alert">{error}</p>}
       {scripts.length === 0 && <p className="empty">No scripts.</p>}
       {scripts.map((s, i) => (isObject(s)
-        ? <ScriptPane key={i} id={id} index={i} count={scripts.length} script={s} readOnly={readOnly} />
-        : <p key={i} className="inline-error" data-path={pointer("data", "scripts", i)}>Script {i + 1} isn't an object; edit it in Raw JSON.</p>))}
+        ? <ScriptPane key={keys[i]} id={id} index={i} count={scripts.length} script={s} readOnly={readOnly} />
+        : <p key={keys[i]} className="inline-error" data-path={pointer("data", "scripts", i)}>Script {i + 1} isn't an object; edit it in Raw JSON.</p>))}
       <button type="button" disabled={readOnly} onClick={() => void add()}>Add script</button>
     </div>
   );

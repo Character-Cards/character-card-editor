@@ -52,9 +52,9 @@ export function PatternTester({ pattern, flags, replacement, label = "Test" }: {
       {result && !result.ok && <p role="alert" className="inline-error">{result.message}</p>}
       {result?.ok && (
         <div role="status" aria-label="Test result">
-          <p className="hint">{count(result.matches.length)}{result.truncated ? " (only the first are listed)" : ""}</p>
+          {/* One notice whether the match cap or the reply budget cut the list (§3.2.2). */}
+          <p className="hint">{count(result.matches.length)}{result.truncated || result.matchesTruncated ? " (only the first are listed)" : ""}</p>
           {result.outputTruncated && <p className="hint">Output truncated at 100,000 characters.</p>}
-          {result.matchesTruncated && <p className="hint">More matches not shown.</p>}
           {result.matches.length > 0 && (
             <ol className="pattern-matches" aria-label="Matches">
               {result.matches.map((m, i) => (

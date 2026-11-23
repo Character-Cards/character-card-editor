@@ -8,6 +8,7 @@ import { download } from "../download.ts";
 import { wordDiff } from "./textDiff.ts";
 import { readablePath, whereKept } from "./kept.ts";
 import { useRun } from "./useRun.ts";
+import { ApplyDecisions } from "./ApplyDecisions.tsx";
 
 const show = (v: Json | undefined): string => (v === undefined ? "(absent)" : JSON.stringify(v, null, 2));
 
@@ -143,7 +144,14 @@ export function ReviewPanel() {
   // No original and no upgrade: nothing to review, and no decisions file to name after an original.
   if (originOf(record) !== "imported") return <p className="empty">This card was made in the editor, so there is no upgrade to review.</p>;
   const up = record.upgrade;
-  if (!up) return <p className="empty">The review of this card is finished. Its changes are part of the card now.</p>;
+  if (!up) {
+    return (
+      <div className="review-panel">
+        <p className="empty">The review of this card is finished. Its changes are part of the card now.</p>
+        <div className="panel-footer"><ApplyDecisions cardId={cardId} /></div>
+      </div>
+    );
+  }
 
   const pending = new Set(up.pending);
   const changes = up.report.changes;
@@ -232,6 +240,7 @@ export function ReviewPanel() {
       {(error ?? exportError) && <p role="alert" className="inline-error">{error ?? exportError}</p>}
       <div className="panel-footer">
         <button type="button" onClick={() => void exportDecisions()}>Export decisions</button>
+        <ApplyDecisions cardId={cardId} />
         <button type="button" className="primary" disabled={readOnly || pending.size > 0} onClick={() => setFinishing(true)}>Finish review</button>
       </div>
 

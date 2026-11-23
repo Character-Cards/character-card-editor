@@ -76,8 +76,15 @@ class ThreadWorker implements WorkerLike {
   onmessageerror: ((e: MessageEvent) => void) | null = null;
   readonly thread = new Worker(new URL("./pattern-node-worker.ts", import.meta.url));
   terminated = false;
+  /** Resolves once the thread has loaded the handler (its first message, "ready", which never reaches onmessage). */
+  readonly ready: Promise<void>;
   constructor() {
-    this.thread.on("message", (data: unknown) => this.onmessage?.({ data } as MessageEvent));
+    let started!: () => void;
+    this.ready = new Promise((resolve) => (started = resolve));
+    this.thread.on("message", (data: unknown) => {
+      if (data === "ready") started();
+      else this.onmessage?.({ data } as MessageEvent);
+    });
     this.thread.on("messageerror", () => this.onmessageerror?.({} as MessageEvent));
     this.thread.on("error", (e: Error) => this.onerror?.({ message: e.message, preventDefault() {} } as ErrorEvent));
   }
@@ -90,21 +97,43 @@ class ThreadWorker implements WorkerLike {
   }
 }
 
+/**
+ * Threads started and loaded before the tester asks for them, handed out in order. Starting a thread (and loading
+ * the TypeScript handler in it) is not part of what these tests time: on a loaded machine it alone can take longer
+ * than the 250 ms limit, which made a test that spawned on demand answer "pattern too slow" at random.
+ */
+async function startedThreads(n: number): Promise<{ spawn: () => ThreadWorker; threads: ThreadWorker[]; spawned: () => number }> {
+  const threads = Array.from({ length: n }, () => new ThreadWorker());
+  await Promise.all(threads.map((t) => t.ready));
+  let next = 0;
+  return {
+    threads,
+    spawn: () => {
+      const t = threads[next];
+      if (!t) throw new Error("the test started too few threads");
+      next++;
+      return t;
+    },
+    spawned: () => next,
+  };
+}
+
 // /^(a+)+$/ backtracks exponentially on "aaa…ab": it would run for far longer than any test.
 const CATASTROPHIC = ["^(a+)+$", "", "x", `${"a".repeat(40)}b`] as const;
 
 describe("testPattern's Worker client, on a real thread", () => {
   test("a pattern's result comes back from the Worker", async () => {
-    const tester = workerPatternTester(() => new ThreadWorker());
+    const { spawn } = await startedThreads(1);
+    const tester = workerPatternTester(spawn);
     expect(await tester.test("b", "g", "B", "abcb")).toMatchObject({ ok: true, output: "aBcB" });
     expect(await tester.test("(", "", "", "x")).toMatchObject({ ok: false, reason: "invalid" });
     tester.dispose();
   });
 
   test("a catastrophic pattern is stopped at the limit: the Worker is terminated and the next test gets a new one", async () => {
-    const workers: ThreadWorker[] = [];
-    const tester = workerPatternTester(() => { const w = new ThreadWorker(); workers.push(w); return w; }, 250);
-    expect(await tester.test("a", "", "b", "a")).toMatchObject({ ok: true, output: "b" }); // the thread is up
+    const { spawn, threads: workers, spawned } = await startedThreads(2);
+    const tester = workerPatternTester(spawn, 250);
+    expect(await tester.test("a", "", "b", "a")).toMatchObject({ ok: true, output: "b" });
     const started = performance.now();
     expect(await tester.test(...CATASTROPHIC)).toEqual({ ok: false, reason: "timeout", message: TOO_SLOW });
     const took = performance.now() - started;
@@ -112,19 +141,21 @@ describe("testPattern's Worker client, on a real thread", () => {
     expect(took).toBeLessThan(2000);
     expect(workers[0]!.terminated).toBe(true);
     expect(await tester.test("a", "g", "b", "aa")).toMatchObject({ ok: true, output: "bb" });
-    expect(workers).toHaveLength(2);
+    expect(spawned()).toBe(2);
     expect(workers[1]!.terminated).toBe(false);
     tester.dispose();
     expect(workers[1]!.terminated).toBe(true);
   });
 
   test("tests run one at a time, so a slow one doesn't use up the next one's time", async () => {
-    const tester = workerPatternTester(() => new ThreadWorker(), 250);
+    const { spawn, threads } = await startedThreads(2);
+    const tester = workerPatternTester(spawn, 250);
     await tester.test("a", "", "b", "a");
     const [slow, quick] = await Promise.all([tester.test(...CATASTROPHIC), tester.test("c", "", "d", "c")]);
     expect(slow).toMatchObject({ reason: "timeout" });
     expect(quick).toMatchObject({ ok: true, output: "d" });
     tester.dispose();
+    for (const t of threads) t.terminate();
   });
 
   test("a Worker that can't start, or fails, is reported", async () => {

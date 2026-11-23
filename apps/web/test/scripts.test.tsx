@@ -139,11 +139,12 @@ describe("Scripts tab", () => {
     await renderReadOnly(workspace, <ScriptsTab id={id} />);
     await screen.findByRole("group", { name: "Sold" });
     // The Test panels edit nothing, so they stay usable; every control that edits the card is disabled.
-    const editing = (el: HTMLElement) => el.closest(".pattern-tester") === null;
+    const editing = (el: HTMLElement) => el.closest(".script-test") === null;
     for (const b of screen.getAllByRole("button").filter(editing)) expect((b as HTMLButtonElement).disabled).toBe(true);
     for (const c of screen.getAllByRole("checkbox")) expect((c as HTMLInputElement).disabled).toBe(true);
     for (const s of screen.getAllByRole("combobox")) expect((s as HTMLSelectElement).disabled).toBe(true);
     for (const t of screen.getAllByRole("textbox").filter(editing)) expect((t as HTMLInputElement).readOnly).toBe(true);
-    for (const b of document.querySelectorAll<HTMLButtonElement>(".pattern-tester button")) expect(b.disabled).toBe(false);
+    // The Test toggle and Run test (hidden until opened) stay enabled.
+    for (const b of document.querySelectorAll<HTMLButtonElement>(".script-test button")) expect(b.disabled).toBe(false);
   });
 });

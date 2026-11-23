@@ -6,3 +6,6 @@ import { attach, type Port } from "../src/scripts/pattern.worker.ts";
 const port: Port = { onmessage: null, postMessage: (m) => parentPort!.postMessage(m) };
 attach(port);
 parentPort!.on("message", (data) => port.onmessage?.({ data } as MessageEvent));
+// The handler is loaded and listening (the first message, never a PatternResponse): the test times patterns only
+// after this (ThreadWorker.ready in pattern-worker.test.ts).
+parentPort!.postMessage("ready");
