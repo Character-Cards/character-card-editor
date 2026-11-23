@@ -13,6 +13,8 @@ import { worldInfoAsV2 } from "./world-info.ts";
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
   appendixF?: boolean;
+  /** The source file's name: a World Info book with no name of its own is named from it. */
+  fileName?: string;
 }
 
 export interface LiftResult {
@@ -40,7 +42,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   // World Info is first read as the V2 lorebook SillyTavern would make of it; the steps below take it from there.
   const worldInfo = detected.form === "st-world-info";
   const form: SourceForm = worldInfo ? "lorebook-v2" : detected.form;
-  const read = worldInfo ? worldInfoAsV2(json as JsonObject, rec) : (json as JsonObject);
+  const read = worldInfo ? worldInfoAsV2(json as JsonObject, rec, options.fileName) : (json as JsonObject);
   const src = tidyOwnNamespaces(read, detected.kind, form, rec);
   let doc: JsonObject;
   if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec);

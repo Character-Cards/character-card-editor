@@ -55,7 +55,7 @@ export async function inspect(args: readonly string[], io: Io): Promise<number> 
     try {
       const s = summary(file, liftFile(await readBytes(file), basename(file)));
       results.push(s);
-      const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      const plural = (n: number, w: string) => `${n} ${n === 1 ? w : w === "loss" ? "losses" : `${w}s`}`;
       lines.push(
         file,
         `  container  ${s.container}; payloads: ${s.payloads.map((p) => `${p.location}${p.chosen ? " (chosen)" : ""}${p.readable ? "" : " (unreadable)"}`).join(", ")}`,

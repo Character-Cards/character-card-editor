@@ -32,7 +32,7 @@ const describe = (p: Payload): string =>
 /** Bytes of a card file → V4 document, report and binaries. Throws ReadError. */
 export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedFile {
   const unpacked = unpack(bytes, options);
-  const lifted = liftJson(unpacked.chosen.json, options);
+  const lifted = liftJson(unpacked.chosen.json, { ...options, fileName });
   const extra = new Recorder();
   for (const p of unpacked.payloads) {
     if (p === unpacked.chosen) continue;

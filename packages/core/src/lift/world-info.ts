@@ -66,6 +66,17 @@ function asV2Entry(key: string, e: JsonObject, at: string, rec: Recorder): JsonO
   row.extensions = ext;
   const own0 = e.extensions;
   if (isObject(own0)) for (const [k, v] of Object.entries(own0)) own(ext, k, clone(v));
+  // A foreign extensions.ccedit (or .original) that isn't an object is kept before any other loss can replace it.
+  const mine = Object.hasOwn(ext, "ccedit") ? ext.ccedit : undefined;
+  if (mine !== undefined && !isObject(mine)) {
+    own(ext, "ccedit", { original: { "/extensions/ccedit": clone(mine) } });
+    rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions/ccedit`, before: mine, after: clone(ext.ccedit!), specRef: "§4.3",
+      message: "This World Info entry's extensions.ccedit wasn't an object; the value is kept in extensions.ccedit.original." });
+  } else if (isObject(mine) && mine.original !== undefined && !isObject(mine.original)) {
+    own(ext, "ccedit", { ...mine, original: { "/extensions/ccedit/original": clone(mine.original) } });
+    rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions/ccedit/original`, before: mine.original, after: clone((ext.ccedit as JsonObject).original!), specRef: "§4.3",
+      message: "This World Info entry's extensions.ccedit.original wasn't an object; the value is kept under its own pointer in a new map." });
+  }
   /** A value into extensions; one the entry's own extensions held there before is kept. */
   const put = (name: string, v: Json) => {
     if (Object.hasOwn(ext, name) && !deepEqual(ext[name], v)) keepOriginal(row, pointer("extensions", name), ext[name]!);
@@ -114,7 +125,7 @@ function asV2Entry(key: string, e: JsonObject, at: string, rec: Recorder): JsonO
 }
 
 /** The V2 lorebook SillyTavern itself would make from a World Info export (§5), and the changes recorded. */
-export function worldInfoAsV2(json: JsonObject, rec: Recorder): JsonObject {
+export function worldInfoAsV2(json: JsonObject, rec: Recorder, fileName?: string): JsonObject {
   rec.add({ step: "world-info", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. F.1",
     message: "Read as SillyTavern World Info (entries keyed by uid, ordered by displayIndex)" });
   // A name is the lorebook's own field (V2 and V4 both have it); every other top-level field goes to extensions.
@@ -132,6 +143,17 @@ export function worldInfoAsV2(json: JsonObject, rec: Recorder): JsonObject {
       keepOriginal(book, "/name", clone(v));
       rec.add({ step: "world-info", kind: "loss", path: "/data/name", before: v, after: undefined, specRef: "§2.3",
         message: "The World Info name wasn't text and was read as absent." });
+    }
+  }
+  if (typeof book.name !== "string") {
+    const original = json.originalData;
+    const named = isObject(original) && typeof original.name === "string" ? original.name : undefined;
+    const stem = fileName === undefined ? "" : fileName.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
+    const from = named !== undefined ? "originalData.name" : stem !== "" ? "the file name" : undefined;
+    if (from !== undefined) {
+      book.name = named ?? stem;
+      rec.add({ step: "world-info", kind: "mechanical", path: "/data/name", before: undefined, after: book.name, specRef: "§5",
+        message: `The World Info has no name; it is named from ${from}.` });
     }
   }
   const source = isObject(json.entries) ? json.entries : {};

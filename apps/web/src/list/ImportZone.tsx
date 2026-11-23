@@ -14,18 +14,34 @@ const isEditable = (t: EventTarget | null): boolean =>
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Read `files` into memory; one that can't be read fails with its reason and the rest go on. */
-async function readFiles(files: readonly File[]): Promise<{ read: { name: string; bytes: Uint8Array }[]; failed: FolderFailure[] }> {
-  const read: { name: string; bytes: Uint8Array }[] = [];
+interface Read { name: string; path: string; bytes: Uint8Array }
+
+/** Read `files` into memory; one that can't be read fails (named by its path) with its reason and the rest go on. */
+async function readFiles(files: readonly File[], pathOf: ReadonlyMap<File, string>): Promise<{ read: Read[]; failed: FolderFailure[] }> {
+  const read: Read[] = [];
   const failed: FolderFailure[] = [];
   for (const f of files) {
+    const path = pathOf.get(f) ?? f.name;
     try {
-      read.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      read.push({ name: f.name, path, bytes: new Uint8Array(await f.arrayBuffer()) });
     } catch (e) {
-      failed.push({ fileName: f.name, reason: `it couldn't be read: ${message(e)}` });
+      failed.push({ fileName: path, reason: `it couldn't be read: ${message(e)}` });
     }
   }
   return { read, failed };
+}
+
+/** Files to import in as few calls as possible while every call's file names stay distinct, so a failure or duplicate
+ * (which importFiles names by file name) maps back to exactly one path. */
+function distinctNames(read: readonly Read[]): Read[][] {
+  const main: Read[] = [];
+  const later: Read[][] = [];
+  const seen = new Set<string>();
+  for (const r of read) {
+    if (seen.has(r.name)) later.push([r]);
+    else { seen.add(r.name); main.push(r); }
+  }
+  return main.length ? [main, ...later] : later;
 }
 
 /** Import by drop anywhere (files or folders), the Import button (many files), Import folder… or pasted JSON (§5.1,
@@ -53,16 +69,17 @@ export function ImportZone() {
     failed.map((f) => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason }));
 
   /** One importFiles call; its failures and duplicates become notices. */
-  const importBatch = async (files: { name: string; bytes: Uint8Array }[]): Promise<ImportResult> => {
+  const importBatch = async (files: { name: string; bytes: Uint8Array }[], paths?: ReadonlyMap<string, string>): Promise<ImportResult> => {
     let result: ImportResult;
     try {
       result = await workspace.importFiles(files);
     } catch (e) {
       result = { imported: [], duplicates: [], failed: files.map((f) => ({ fileName: f.name, reason: message(e) })) };
     }
+    const named = (name: string) => paths?.get(name) ?? name;
     const next: Notice[] = [
-      ...failedNotices(result.failed),
-      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: d.fileName, text: "is already in the workspace", existing: d.existing })),
+      ...failedNotices(result.failed.map((f) => ({ ...f, fileName: named(f.fileName) }))),
+      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: named(d.fileName), text: "is already in the workspace", existing: d.existing })),
     ];
     if (next.length) setNotices((n) => [...n, ...next]);
     return result;
@@ -77,6 +94,7 @@ export function ImportZone() {
       readOnlyNotices(files.map((f) => f.name));
       return;
     }
+    // Only ever called as the one import in flight (exclusive), so this busy state is its own.
     setBusy(true);
     let result: ImportResult;
     try {
@@ -109,8 +127,9 @@ export function ImportZone() {
   /** §3: the folder's card files in batches of FOLDER_BATCH, with progress, Cancel (before the next batch) and a summary. */
   const fromFolder = async (found: readonly FolderFile[], unreadable: readonly FolderFailure[] = []) => {
     const pick = pickFolderFiles(found);
+    const pathOf = new Map(found.map((f) => [f.file, f.path]));
     if (readOnly) {
-      readOnlyNotices([...unreadable.map((f) => f.fileName), ...pick.cards.map((f) => f.name)]);
+      readOnlyNotices([...unreadable.map((f) => f.fileName), ...pick.cards.map((f) => pathOf.get(f) ?? f.name)]);
       return;
     }
     setSummary(undefined);
@@ -133,13 +152,16 @@ export function ImportZone() {
         if (readOnlyNow.current) { stopped = true; break; }
         const batch = pick.cards.slice(done, done + FOLDER_BATCH);
         setProgress({ done: done + batch.length, total });
-        const { read, failed } = await readFiles(batch);
+        const { read, failed } = await readFiles(batch, pathOf);
         if (failed.length) setNotices((n) => [...n, ...failedNotices(failed)]);
-        const result = read.length ? await importBatch(read) : { imported: [], duplicates: [], failed: [] };
-        tally.imported += result.imported.length;
-        tally.duplicates += result.duplicates.length;
-        tally.failed += failed.length + result.failed.length;
-        first ??= result.imported[0];
+        tally.failed += failed.length;
+        for (const group of distinctNames(read)) {
+          const result = await importBatch(group.map(({ name, bytes }) => ({ name, bytes })), new Map(group.map((g) => [g.name, g.path])));
+          tally.imported += result.imported.length;
+          tally.duplicates += result.duplicates.length;
+          tally.failed += result.failed.length;
+          first ??= result.imported[0];
+        }
         done += batch.length;
       }
     } finally {
@@ -173,8 +195,9 @@ export function ImportZone() {
   const fromDroppedFiles = (list: FileList) => exclusive(() => fromFiles(list));
 
   // Stable listeners that always see the latest handlers.
-  const latest = useRef({ fromDroppedFiles, fromDrop, run });
-  latest.current = { fromDroppedFiles, fromDrop, run };
+  const pasted = (bytes: Uint8Array) => exclusive(() => run([{ name: "pasted.json", bytes }]));
+  const latest = useRef({ fromDroppedFiles, fromDrop, pasted });
+  latest.current = { fromDroppedFiles, fromDrop, pasted };
 
   useEffect(() => {
     let depth = 0;
@@ -197,7 +220,7 @@ export function ImportZone() {
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text.trim().startsWith("{")) return;
       e.preventDefault();
-      void latest.current.run([{ name: "pasted.json", bytes: new TextEncoder().encode(text) }]);
+      void latest.current.pasted(new TextEncoder().encode(text));
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragleave", onLeave);
@@ -226,7 +249,7 @@ export function ImportZone() {
       </button>
       <input ref={input} type="file" multiple hidden data-testid="import-input" aria-label="Import card files"
         accept=".json,.png,.apng,.charx,application/json,image/png"
-        onChange={(e) => { const files = e.target.files; void fromFiles(files).then(() => { e.target.value = ""; }); }} />
+        onChange={(e) => { const files = e.target.files; void exclusive(() => fromFiles(files)).then(() => { e.target.value = ""; }); }} />
       <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy}>Import folder…</button>
       {/* webkitdirectory picks a folder read-only; React has no prop for it, so it is set as an attribute. */}
       <input ref={(el) => { folderInput.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden
@@ -267,7 +290,7 @@ export function ImportZone() {
               {n.existing !== undefined && (
                 <button type="button" className="link" onClick={() => selection.selectCard(n.existing)}>Show</button>
               )}
-              <button type="button" className="link" aria-label={`Dismiss ${n.fileName}`} onClick={() => dismiss(n.key)}>Dismiss</button>
+              <button type="button" className="link" aria-label={n.kind === "info" ? "Dismiss notice" : `Dismiss ${n.fileName}`} onClick={() => dismiss(n.key)}>Dismiss</button>
             </li>
           ))}
         </ul>

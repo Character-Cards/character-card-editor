@@ -25,11 +25,13 @@ type Shown = { state: "loading" } | { state: "shown"; width: number; height: num
  * `bytes` and revokes it when it closes, so the list's or tab's URLs are never touched. Focus returns to the element
  * that had it when the dialog opened.
  */
-export function PictureDialog({ open, onOpenChange, bytes, label }: {
+export function PictureDialog({ open, onOpenChange, bytes, label, type }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   bytes: Uint8Array | undefined;
   label: string;
+  /** The picture's media type when the caller knows it; the first bytes are only the fallback. */
+  type?: string;
 }): JSX.Element {
   const [url, setUrl] = useState<string | undefined>();
   const [fit, setFit] = useState(true);
@@ -43,10 +45,10 @@ export function PictureDialog({ open, onOpenChange, bytes, label }: {
       setUrl(undefined);
       return;
     }
-    const made = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: pictureType(bytes) }));
+    const made = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: type || pictureType(bytes) }));
     setUrl(made);
     return () => URL.revokeObjectURL(made);
-  }, [open, bytes]);
+  }, [open, bytes, type]);
 
   const size = bytes === undefined ? "" : formatBytes(bytes.length);
   return (

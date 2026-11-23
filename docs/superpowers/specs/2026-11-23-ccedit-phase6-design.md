@@ -28,11 +28,11 @@ Out of scope: packing a phase 5 card folder in the browser (§3 skips them), thu
 
 ## 2. Sort the card list
 
-- A **Sort** select beside the search box (`apps/web/src/list/CardList.tsx`): *Last edited* (newest first; the
-  default, today's effective order), *Name* (A–Z), *Creator* (A–Z, cards with no creator last), *Problems* (most errors
+- A **Sort** select beside the search box (`apps/web/src/list/CardList.tsx`): *Name* (A–Z; the
+  default), *Last edited* (newest first), *Creator* (A–Z, cards with no creator last), *Problems* (most errors
   first, then most pending judgements), *Source form*.
 - `sortSummaries(list, key)` in `apps/web/src/list/filter.ts` sorts `CardSummary` values only — no card is loaded —
-  with `localeCompare(…, undefined, { sensitivity: "base", numeric: true })` for text, and ties broken by name, then
+  with one shared `Intl.Collator(undefined, { sensitivity: "base", numeric: true })` for text, and ties broken by name, then
   id, so the order is stable. It composes with `filterSummaries` (filter, then sort).
 - The choice is remembered per browser in `localStorage` (`ccedit.sort`); every read and write is wrapped in
   try/catch and an unknown or missing value means the default, so a private window or blocked storage works.
@@ -73,7 +73,7 @@ SillyTavern's World Info export is a bare object whose `entries` is an **object 
 `group`, `scanDepth`, `caseSensitive`, `matchWholeWords`, `excludeRecursion`, `displayIndex`, and others.
 
 - **Detect.** `detect()` gains the form `"st-world-info"` (kind `lorebook`): no `spec`, `entries` an object (not an
-  array) whose values are all objects. Anything else stays as today (a bare `entries` array is `lorebook-v2`).
+  array) that is empty or has at least one object value. Anything else stays as today (a bare `entries` array is `lorebook-v2`).
 - **Read.** A new first lift step, `lift/world-info.ts`, turns the file into the V2 lorebook the existing steps read,
   the way SillyTavern itself turns World Info into a character book: entries in `displayIndex` order (then uid);
   `id` = `uid`; `keys` = `key`; `secondary_keys` = `keysecondary`; `comment`; `content`; `constant`; `selective`;
@@ -81,7 +81,9 @@ SillyTavern's World Info export is a bare object whose `entries` is an **object 
   `"before_char"` for 0 and `"after_char"` otherwise; and every SillyTavern field with no V2 name kept in the entry's
   `extensions` under SillyTavern's own names, so the existing Appendix F entry step (decorators from SillyTavern's
   settings) reads them as it reads a SillyTavern character book. Top-level fields other than `entries` (a name, an
-  `originalData`) are kept in the book's `extensions`.
+  `originalData`) are kept in the book's `extensions`. The book's name is the top-level `name` when that is text; else
+  `originalData.name` when that is text; else the source file's name without its extension (a `mechanical` change
+  "The World Info has no name; it is named from …").
 - **Record.** One `mechanical` change, step `world-info`: "Read as SillyTavern World Info (entries keyed by uid,
   ordered by displayIndex)". Values the mapping can't carry are kept, never dropped; a wrong-typed value follows main
   §11 (read as absent, a `loss` change, the value kept under `extensions.ccedit.original`).

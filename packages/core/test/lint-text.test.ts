@@ -153,3 +153,18 @@ describe("remote-image-link (warning)", () => {
       .toEqual([message("b.example")]);
   });
 });
+
+describe("repeated-text at scale", () => {
+  const ID = "repeated-text";
+  test("20,000 lorebook entries are compared with fields, not with each other, in linear time", () => {
+    const entries = Array.from({ length: 20_000 }, (_, i) =>
+      entry({ id: i, content: Array.from({ length: 10 }, (_, k) => `Entry ${i} sentence ${k} has quite a few distinct words in it.`).join(" ") }));
+    entries[19_999] = entry({ id: 19_999, content: `${S8} ${S8b} Nothing else here at all today.` });
+    const doc = card({ description: `${S8} ${S8b}`, character_book: { extensions: {}, entries } });
+    const t = Date.now();
+    const out = rule(ID).check(doc, "card", {});
+    expect(Date.now() - t).toBeLessThan(1500);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.message).toBe(`This sentence also appears in description: “${S8}” (and 1 more repeated sentence)`);
+  });
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ImportZone } from "../src/list/ImportZone.tsx";
 import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
@@ -51,8 +51,8 @@ describe("Import folder…", () => {
     expect(names).toEqual(["Ay", "Bee", "Dup"]);
     const problems = screen.getByRole("list", { name: "Import problems" });
     expect(within(problems).getByText(/a card folder — pack it with/).closest("li")!.textContent).toMatch(/lib\/Aria\.v4: a card folder — pack it with ccedit pack/);
-    expect(within(problems).getByText("broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
-    expect(within(problems).getByText("dup.json").closest("li")!.textContent).toMatch(/is already in the workspace/);
+    expect(within(problems).getByText("lib/broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
+    expect(within(problems).getByText("lib/dup.json").closest("li")!.textContent).toMatch(/is already in the workspace/);
     expect(folderInput().value).toBe("");
   });
 
@@ -92,7 +92,7 @@ describe("Import folder…", () => {
     await user.upload(folderInput(), [bad, card("lib/good.json", "Good")]);
     expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped");
     const problems = screen.getByRole("list", { name: "Import problems" });
-    expect(within(problems).getByText("bad.json").closest("li")!.textContent).toMatch(/couldn't be imported: it couldn't be read: the disk went away/);
+    expect(within(problems).getByText("lib/bad.json").closest("li")!.textContent).toMatch(/couldn't be imported: it couldn't be read: the disk went away/);
   });
 
   test("when the cards may not fit in storage, a dialog asks first: Stop imports nothing", async () => {
@@ -256,5 +256,61 @@ describe("overlapping imports and a lost lock", () => {
     await userEvent.setup().upload(folderInput(), manyFiles());
     expect((await screen.findByText(/^Stopped: /)).textContent).toBe("Stopped: this tab became read-only after 20 of 45 files. Imported 20 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("one import at a time, and notices that name the path", () => {
+  const paste = (text: string) => {
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+    act(() => void window.dispatchEvent(e));
+  };
+
+  test("a paste and the Import button during a folder import are ignored with a notice; the busy state stays", async () => {
+    const { workspace, user } = await setup();
+    const real = workspace.importFiles.bind(workspace);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => { await gate; return real(batch); });
+    await user.upload(folderInput(), Array.from({ length: 25 }, (_, i) => card(`many/c${String(i).padStart(2, "0")}.json`, `Card ${i}`)));
+    await screen.findByText("Importing 20 of 25…");
+    paste(JSON.stringify(v1Card("Pasted")));
+    fireEvent.change(screen.getByTestId("import-input"), { target: { files: [picked("x.json", encode(v1Card("Other")))] } });
+    await waitFor(() => expect(screen.getAllByText("An import is already running")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Import folder…" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("Importing 20 of 25…")).toBeTruthy();
+    act(() => release());
+    expect((await summary()).textContent).toBe("Imported 25 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect((await workspace.summaries()).map((s) => s.name)).not.toContain("Pasted");
+  });
+
+  test("the notice's Dismiss button has a proper label", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    await user.upload(folderInput(), [card("lib/a.json", "Ay")]);
+    await screen.findByRole("dialog", { name: "These cards may not fit" });
+    paste(JSON.stringify(v1Card("Pasted")));
+    await screen.findByText("An import is already running");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notice", hidden: true }));
+    expect(screen.queryByText("An import is already running")).toBeNull();
+  });
+
+  test("two files with one name in different folders: a failure names the right path", async () => {
+    const { workspace, user } = await setup();
+    await user.upload(folderInput(), [card("lib/a/card.json", "Ay"), picked("lib/b/card.json", "{ not json"), card("lib/c/card.json", "Cee")]);
+    expect((await summary()).textContent).toBe("Imported 2 cards; 0 already in the workspace; 1 failed; 0 other files skipped");
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(within(problems).getByText("lib/b/card.json")).toBeTruthy();
+    expect(within(problems).queryByText("lib/a/card.json")).toBeNull();
+    expect((await workspace.summaries()).map((s) => s.name).sort()).toEqual(["Ay", "Cee"]);
+  });
+
+  test("a duplicate is named by its path too", async () => {
+    const { workspace, user } = await setup();
+    await workspace.importFiles([{ name: "old.json", bytes: encode(v1Card("Dup")) }]);
+    await user.upload(folderInput(), [card("lib/a/card.json", "Ay"), picked("lib/b/card.json", encode(v1Card("Dup")))]);
+    await summary();
+    expect(within(screen.getByRole("list", { name: "Import problems" })).getByText("lib/b/card.json").closest("li")!.textContent).toMatch(/already in the workspace/);
   });
 });

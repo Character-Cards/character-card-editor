@@ -28,7 +28,8 @@ export const SORT_OPTIONS: readonly { key: SortKey; label: string }[] = [
   { key: "form", label: "Source form" },
 ];
 
-const byText = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const byText = collator.compare;
 const byId = (a: CardSummary, b: CardSummary): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const noCreator = (s: CardSummary): number => (s.creator.trim() === "" ? 1 : 0);
 

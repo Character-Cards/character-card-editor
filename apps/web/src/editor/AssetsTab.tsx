@@ -99,7 +99,7 @@ function dataBytes(uri: string): Uint8Array | undefined {
   }
 }
 
-interface Preview { url: string; bytes: Uint8Array | undefined }
+interface Preview { url: string; bytes: Uint8Array | undefined; type: string }
 
 /** Previews: a blob URL per asset that is a picture whose file the workspace has (data: pictures as they are; web
  * URLs are never loaded), with its bytes for the full-size view. Read again when the assets' files or the picture
@@ -118,7 +118,7 @@ function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number
       if (!live) return;
       setUrls(current.current.map((a) => {
         const uri = text(a.uri);
-        if (uri.startsWith("data:image/")) return { url: uri, bytes: dataBytes(uri) };
+        if (uri.startsWith("data:image/")) return { url: uri, bytes: dataBytes(uri), type: /^data:([^;,]+)/.exec(uri)?.[1] ?? "" };
         const picture = uri === "ccdefault:" && a.type === "icon";
         const type = picture ? "image/png" : mediaType(a.ext);
         if (!type.startsWith("image/")) return undefined;
@@ -126,7 +126,7 @@ function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number
         if (!file) return undefined;
         const url = URL.createObjectURL(new Blob([file as Uint8Array<ArrayBuffer>], { type }));
         made.push(url);
-        return { url, bytes: file };
+        return { url, bytes: file, type };
       }));
     }, () => undefined);
     return () => {
@@ -152,6 +152,9 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
 }) {
   const workspace = useWorkspace();
   const [viewing, setViewing] = useState(false);
+  // The picture went away (an undo, a removed file): the dialog closes and does not reopen when it comes back.
+  const hasBytes = preview?.bytes !== undefined;
+  useEffect(() => { if (!hasBytes) setViewing(false); }, [hasBytes]);
   const commitPlain = useFreshEdit(id);
   const commit: typeof commitPlain = (build, label) => { onNote(""); return commitPlain(build, label); };
   const { error, run: runPlain } = useRun();
@@ -190,7 +193,7 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
             </button>
           )}
         {preview?.bytes !== undefined && (
-          <PictureDialog open={viewing} onOpenChange={setViewing} bytes={preview.bytes} label={`${name} (${type || "asset"})`} />
+          <PictureDialog open={viewing} onOpenChange={setViewing} bytes={preview.bytes} type={preview.type} label={`${name} (${type || "asset"})`} />
         )}
       </div>
       <div className="asset-fields">

@@ -265,7 +265,7 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   **Creator** (cards with no creator last), **Problems** (most errors first, then most judgements to review) or
   **Source form**. Ties go by name. The choice is remembered in this browser; where storage is blocked (a private
   window) the list falls back to Name.
-- **Import folder…** reads a whole folder, read-only: every `.json`, `.png`, `.apng` and `.charx` file at any depth.
+- **Import folder…** reads a folder (it never writes to the folder): every `.json`, `.png`, `.apng` and `.charx` file at any depth.
   Dropping a folder anywhere does the same. Other files, hidden ones (any name starting with ".", such as `.git/` or
   `.DS_Store`) and card folders (a folder holding `ccedit-folder.json`, listed as "a card folder — pack it with
   `ccedit pack`") are skipped and counted. Cards are imported 20 at a time with a progress line and **Cancel**
@@ -279,7 +279,8 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
 - **SillyTavern World Info** exports (a lorebook whose `entries` is an object keyed by uid) are read as lorebooks,
   here and in the CLI (`inspect`, `validate`, `upgrade`): entries in SillyTavern's display order, each field under its
   V2 name or kept in the entry's `extensions` under SillyTavern's own name, so its settings become decorators as for
-  a SillyTavern character book. The list shows them as "st-world-info → V4 · lorebook".
+  a SillyTavern character book. A book with no `name` is named from `originalData.name`, else from the file's name
+  without its extension. The list shows them as "st-world-info → V4 · lorebook".
 - A newly typed licence URL must be `https` and needs an id. Variables whose value is not text are shown read-only
   in the Variables tab (edit them in Raw JSON).
 - A translation is **stale** whenever a fingerprint that differs from its base text exists (V4 §6.5), even when the
@@ -310,8 +311,7 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
 - **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
   icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
   sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which doesn't report
-  lazy-loading `data-src`)) in a
-  background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
+  lazy-loading `data-src`)) in a background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
   a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
   characters and the whole reply at 200,000 (output, match text and groups, at most 20 groups per match). Patterns

@@ -76,14 +76,30 @@ export const repeatedText: LintRule = {
   check(doc, kind) {
     const all = places(doc, kind);
     const out: Diagnostic[] = [];
+    // Entries are compared with fields, never with each other, and fields come first: so only field places are
+    // indexed (sentence → the field places holding it), and every place looks its sentences up once.
+    const fields = new Map<string, number[]>();
     all.forEach((later, j) => {
-      for (const earlier of all.slice(0, j)) {
-        if (earlier.entry && later.entry) continue;
-        const shared = [...later.sentences].filter(([key]) => earlier.sentences.has(key));
-        if (!shared.length) continue;
-        const more = shared.length - 1;
+      const shared = new Map<number, string[]>();
+      for (const [key, text] of later.sentences) {
+        for (const i of fields.get(key) ?? []) {
+          const list = shared.get(i);
+          if (list) list.push(text);
+          else shared.set(i, [text]);
+        }
+      }
+      for (const i of [...shared.keys()].sort((x, y) => x - y)) {
+        const texts = shared.get(i)!;
+        const more = texts.length - 1;
         out.push({ rule: ID, severity: "warning", path: later.path,
-          message: `This sentence also appears in ${earlier.label}: “${quote(shared[0]![1])}”${more ? ` (and ${more} more repeated sentence${more === 1 ? "" : "s"})` : ""}` });
+          message: `This sentence also appears in ${all[i]!.label}: “${quote(texts[0]!)}”${more ? ` (and ${more} more repeated sentence${more === 1 ? "" : "s"})` : ""}` });
+      }
+      if (!later.entry) {
+        for (const key of later.sentences.keys()) {
+          const list = fields.get(key);
+          if (list) list.push(j);
+          else fields.set(key, [j]);
+        }
       }
     });
     return out;

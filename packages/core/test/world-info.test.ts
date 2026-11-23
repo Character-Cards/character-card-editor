@@ -62,6 +62,9 @@ describe("worldInfoAsV2", () => {
     expect(rec.changes).toEqual([{
       id: "world-info:/data", step: "world-info", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. F.1",
       message: "Read as SillyTavern World Info (entries keyed by uid, ordered by displayIndex)",
+    }, {
+      id: "world-info:/data/name", step: "world-info", kind: "mechanical", path: "/data/name", before: undefined, after: "Saltmarsh", specRef: "§5",
+      message: "The World Info has no name; it is named from originalData.name.",
     }]);
   });
   test("order: displayIndex, then uid (numbers before other keys); no displayIndex goes last", () => {
@@ -83,7 +86,7 @@ describe("worldInfoAsV2", () => {
     const v2 = worldInfoAsV2({ name: "Book", entries: {}, extensions: { x: 1 } }, new Recorder());
     expect(v2).toEqual({ name: "Book", entries: [], extensions: { extensions: { x: 1 } } });
     expect((liftJson({ name: "Saltmarsh", entries: { 0: { uid: 0, content: "A" } } }).doc.data as JsonObject).name).toBe("Saltmarsh");
-    expect("name" in (liftJson(fixture()).doc.data as JsonObject)).toBe(false);
+    expect((liftJson(fixture()).doc.data as JsonObject).name).toBe("Saltmarsh");
   });
   test("a name that isn't text is read as absent, a loss kept in the book's extensions.ccedit.original", () => {
     const { doc, report } = liftJson({ name: 7, entries: {} });
@@ -174,7 +177,7 @@ describe("the lifted fixture", () => {
   test("the change record: world-info first, one Appendix F judgement per changed entry", () => {
     const { report } = liftJson(fixture());
     expect(report.changes[0]).toMatchObject({ step: "world-info", kind: "mechanical" });
-    expect(report.changes.filter((c) => c.step === "world-info")).toHaveLength(1);
+    expect(report.changes.filter((c) => c.step === "world-info")).toHaveLength(2);
     const f = report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry");
     expect(f.map((c) => [c.kind, c.path])).toEqual([0, 1, 2, 3, 4].map((i) => ["judgement", `/data/entries/${i}`]));
     expect(f[4]!.message).toMatch(/extensions.position 7 has no V4 equivalent/);
@@ -238,5 +241,40 @@ describe("nothing lost (property)", () => {
       }
       if (typeof raw.caseSensitive === "boolean" && e.case_sensitive !== raw.caseSensitive) throw new Error("case_sensitive");
     }), { numRuns: 300 });
+  });
+});
+
+describe("a foreign extensions.ccedit on an entry that has another loss too", () => {
+  const lost = (doc: JsonObject) => ((extOf(entriesOf(doc)[0]!).ccedit as JsonObject).original as JsonObject);
+  test("a non-object ccedit is kept with the other originals and recorded", () => {
+    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: "yes", extensions: { ccedit: "foreign" } } } });
+    expect(lost(doc)).toEqual({ "/extensions/ccedit": "foreign", "/disable": "yes" });
+    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/extensions/ccedit")).toMatchObject({ kind: "loss", before: "foreign" });
+  });
+  test("a non-object ccedit.original is kept with the other originals and recorded", () => {
+    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: 3, extensions: { ccedit: { original: "orig-str" } } } } });
+    expect(lost(doc)).toEqual({ "/extensions/ccedit/original": "orig-str", "/disable": 3 });
+    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/extensions/ccedit/original")).toMatchObject({ kind: "loss", before: "orig-str" });
+  });
+});
+
+describe("a book with no name of its own", () => {
+  const nameOf = (doc: JsonObject) => (doc.data as JsonObject).name;
+  test("a top-level name wins", () => {
+    expect(nameOf(liftJson({ name: "Top", originalData: { name: "Orig" }, entries: {} }, { fileName: "f.json" }).doc)).toBe("Top");
+  });
+  test("then originalData.name, recorded as a mechanical change", () => {
+    const { doc, report } = liftJson({ originalData: { name: "Orig" }, entries: {} }, { fileName: "f.json" });
+    expect(nameOf(doc)).toBe("Orig");
+    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/name")).toMatchObject({ kind: "mechanical", after: "Orig" });
+  });
+  test("then the file's name without its extension; a non-string originalData.name is skipped", () => {
+    const { doc, report } = liftJson({ originalData: { name: 5 }, entries: {} }, { fileName: "dir/Salt Marsh.v2.json" });
+    expect(nameOf(doc)).toBe("Salt Marsh.v2");
+    expect(report.changes.find((c) => c.path === "/data/name" && c.kind === "mechanical")?.message).toMatch(/file name/);
+  });
+  test("a name that isn't text still falls back; no file name and no originalData leaves it absent", () => {
+    expect(nameOf(liftJson({ name: 7, entries: {} }, { fileName: "b.json" }).doc)).toBe("b");
+    expect(nameOf(liftJson({ entries: {} }).doc)).toBeUndefined();
   });
 });

@@ -185,3 +185,34 @@ describe("from the Assets tab", () => {
     expect(await screen.findByRole("dialog", { name: "main (icon)" })).toBeTruthy();
   });
 });
+
+describe("media type and a vanished picture", () => {
+  test("a known type is used as given, so an SVG with a BOM or a late <svg> still shows", () => {
+    const svg = new TextEncoder().encode(`\uFEFF<?xml version="1.0"?>${" ".repeat(600)}<svg xmlns="http://www.w3.org/2000/svg"/>`);
+    expect(pictureType(svg)).toBe("");
+    render(<PictureDialog open bytes={svg} type="image/svg+xml" label="Vector" onOpenChange={() => undefined} />);
+    expect(made.at(-1)!.type).toBe("image/svg+xml");
+  });
+
+  test("without a known type the first bytes decide", () => {
+    render(<PictureDialog open bytes={png()} label="Sniffed" onOpenChange={() => undefined} />);
+    expect(made.at(-1)!.type).toBe("image/png");
+  });
+
+  test("the Assets tab's dialog does not reopen by itself after the picture goes away and comes back (undo)", async () => {
+    const workspace = await openWorkspace();
+    const doc = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Pic" } };
+    const id = (await workspace.importFiles([{ name: "pic.png", bytes: png(doc) }])).imported[0]!;
+    await workspace.addAsset(id, { name: "dot.png", bytes: png(), type: "emotion" });
+    await renderWithWorkspace(workspace, <AssetsTab id={id} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "View dot full size" }));
+    await screen.findByRole("dialog", { name: "dot (emotion)" });
+    // A file name with a non-picture extension: no preview any more (the row itself stays).
+    await workspace.edit(id, [{ op: "add", path: "/data/assets/1/ext", value: "txt" }], "Not a picture");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await workspace.undo(id);
+    await screen.findByRole("button", { name: "View dot full size" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

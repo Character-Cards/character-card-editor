@@ -35,3 +35,9 @@ test("upgrade writes a V4 lorebook that validates and re-reads with nothing to c
   expect(v.code).toBe(0);
   expect(v.out).toContain("ok");
 });
+
+test("inspect says losses, not losss", async () => {
+  const text = await cliKeeping([fixture], "inspect", fixture);
+  expect(text.out).toMatch(/\d+ losses/);
+  expect(text.out).not.toContain("losss");
+});
