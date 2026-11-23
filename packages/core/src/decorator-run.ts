@@ -74,11 +74,11 @@ export function formatLine(line: Omit<DecoratorLine, "raw">): string {
 const sameArgs = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** The line with new arguments. Unchanged arguments give the line back as it is (its raw text kept); otherwise
- * `raw` becomes formatLine(...), with the extra `@` when the line is a fallback. */
+ * `raw` becomes formatLine(...), with the extra `@` when the line is a fallback and the `\r` of a CRLF line kept. */
 export function editLine(line: DecoratorLine, args: string[]): DecoratorLine {
   if (sameArgs(line.args, args)) return line;
   const next = { ...line, args: [...args] };
-  return { ...next, raw: (isFallback(line.raw) ? "@" : "") + formatLine(next) };
+  return { ...next, raw: (isFallback(line.raw) ? "@" : "") + formatLine(next) + (line.raw.endsWith("\r") ? "\r" : "") };
 }
 
 /** The entry's text as an application uses it (§9.1): the body without the empty lines directly after the run. */
@@ -87,16 +87,37 @@ export function bodyText(run: DecoratorRun): string {
   return run.body.replace(/^\n(?:[ \t]*\r?\n)*/, "").replace(/^[ \t]*\r?$/, "");
 }
 
-/** The run with `text` as the entry's text, keeping the empty lines that separated the old text from the run. */
+const GAP = /^\n(?:[ \t]*\r?\n)*/;
+const flatLines = (lines: DecoratorLine[]): DecoratorLine[] => lines.flatMap((l) => [l, ...flatLines(l.fallbacks)]);
+const usesCrlf = (run: DecoratorRun) => flatLines(run.lines).some((l) => l.raw.endsWith("\r")) || run.body.includes("\r\n");
+
+/** The run with `text` as the entry's text, keeping the empty lines that separated the old text from the run.
+ * Text that starts with `@@` always gets an empty line before it, so it stays text (§9.1). */
 export function withBodyText(run: DecoratorRun, text: string): DecoratorRun {
-  if (run.lines.length === 0) return { lines: run.lines, body: text };
+  if (run.lines.length === 0) return { lines: run.lines, body: text.startsWith("@@") ? `\n${text}` : text };
   if (text === "") return { lines: run.lines, body: "" };
-  const gap = /^\n(?:[ \t]*\r?\n)*/.exec(run.body)?.[0];
-  return { lines: run.lines, body: (gap ?? "\n\n") + text };
+  const crlf = usesCrlf(run);
+  const own = GAP.exec(run.body)?.[0];
+  let gap = own !== undefined && (own.indexOf("\n", 1) >= 0 || bodyText(run) !== "") ? own : crlf ? "\n\r\n" : "\n\n";
+  if (text.startsWith("@@") && gap.indexOf("\n", 1) < 0) gap += crlf ? "\r\n" : "\n";
+  return { lines: run.lines, body: gap + text };
 }
 
-/** The run with other decorator lines. Removing the last one also drops the empty lines that followed the run. */
+const withCr = (line: DecoratorLine): DecoratorLine => ({
+  ...line, raw: line.raw.endsWith("\r") ? line.raw : `${line.raw}\r`,
+});
+
+/** The run with other decorator lines. Removing the last one also drops the empty lines that followed the run;
+ * text that then starts with `@@` keeps an empty line before it. In CRLF content, lines new to the run get `\r\n`. */
 export function withLines(run: DecoratorRun, lines: DecoratorLine[]): DecoratorRun {
-  if (lines.length === 0) return { lines, body: bodyText(run) };
-  return { lines, body: run.body };
+  if (lines.length === 0) {
+    const text = bodyText(run);
+    return { lines, body: text.startsWith("@@") ? `\n${text}` : text };
+  }
+  const crlf = usesCrlf(run);
+  const body = run.lines.length > 0 || run.body === "" ? run.body : `${crlf ? "\n\r\n" : "\n\n"}${run.body}`;
+  if (!crlf) return { lines, body };
+  const old = new Set(flatLines(run.lines).map((l) => l.raw));
+  const fix = (l: DecoratorLine): DecoratorLine => ({ ...(old.has(l.raw) ? l : withCr(l)), fallbacks: l.fallbacks.map(fix) });
+  return { lines: lines.map(fix), body };
 }

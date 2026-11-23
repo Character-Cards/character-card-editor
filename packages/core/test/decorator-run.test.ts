@@ -157,3 +157,46 @@ describe("body helpers", () => {
     expect(serializeRun(withLines(parseRun("@@depth 1\n\nText"), []))).toBe("Text");
   });
 });
+
+describe("body helpers keep entry text text (§9.1) and the run's line endings", () => {
+  test("removing the last line, or writing a text that starts with @@", () => {
+    const a = serializeRun(withLines(parseRun("@@depth 2\n\n@@role system\nText"), []));
+    expect(parseRun(a).lines).toEqual([]);
+    const b = serializeRun(withBodyText(parseRun("@@depth 2\nOld"), "@@role user\nx"));
+    expect(parseRun(b).lines.map((l) => l.name)).toEqual(["depth"]);
+    expect(bodyText(parseRun(b))).toBe("@@role user\nx");
+  });
+  test("CRLF: edited and added lines are written with \\r\\n", () => {
+    const run = parseRun("@@depth 2\r\n@@role system\r\n\r\nText\r\n");
+    const edited = withLines(run, [editLine(run.lines[0]!, ["4"]), run.lines[1]!, ...parseRun("@@activate").lines]);
+    expect(serializeRun(edited)).toBe("@@depth 4\r\n@@role system\r\n@@activate\r\n\r\nText\r\n");
+    expect(serializeRun(withLines(parseRun("Text\r\nmore"), parseRun("@@depth 1").lines))).toBe("@@depth 1\r\n\r\nText\r\nmore");
+    expect(serializeRun(withBodyText(parseRun("@@depth 2\r\n"), "New"))).toBe("@@depth 2\r\n\r\nNew");
+  });
+
+  const lineArb = fc.constantFrom("@@depth 2", "@@role system", "@@activate", "@@@dont_activate", "@@myapp x", "@@additional_keys a,b");
+  const textArb = fc.string().filter((s) => !/^\s*\n/.test(s) && !/^[ \t]*\r?$/.test(s) && !s.startsWith("\n"));
+  const contentArb = fc.tuple(fc.array(fc.oneof(lineArb, textArb, fc.constantFrom("", "@@x")), { maxLength: 8 }), fc.constantFrom("\n", "\r\n"))
+    .map(([ls, eol]) => ls.join(eol));
+  const linesArb = fc.array(lineArb, { maxLength: 4 }).map((ls) => parseRun(ls.join("\n")).lines);
+  const view = (ls: DecoratorLine[]): unknown => ls.map((l) => [l.kind, l.name, l.args, view(l.fallbacks)]);
+
+  test("withLines re-parses to the same lines and text", () => {
+    fc.assert(fc.property(contentArb, linesArb, (c, lines) => {
+      const run = parseRun(c);
+      const back = parseRun(serializeRun(withLines(run, lines)));
+      expect(view(back.lines)).toEqual(view(lines));
+      const text = bodyText(run);
+      if (lines.length > 0 && run.lines.length === 0 && /^\s*\n/.test(text)) return; // leading empty lines of bare text are not text
+      expect(bodyText(back)).toBe(lines.length === 0 && text.startsWith("@@") ? `\n${text}` : text);
+    }), { numRuns: 1500 });
+  });
+  test("withBodyText re-parses to the same lines and the new text", () => {
+    fc.assert(fc.property(contentArb, fc.oneof(textArb, textArb.map((t) => `@@${t}`)), (c, text) => {
+      const run = parseRun(c);
+      const back = parseRun(serializeRun(withBodyText(run, text)));
+      expect(view(back.lines)).toEqual(view(run.lines));
+      if (run.lines.length > 0) expect(bodyText(back)).toBe(text);
+    }), { numRuns: 1500 });
+  });
+});
