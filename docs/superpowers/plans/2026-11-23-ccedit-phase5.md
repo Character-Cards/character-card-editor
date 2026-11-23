@@ -82,3 +82,22 @@ export function withImage(binaries: Binaries, bytes: Uint8Array, fileName: strin
 - Task 1 is written from master (`8ff0f47`) in parallel with Task 0; Tasks 2–5 build on both.
 - Task 3 uses Task 1's `readImageOption` / `withImage` for `pack --image` exactly as `upgrade`/`export` do.
 - Task 5 owns every README edit (the "Card folders" section with the layout, `--image`, `diff`, `unpack`/`pack`) and the main §13 phase 5 entry; earlier tasks leave the README alone.
+
+## Contract additions from Tasks 0-1 (accepted)
+
+- Task 0: `card.json` holds `"character_book": {"$file": "lorebook/book.json"}` — the one marker in a non-string place.
+  Every file under `assets/` is a binary and never `stray-file` (CHARX keeps unreferenced embedded files). `unpackCard`
+  throws `FolderError` (existing codes) for a document a folder can't hold exactly — a `"$file"` key anywhere, a book
+  with its own `order` key, entries without an id or with duplicate ids/folders, an `embeded://` URI with no file,
+  unsafe/ambiguous asset keys — so the CLI catches it per card. Lone-surrogate strings stay inline; empty prose strings
+  get files; empty greeting arrays get no folder; greetings are `greetings/{alternate,group}/NNN.md`.
+- Task 0 (controller rulings): `packFolder` and `folderDigest` ignore every path with a segment starting with "."
+  (`.git/`, `.DS_Store`, swap files); `unpackCard` never writes one (asset keys with a dot segment → `bad-marker`).
+  Entry ids equal ignoring case both use the hashed `e-<16 hex>` folder; unpack refuses paths equal ignoring case
+  (`bad-marker`); pack reports them as `duplicate-id` inside `entries/<folder>/`, `stray-file` elsewhere.
+- Task 1: `image.ts` also exports `pictureRefusal(doc, kind, binaries, format, target)`: `--image` fails that card
+  before planning when the output can't hold the picture (JSON output, a lorebook, `--format same` on a JSON card, CHARX
+  without a `ccdefault:` icon), telling the user to use `--format png`. Card count for the one-card rule = card files
+  found after skipping earlier ccedit outputs (directories and `-r` included), checked before any input is read.
+  "replaced" = the card already had `binaries.image`. Task 2 skips `pictureRefusal` for `--format folder` and passes the
+  pictured binaries to `unpackCard`; Task 3 calls `pictureRefusal` for `pack --image`.
