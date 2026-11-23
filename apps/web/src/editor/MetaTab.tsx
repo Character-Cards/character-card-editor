@@ -1,10 +1,10 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { dictOf, getAt, isObject, listed, pointer, type Json } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { BufferedCodeField } from "../code/BufferedCodeField.tsx";
 import { useRun } from "../panels/useRun.ts";
-import { useCard, useLock } from "../state/WorkspaceContext.tsx";
+import { useCard, useFlushRegistry, useLock } from "../state/WorkspaceContext.tsx";
 import { ChipInput, Field, SelectInput, TextInput } from "./fields.tsx";
 import { setIn } from "./ops.ts";
 import { useFreshEdit } from "./useFreshEdit.ts";
@@ -65,6 +65,10 @@ export function MetaTab({ id }: { id: CardId }) {
   const [removing, setRemoving] = useState<string | undefined>();
   const [customError, setCustomError] = useState<string | undefined>();
   const [licenseNote, setLicenseNote] = useState<string | undefined>();
+  // A valid https URL typed while the id was empty: held, and committed with the id once that lands.
+  const heldUrl = useRef<string | undefined>(undefined);
+  const { register } = useFlushRegistry();
+  useEffect(() => register(async () => {}, () => { heldUrl.current = undefined; }, () => false), [register]);
   if (!record) return <p role="status">Loading…</p>;
   const data = dictOf(record.card.data);
   const field = (...segs: string[]) => pointer("data", ...segs);
@@ -87,9 +91,19 @@ export function MetaTab({ id }: { id: CardId }) {
     const lic = dictOf(getAt(card, field("license")));
     const next: Record<string, Json> = { ...lic, [key]: v };
     if (v === "") delete next[key];
+    if (key === "url") heldUrl.current = undefined;
+    const held = key === "id" && v !== "" && lic.url === undefined ? heldUrl.current : undefined;
     if (key === "url" && v !== "" && !v.startsWith("https://")) { setLicenseNote("The licence URL must start with https://"); return []; }
-    if (Object.keys(next).length > 0 && typeof next.id !== "string") { setLicenseNote("A licence needs an id."); return []; }
+    if (Object.keys(next).length > 0 && typeof next.id !== "string") {
+      if (key === "url") heldUrl.current = v;
+      setLicenseNote("A licence needs an id.");
+      return [];
+    }
     setLicenseNote(undefined);
+    if (held !== undefined) {
+      heldUrl.current = undefined;
+      return setIn(card, ["data", "license"], { ...next, url: held });
+    }
     return setIn(card, ["data", "license", key], orUndefined(v));
   }, key === "id" ? "Edit licence" : "Edit licence URL");
 

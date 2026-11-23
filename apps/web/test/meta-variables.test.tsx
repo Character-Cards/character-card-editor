@@ -109,6 +109,16 @@ describe("Meta & rating tab", () => {
     expect(workspace.canUndo(id)).toBe(false);
   });
 
+  test("a URL typed before the id lands with it in one undo step", async () => {
+    const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
+    await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "https://x.test");
+    await user.type(screen.getByRole("textbox", { name: "Licence (SPDX id)" }), "MIT");
+    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT", url: "https://x.test" }));
+    await workspace.undo(id);
+    expect(await at(workspace, id, "/data/license")).toBeUndefined();
+  });
+
   test("clearing the id while a URL remains is refused", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT", url: "https://x.test" } });
     await user.clear(await screen.findByRole("textbox", { name: "Licence (SPDX id)" }));
