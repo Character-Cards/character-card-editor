@@ -177,7 +177,8 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     planned = await planOutputs(guard, targets, opts.force);
   } catch (e) {
     if (e instanceof SafetyError) {
-      const earlier = e.message.includes("is an input") && guard.inputs.some((i) => OUTPUT_NAME.test(basename(i.path)));
+      // Only card inputs count: the decisions file is guarded as an input too, but it is never a card to leave out.
+      const earlier = e.message.includes("is an input") && files.some((f) => OUTPUT_NAME.test(basename(f)));
       return fail(`refusing to run, nothing was written:\n${e.message}${earlier ? "\nSome inputs are earlier ccedit outputs (named <name>.<target>.<ext>); leave them out of the inputs or use another -o folder." : ""}`);
     }
     const message = readFailure(e);

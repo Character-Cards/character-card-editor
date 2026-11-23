@@ -69,4 +69,14 @@ describe("upgrade --decisions", () => {
     expect(r.err).toMatch(/nothing was written/);
     expect(await readdir(w.root)).toEqual(["decisions.json", "in"]);
   });
+
+  test("a decisions file named like an output gets no 'earlier ccedit outputs' hint", async () => {
+    const w = await workspace();
+    const file = join(w.root, "old.v4.json");
+    await writeFile(file, JSON.stringify({ tool: "ccedit", version: 1, decisions: {} }));
+    const r = await cliKeeping([...all(w), file], "upgrade", w.files.plain, "-o", w.outDir, "--decisions", file, "--report", file);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/old\.v4\.json: is an input/);
+    expect(r.err).not.toMatch(/earlier ccedit outputs/);
+  });
 });

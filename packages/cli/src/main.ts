@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { CORE_VERSION } from "@ccedit/core";
 import type { Io } from "./io.ts";
 import { inspect } from "./commands/inspect.ts";
 import { exportCommand } from "./commands/export.ts";
 import { upgrade } from "./commands/upgrade.ts";
 import { validate } from "./commands/validate.ts";
+import { CLI_VERSION } from "./version.ts";
 
 const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade, export: exportCommand };
 
@@ -21,7 +21,7 @@ Run "ccedit <command> --help" for a command's options.`;
 export async function run(argv: readonly string[], io: Io): Promise<number> {
   const [command] = argv;
   if (command === "--version" || command === "-v") {
-    io.out(`${CORE_VERSION}\n`);
+    io.out(`${CLI_VERSION}\n`);
     return 0;
   }
   if (command === undefined || command === "--help" || command === "-h") {

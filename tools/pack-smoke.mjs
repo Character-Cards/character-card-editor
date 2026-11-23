@@ -1,0 +1,102 @@
+// `pnpm pack-smoke` (phase 4 §5.4): pack the CLI as npm would publish it, install the tarball offline into a fresh
+// project, and run the installed `ccedit` on a fixture PNG. Exits non-zero with a reason on the first failure and
+// keeps the temp folder for a look; removes it on success. Uses no network: the package has no dependencies.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const cliDir = join(root, "packages/cli");
+/** §5.2's `files`, plus the package.json npm always packs. */
+const EXPECTED_FILES = ["package/LICENSE", "package/README.md", "package/dist/ccedit.js", "package/dist/ccedit.js.map", "package/package.json"];
+
+const tmp = await mkdtemp(join(tmpdir(), "ccedit-pack-smoke-"));
+function fail(message) {
+  console.error(`pack-smoke: FAILED: ${message}\n(temp folder kept: ${tmp})`);
+  process.exit(1);
+}
+/** Runs a command; fails the smoke test unless it exits with `code`. Returns stdout. */
+function run(cmd, args, cwd, code = 0) {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  if (r.error) fail(`${cmd} ${args.join(" ")}: ${r.error.message}`);
+  if (r.status !== code) fail(`${cmd} ${args.join(" ")} exited ${r.status}, expected ${code}\n${r.stdout}${r.stderr}`);
+  return r.stdout;
+}
+const step = (m) => console.log(`pack-smoke: ${m}`);
+
+// A 1×1 PNG carrying the golden V2 card in a `chara` tEXt chunk, the way V2 cards are stored.
+function chunk(type, data) {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "latin1");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+async function fixturePng() {
+  const card = await readFile(join(root, "fixtures/golden/inputs/v2-card.json"));
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    chunk("tEXt", Buffer.concat([Buffer.from("chara\0", "latin1"), Buffer.from(card.toString("base64"), "latin1")])),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+async function fingerprint(path) {
+  return { sha256: createHash("sha256").update(await readFile(path)).digest("hex"), mtimeMs: (await stat(path)).mtimeMs };
+}
+
+// 1. Pack (prepack bundles dist/ccedit.js); the tarball holds exactly the published files.
+const packDir = join(tmp, "pack");
+await mkdir(packDir);
+run("pnpm", ["pack", "--pack-destination", packDir], cliDir);
+const tarballs = (await readdir(packDir)).filter((n) => n.endsWith(".tgz"));
+if (tarballs.length !== 1) fail(`expected one tarball, found ${JSON.stringify(tarballs)}`);
+const tarball = join(packDir, tarballs[0]);
+const listed = run("tar", ["-tzf", tarball], packDir).split("\n").filter(Boolean).sort();
+if (JSON.stringify(listed) !== JSON.stringify(EXPECTED_FILES)) fail(`tarball files ${JSON.stringify(listed)}, expected ${JSON.stringify(EXPECTED_FILES)}`);
+const packed = JSON.parse(run("tar", ["-xOzf", tarball, "package/package.json"], packDir));
+if (packed.dependencies && Object.keys(packed.dependencies).length) fail(`the package has runtime dependencies: ${JSON.stringify(packed.dependencies)}`);
+if (packed.license !== "GPL-3.0-or-later") fail(`license is ${packed.license}`);
+step(`packed ${tarballs[0]}: ${listed.join(", ")}`);
+
+// 2. Install the tarball offline into a fresh project.
+const project = join(tmp, "project");
+await mkdir(project);
+await writeFile(join(project, "package.json"), JSON.stringify({ name: "ccedit-pack-smoke", version: "0.0.0", private: true }));
+run("npm", ["install", "--offline", "--no-audit", "--no-fund", "--loglevel=error", tarball], project);
+const ccedit = join(project, "node_modules/.bin/ccedit");
+step("installed offline");
+
+// 3. Run the installed bin (its shebang, not `node <file>`).
+const version = run(ccedit, ["--version"], project).trim();
+if (version !== packed.version) fail(`--version printed ${version}, the package is ${packed.version}`);
+const work = join(tmp, "work");
+await mkdir(work);
+const input = join(work, "two.png");
+await writeFile(input, await fixturePng());
+const before = await fingerprint(input);
+const inspected = run(ccedit, ["inspect", input], work);
+if (!/form\s+v2/.test(inspected)) fail(`inspect did not report a V2 card:\n${inspected}`);
+const up = join(tmp, "up");
+run(ccedit, ["upgrade", input, "-o", up, "--guesses", "accept"], work);
+const upgraded = join(up, "two.v4+v31.png");
+const ex = join(tmp, "ex");
+run(ccedit, ["export", upgraded, "-o", ex, "--format", "json", "--target", "v4"], work);
+const exported = join(ex, "two.v4+v31.v4.json");
+step(`inspect, upgrade and export ran (version ${version})`);
+
+// 4. The input is untouched; the outputs validate.
+const after = await fingerprint(input);
+if (JSON.stringify(after) !== JSON.stringify(before)) fail(`the input changed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+run(ccedit, ["validate", upgraded, exported], work);
+step("input unchanged (sha256 and mtime); outputs validate");
+
+await rm(tmp, { recursive: true, force: true });
+step("OK");

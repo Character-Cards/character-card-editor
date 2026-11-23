@@ -12,7 +12,8 @@
     "build:web": "pnpm --filter @ccedit/web run build",
     "build:offline": "pnpm --filter @ccedit/web run build:offline",
     "e2e": "pnpm build:web && pnpm build:offline && playwright test",
-    "release-check": "pnpm build && pnpm typecheck && pnpm build:web && pnpm build:offline && pnpm test && playwright test",
+    "release-check": "pnpm build && pnpm typecheck && pnpm build:web && pnpm build:offline && pnpm test && pnpm pack-smoke && playwright test",
+    "pack-smoke": "node tools/pack-smoke.mjs",
     "golden": "python3 -I -B tools/golden/gen_golden.py",
     "vendor-schemas": "node tools/vendor-schemas.mjs"
   },

@@ -2,9 +2,14 @@
   "name": "@ccedit/cli",
   "version": "0.1.0",
   "license": "GPL-3.0-or-later",
+  "description": "Convert, validate and inspect character cards (V2, V3, V3.1, V4) without ever touching the originals",
   "type": "module",
   "engines": { "node": ">=26" },
-  "bin": { "ccedit": "./dist/main.js" },
-  "files": ["dist"],
-  "dependencies": { "@ccedit/core": "workspace:*" }
+  "bin": { "ccedit": "./dist/ccedit.js" },
+  "files": ["dist/ccedit.js", "dist/ccedit.js.map", "README.md", "LICENSE"],
+  "scripts": { "prepack": "node bundle.mjs" },
+  "devDependencies": {
+    "@ccedit/core": "workspace:*",
+    "esbuild": "0.28.0"
+  }
 }
