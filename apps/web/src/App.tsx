@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EditorLock, Workspace, type LockChannel } from "@ccedit/workspace";
-import { WorkspaceProvider, broadcastLockChannel, useCard, useSelection } from "./state/WorkspaceContext.tsx";
+import { WorkspaceProvider, broadcastLockChannel, pageLock, useCard, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
 import { Columns } from "./layout/Columns.tsx";
 import { StatusBar } from "./layout/StatusBar.tsx";
@@ -36,7 +36,7 @@ export function App({ workspace: given, lock: givenLock }: AppProps) {
         if (givenLock !== undefined) lock = givenLock;
         else {
           channel = broadcastLockChannel("ccedit-lock");
-          lock = new EditorLock(channel, { beforeHandOver: async () => { await flushRef.current?.(); await workspace.flush(); } });
+          lock = pageLock(workspace, flushRef, channel);
         }
         setOpened({ workspace, lock });
       } catch (e) {

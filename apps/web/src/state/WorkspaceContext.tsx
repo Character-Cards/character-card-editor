@@ -1,7 +1,8 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PatchOp } from "@ccedit/core";
+import { EditorLock } from "@ccedit/workspace";
 import type {
-  CardId, CardRecord, CardSummary, EditorLock, LockChannel, LockState, SaveState, StorageMode, Workspace,
+  CardId, CardRecord, CardSummary, EditorLockOptions, LockChannel, LockState, SaveState, StorageMode, Workspace,
 } from "@ccedit/workspace";
 import type { EditorTab, Selection } from "./selection.ts";
 
@@ -17,6 +18,19 @@ export function broadcastLockChannel(name: string): LockChannel {
   };
   bc.onmessage = (e: MessageEvent) => channel.onmessage?.({ data: e.data });
   return channel;
+}
+
+/** The page's editing lock: before handing over, buffered field drafts are committed, then pending autosaves written. */
+export function pageLock(
+  workspace: Workspace,
+  flushRef: { current: (() => Promise<void>) | null },
+  channel: LockChannel,
+  options: Partial<EditorLockOptions> = {},
+): EditorLock {
+  return new EditorLock(channel, {
+    ...options,
+    beforeHandOver: async () => { await flushRef.current?.(); await workspace.flush(); },
+  });
 }
 
 export interface SelectionApi extends Selection {

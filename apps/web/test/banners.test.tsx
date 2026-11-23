@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
-import { EditorLock, MemoryStore, Workspace } from "@ccedit/workspace";
+import { MemoryStore, Workspace, type CardId } from "@ccedit/workspace";
 import { App } from "../src/App.tsx";
 import { NEWER_BANNER } from "../src/banners/StorageBanner.tsx";
 import { ErrorBoundary } from "../src/ErrorBoundary.tsx";
 import { Columns } from "../src/layout/Columns.tsx";
-import { WorkspaceProvider, broadcastLockChannel, useFlushRegistry } from "../src/state/WorkspaceContext.tsx";
+import { WorkspaceProvider, broadcastLockChannel, pageLock, useFlushRegistry } from "../src/state/WorkspaceContext.tsx";
 import { importCard, openWorkspace, testLock, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
@@ -139,19 +139,52 @@ describe("losing the lock", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
-  test("on a hand-over, pending edits are written before the other tab becomes the editor", async () => {
+  /** A page lock (as App builds it) over a unique channel, a provider around a probe field, and a rival lock. */
+  async function handOverSetup(register: (workspace: Workspace, id: CardId) => { commit: () => Promise<void>; discard: () => void }) {
     const store = new MemoryStore();
     const workspace = await Workspace.open({ store, autosaveMs: 60_000 });
     const id = await importCard(workspace, v2Card());
-    render(<App workspace={workspace} />); // the page's own lock over BroadcastChannel("ccedit-lock")
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false), { timeout: 8000 });
-    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Pending" }], "Rename");
-    expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Aria");
-    const other = new EditorLock(broadcastLockChannel("ccedit-lock"), { heartbeatMs: 20, timeoutMs: 60 });
+    const flushRef: { current: (() => Promise<void>) | null } = { current: null };
+    const name = `ccedit-lock-handover-${Math.random()}`;
+    const channel = broadcastLockChannel(name);
+    const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 60 });
+    const { commit, discard } = register(workspace, id);
+    function Probe() {
+      const { register: reg } = useFlushRegistry();
+      useEffect(() => reg(commit, discard), [reg]);
+      return null;
+    }
+    render(<WorkspaceProvider workspace={workspace} lock={mine} flushRef={flushRef}><Probe /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    const other = testLock(name);
     await other.start();
+    const stored = async () => ((await store.getRecord(id))!.card as { data: { name: string } }).data.name;
+    return { workspace, id, other, stored, channel };
+  }
+
+  test("on a hand-over, a pending edit is written before the other tab becomes the editor", async () => {
+    const { workspace, id, other, stored, channel } = await handOverSetup(() => ({ commit: async () => undefined, discard: () => undefined }));
+    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Pending" }], "Rename");
+    expect(await stored()).toBe("Aria");
     other.takeOver();
     await waitFor(() => expect(other.state).toBe("editor"));
-    expect(((await store.getRecord(id))!.card as { data: { name: string } }).data.name).toBe("Pending");
-    other.stop();
+    expect(await stored()).toBe("Pending");
+    channel.close();
+  });
+
+  test("on a hand-over, a buffered draft is committed (and written) before it is discarded", async () => {
+    const order: string[] = [];
+    const { id, other, stored, channel } = await handOverSetup((workspace, cardId) => ({
+      commit: async () => { order.push("commit"); await workspace.edit(cardId, [{ op: "add", path: "/data/name", value: "Draft" }], "Rename"); },
+      discard: () => { order.push("discard"); },
+    }));
+    expect(id).toBeDefined();
+    expect(await stored()).toBe("Aria");
+    other.takeOver();
+    await waitFor(() => expect(other.state).toBe("editor"));
+    expect(await stored()).toBe("Draft");
+    await waitFor(() => expect(order).toContain("discard"));
+    expect(order).toEqual(["commit", "discard"]);
+    channel.close();
   });
 });
