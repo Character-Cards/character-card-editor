@@ -1,0 +1,45 @@
+import type { Binaries } from "@ccedit/core";
+import type { CardId, CardRecord, CardSummary, OriginalRecord, StorageMode, StoredCard } from "./types.ts";
+
+/**
+ * Where cards rest. Every method resolves with copies: changing a returned object never changes what is stored.
+ * - putCard writes the record, the original and the binaries in one transaction, replacing anything stored under
+ *   the same id (including binaries the new card no longer has). If it fails, nothing of it is stored.
+ * - putRecord writes only the card record (the autosave path).
+ * - replaceCard writes the record and replaces all binaries in one transaction; the original is not touched.
+ * - remove deletes record, original and binaries of each id; unknown ids are ignored.
+ */
+export interface Store {
+  readonly mode: StorageMode;
+  /** True when the store can be read but not written (an IndexedDB database from a newer app version). */
+  readonly readOnly: boolean;
+  listSummaries(): Promise<CardSummary[]>;
+  getRecord(id: CardId): Promise<CardRecord | undefined>;
+  getOriginal(id: CardId): Promise<OriginalRecord | undefined>;
+  getBinaries(id: CardId): Promise<Binaries>;
+  findBySha256(sha256: string): Promise<CardId | undefined>;
+  putCard(card: StoredCard): Promise<void>;
+  putRecord(record: CardRecord): Promise<void>;
+  replaceCard(record: CardRecord, binaries: Binaries): Promise<void>;
+  remove(ids: CardId[]): Promise<void>;
+  usage(): Promise<{ used: number; quota: number } | undefined>;
+}
+
+/** The binaries key of the stripped source picture; asset keys are their URIs ("embeded://…", "__asset:…"). */
+export const IMAGE_KEY = "image";
+
+/** Binaries as [key, bytes] pairs, the picture under IMAGE_KEY. */
+export function binaryEntries(binaries: Binaries): [string, Uint8Array][] {
+  const out: [string, Uint8Array][] = binaries.image ? [[IMAGE_KEY, binaries.image]] : [];
+  return [...out, ...Object.entries(binaries.assets)];
+}
+
+/** The inverse of binaryEntries. */
+export function binariesFrom(entries: Iterable<[string, Uint8Array]>): Binaries {
+  const binaries: Binaries = { assets: {} };
+  for (const [key, bytes] of entries) {
+    if (key === IMAGE_KEY) binaries.image = bytes;
+    else binaries.assets[key] = bytes;
+  }
+  return binaries;
+}

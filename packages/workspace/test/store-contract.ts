@@ -1,0 +1,115 @@
+import { describe, expect, test } from "vitest";
+import type { Store } from "../src/store.ts";
+import type { CardRecord } from "../src/types.ts";
+import { storedCard } from "./fixtures.ts";
+
+/** The behaviour every Store must have. Each test gets a fresh, empty store from `make`. */
+export function storeContract(name: string, make: () => Promise<Store>): void {
+  describe(`${name} (Store contract)`, () => {
+    test("an empty store", async () => {
+      const store = await make();
+      expect(store.readOnly).toBe(false);
+      expect(await store.listSummaries()).toEqual([]);
+      expect(await store.getRecord("x")).toBeUndefined();
+      expect(await store.getOriginal("x")).toBeUndefined();
+      expect(await store.getBinaries("x")).toEqual({ assets: {} });
+      expect(await store.findBySha256("nope")).toBeUndefined();
+    });
+
+    test("putCard stores record, original and binaries; Uint8Array survives", async () => {
+      const store = await make();
+      const card = storedCard("a", { image: true, assets: { "embeded://assets/icon/images/a/b.png": new Uint8Array([9, 8, 7]), "__asset:x": new Uint8Array([0, 255]) } });
+      await store.putCard(card);
+      expect(await store.getRecord("a")).toEqual(card.record);
+      const original = await store.getOriginal("a");
+      expect(original).toEqual(card.original);
+      expect(original!.bytes).toBeInstanceOf(Uint8Array);
+      expect(Array.from(original!.bytes)).toEqual([1, 2, 3, 250]);
+      const binaries = await store.getBinaries("a");
+      expect(binaries.image).toBeInstanceOf(Uint8Array);
+      expect(binaries).toEqual(card.binaries);
+      expect(await store.listSummaries()).toEqual([card.record.summary]);
+    });
+
+    test("returned values are copies", async () => {
+      const store = await make();
+      const card = storedCard("a");
+      await store.putCard(card);
+      card.record.summary.name = "changed after put";
+      const got = await store.getRecord("a");
+      got!.summary.name = "changed after get";
+      expect((await store.getRecord("a"))!.summary.name).toBe("Card a");
+    });
+
+    test("findBySha256", async () => {
+      const store = await make();
+      await store.putCard(storedCard("a", { sha256: "aaa" }));
+      await store.putCard(storedCard("b", { sha256: "bbb" }));
+      expect(await store.findBySha256("bbb")).toBe("b");
+      expect(await store.findBySha256("ccc")).toBeUndefined();
+    });
+
+    test("a failing putCard leaves nothing", async () => {
+      const store = await make();
+      const card = storedCard("a", { image: true });
+      // A function can't be cloned: the write fails part way through the card.
+      (card.binaries.assets as Record<string, unknown>)["__asset:bad"] = () => 1;
+      await expect(store.putCard(card)).rejects.toThrow();
+      expect(await store.getRecord("a")).toBeUndefined();
+      expect(await store.getOriginal("a")).toBeUndefined();
+      expect(await store.getBinaries("a")).toEqual({ assets: {} });
+      expect(await store.listSummaries()).toEqual([]);
+    });
+
+    test("putCard over an existing id replaces its binaries", async () => {
+      const store = await make();
+      await store.putCard(storedCard("a", { image: true, assets: { "__asset:old": new Uint8Array([1]) } }));
+      await store.putCard(storedCard("a", { assets: { "__asset:new": new Uint8Array([2]) } }));
+      expect(await store.getBinaries("a")).toEqual({ assets: { "__asset:new": new Uint8Array([2]) } });
+    });
+
+    test("putRecord writes only the record", async () => {
+      const store = await make();
+      const card = storedCard("a", { image: true });
+      await store.putCard(card);
+      const record: CardRecord = { ...card.record, card: { ...card.record.card, data: { name: "Renamed" } } };
+      await store.putRecord(record);
+      expect(await store.getRecord("a")).toEqual(record);
+      expect(await store.getOriginal("a")).toEqual(card.original);
+      expect(await store.getBinaries("a")).toEqual(card.binaries);
+    });
+
+    test("replaceCard replaces record and binaries and leaves the original untouched", async () => {
+      const store = await make();
+      const card = storedCard("a", { image: true, assets: { "__asset:x": new Uint8Array([5]) } });
+      await store.putCard(card);
+      const record: CardRecord = { ...card.record, card: { spec: "chara_card_v4", spec_version: "4.0", data: { name: "Fresh" } } };
+      await store.replaceCard(record, { assets: { "embeded://assets/other/images/y.png": new Uint8Array([6]) } });
+      expect(await store.getRecord("a")).toEqual(record);
+      expect(await store.getBinaries("a")).toEqual({ assets: { "embeded://assets/other/images/y.png": new Uint8Array([6]) } });
+      expect(await store.getOriginal("a")).toEqual(card.original);
+    });
+
+    test("remove deletes everything of those ids only", async () => {
+      const store = await make();
+      await store.putCard(storedCard("a", { image: true, sha256: "aaa" }));
+      await store.putCard(storedCard("b", { image: true }));
+      await store.remove(["a", "missing"]);
+      expect(await store.getRecord("a")).toBeUndefined();
+      expect(await store.getOriginal("a")).toBeUndefined();
+      expect(await store.getBinaries("a")).toEqual({ assets: {} });
+      expect(await store.findBySha256("aaa")).toBeUndefined();
+      expect((await store.listSummaries()).map((s) => s.id)).toEqual(["b"]);
+      expect((await store.getBinaries("b")).image).toBeInstanceOf(Uint8Array);
+    });
+
+    test("usage() is undefined or a used/quota pair", async () => {
+      const store = await make();
+      const u = await store.usage();
+      if (u !== undefined) {
+        expect(typeof u.used).toBe("number");
+        expect(typeof u.quota).toBe("number");
+      }
+    });
+  });
+}
