@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { entryBaseHash, fingerprint, getAt, type Json, type JsonObject } from "@ccedit/core";
+import { entryBaseHash, fingerprint, getAt, validate, type Json, type JsonObject } from "@ccedit/core";
 import type { CardId, Workspace } from "@ccedit/workspace";
 import { LocalesTab } from "../src/editor/locales/LocalesTab.tsx";
+import { markCardOps } from "../src/editor/locales/translations.ts";
 import { LorebookTab } from "../src/editor/lorebook/LorebookTab.tsx";
 import { setDeep } from "../src/editor/ops.ts";
 import { tabForPath } from "../src/state/selection.ts";
@@ -169,5 +170,90 @@ describe("Entry translations", () => {
     await user.click(screen.getByRole("button", { name: "Remove translation fr" }));
     await user.click(screen.getByRole("button", { name: "Remove translation de" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/character_book/entries/0/localizations")).toBeUndefined());
+  });
+});
+
+describe("stale agrees with the lint rule", () => {
+  const stale = (data: Record<string, unknown>, entries?: unknown[]) => {
+    const card = v4Card(entries ? { ...data, character_book: { extensions: {}, entries } } : data) as JsonObject;
+    return validate(card, "card").filter((d) => d.rule === "stale-translation");
+  };
+  const wrong = "0000000000000000";
+
+  test("a differing fingerprint is out of date even when the translation is empty", async () => {
+    const data = { ...BASE, description: "Base", localizations: { fr: { meta: { origin: "author", base_hashes: { description: wrong, alternate_greetings: ["", wrong] } } } } };
+    expect(stale(data).map((d) => d.path)).toEqual(["/data/localizations/fr/description", "/data/localizations/fr/alternate_greetings/1"]);
+    await setup(data);
+    const pane = await screen.findByRole("group", { name: "Locale fr" });
+    for (const path of ["/data/localizations/fr/description", "/data/localizations/fr/alternate_greetings/1"]) {
+      expect(within(pane.querySelector<HTMLElement>(`[data-path="${path}"]`)!).getByText("Out of date: the base text changed")).toBeTruthy();
+    }
+  });
+
+  test("an entry translation with no content, or only additional keys, is out of date by its hash", async () => {
+    const entry = { id: "c", keys: ["castle"], content: "A castle.", enabled: true, insertion_order: 0, use_regex: false, extensions: {} };
+    const entries = [{ ...entry, localizations: { fr: { base_hash: wrong }, de: { additional_keys: ["Burg"], base_hash: wrong } } }];
+    expect(stale({}, entries)).toHaveLength(2);
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v4Card({ character_book: { extensions: {}, entries } }), "vee.json");
+    await renderWithWorkspace(workspace, <LorebookTab id={id} />);
+    for (const tag of ["fr", "de"]) expect(within(await screen.findByRole("group", { name: `Translation ${tag}` })).getByText("Out of date: the base text changed")).toBeTruthy();
+  });
+
+  test("every lint path resolves to a rendered row; other fingerprints can be removed in one undo step", async () => {
+    const data = {
+      ...BASE,
+      localizations: { fr: { description: "V", meta: { origin: "author", base_hashes: { description: fingerprint("Old"), nickname2: wrong, "voice.pitch": wrong, alternate_greetings: ["", "", "", wrong] } } } },
+    };
+    const paths = stale(data).map((d) => d.path);
+    expect([...paths].sort()).toEqual(["/data/localizations/fr/alternate_greetings/3", "/data/localizations/fr/nickname2", "/data/localizations/fr/voice/pitch"]);
+    const { workspace, id, user } = await setup(data);
+    const pane = await screen.findByRole("group", { name: "Locale fr" });
+    for (const p of paths) expect(pane.querySelector(`[data-path="${p}"]`), p).toBeTruthy();
+    await user.click(within(pane).getByRole("button", { name: "Remove fingerprint fr nickname2" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/localizations/fr/meta/base_hashes/nickname2")).toBeUndefined());
+    await user.click(within(pane).getByRole("button", { name: "Remove fingerprint fr alternate_greetings[3]" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/localizations/fr/meta/base_hashes/alternate_greetings")).toBeUndefined());
+    await workspace.undo(id);
+    expect(await at(workspace, id, "/data/localizations/fr/meta/base_hashes/alternate_greetings")).toEqual(["", "", "", wrong]);
+    expect(await at(workspace, id, "/data/localizations/fr/meta/base_hashes/nickname2")).toBeUndefined();
+  });
+
+  test("Mark does nothing when the fresh card has no origin", async () => {
+    const { workspace, id } = await setup({ ...BASE, localizations: { de: { description: "Alt" } } });
+    expect(markCardOps((await workspace.card(id))!.card, "de", "description")).toEqual([]);
+  });
+});
+
+describe("a __proto__ locale", () => {
+  test("renders and edits as an own property, leaving the prototype alone", async () => {
+    const workspace = await openWorkspace();
+    const raw = JSON.stringify(v4Card({ language: "en" })).replace('"extensions":{}', '"extensions":{},"localizations":{"__proto__":{"description":"d"}}');
+    const r = await workspace.importFiles([{ name: "vee.json", bytes: new TextEncoder().encode(raw) }]);
+    const id = r.imported[0]!;
+    await renderWithWorkspace(workspace, <LocalesTab id={id} />);
+    const user = userEvent.setup();
+    const pane = await screen.findByRole("group", { name: "Locale __proto__" });
+    await user.type(within(pane).getByRole("textbox", { name: "__proto__ Name" }), "N");
+    await user.click(within(pane).getByRole("textbox", { name: "__proto__ Nickname" }));
+    await waitFor(async () => {
+      const l = (((await workspace.card(id))!.card as JsonObject).data as JsonObject).localizations as JsonObject;
+      expect(Object.hasOwn(l, "__proto__")).toBe(true);
+      expect(Object.getOwnPropertyDescriptor(l, "__proto__")?.value).toEqual({ description: "d", name: "N" });
+      expect(Object.getPrototypeOf(l)).toBe(Object.prototype);
+    });
+    expect(({} as { name?: string }).name).toBeUndefined();
+  });
+});
+
+describe("base language", () => {
+  test("refuses a tag equal to an existing locale", async () => {
+    const { workspace, id, user } = await setup();
+    const lang = await screen.findByRole("textbox", { name: "Base language (BCP 47)" });
+    await user.clear(lang);
+    await user.type(lang, "FR");
+    await user.click(screen.getByRole("textbox", { name: "New locale" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("There is already a fr locale.");
+    expect(await at(workspace, id, "/data/language")).toBe("en");
   });
 });

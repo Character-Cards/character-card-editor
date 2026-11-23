@@ -9,7 +9,7 @@ import { setDeep } from "../ops.ts";
 import { useFreshEdit } from "../useFreshEdit.ts";
 import {
   CARD_FIELDS, GREETING_LISTS, LOCALE_KEEP, checkNewTag, fieldState, greetingOps, greetingState, localePointer, localeSegs, localeTags,
-  markCardOps, type TranslationState,
+  markCardOps, otherFingerprints, removeFingerprintOps, type TranslationState,
 } from "./translations.ts";
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
@@ -91,6 +91,17 @@ function LocalePane({ id, tag, data, loc, readOnly }: { id: CardId; tag: string;
           </Field>
         );
       })}
+      {otherFingerprints(data, tag, loc).length > 0 && <h4>Other fingerprints</h4>}
+      {otherFingerprints(data, tag, loc).map((o) => (
+        <div key={`${o.key}-${o.index ?? ""}`} className="field-row other-fingerprint" data-path={o.path}>
+          <code>{o.index === undefined ? o.key : `${o.key}[${o.index}]`}</code>
+          <span className="hint">No field to compare</span>
+          <button type="button" disabled={readOnly} aria-label={`Remove fingerprint ${tag} ${o.index === undefined ? o.key : `${o.key}[${o.index}]`}`}
+            onClick={() => void run(() => commit((card) => removeFingerprintOps(card, tag, o.key, o.index), `Remove ${tag} fingerprint ${o.key}`))}>
+            Remove fingerprint
+          </button>
+        </div>
+      ))}
       {GREETING_LISTS.map((g) => listed(data[g.key]).map((baseGreeting, i) => {
         const label = `${tag} ${g.label} ${i + 1}`;
         return (
@@ -139,7 +150,15 @@ export function LocalesTab({ id }: { id: CardId }) {
     <div className="locales-tab" data-path={pointer("data", "localizations")}>
       {error && <p role="alert">{error}</p>}
       <TextInput label="Base language (BCP 47)" path={pointer("data", "language")} value={language} readOnly={readOnly}
-        onCommit={(v) => commit((card) => setDeep(card, ["data", "language"], v.trim() === "" ? undefined : (languageTag(v) ?? v.trim()), 1), "Set base language")} />
+        onCommit={(v) => commit((card) => {
+          const next = v.trim() === "" ? undefined : (languageTag(v) ?? v.trim());
+          if (next !== undefined && localeTags(dictOf(card.data)).some((t) => t.toLowerCase() === next.toLowerCase())) {
+            setProblem(`There is already a ${next} locale.`);
+            return [];
+          }
+          setProblem(undefined);
+          return setDeep(card, ["data", "language"], next, 1);
+        }, "Set base language")} />
       {language !== "" && languageTag(language) === null && <p className="inline-error">"{language}" isn't a language tag.</p>}
       {tags.length === 0 && <p className="empty">No translations.</p>}
       {tags.map((tag) => <LocalePane key={tag} id={id} tag={tag} data={data} loc={dictOf(dictOf(data.localizations)[tag])} readOnly={readOnly} />)}

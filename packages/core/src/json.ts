@@ -22,14 +22,19 @@ export function pyTruthy(v: unknown): boolean {
   return true;
 }
 
+/** Set an own data property, even for the key `__proto__` (a plain assignment would set the prototype instead). */
+export function own(target: JsonObject, key: string, value: Json): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 /** without_nulls (§2.3): nulls dropped at any depth; an `extensions` value is another application's, left as is. */
 export function withoutNulls(value: Json): Json {
   if (Array.isArray(value)) return value.filter((v) => v !== null).map(withoutNulls);
   if (isObject(value)) {
     const out: JsonObject = {};
     for (const [k, v] of Object.entries(value)) {
-      if (k === "extensions") out[k] = v;
-      else if (v !== null) out[k] = withoutNulls(v);
+      if (k === "extensions") own(out, k, v);
+      else if (v !== null) own(out, k, withoutNulls(v));
     }
     return out;
   }
@@ -46,7 +51,7 @@ export function indexedNulls(locales: Json | undefined): Json | undefined {
   const out: JsonObject = {};
   for (const [tag, found] of Object.entries(locales)) {
     if (!isObject(found)) {
-      out[tag] = found;
+      own(out, tag, found);
       continue;
     }
     const loc: JsonObject = { ...found };
@@ -60,7 +65,7 @@ export function indexedNulls(locales: Json | undefined): Json | undefined {
       for (const [k, v] of Object.entries(meta.base_hashes)) hashes[k] = isIndexed(k) && Array.isArray(v) ? nullsToEmpty(v) : v;
       loc.meta = { ...meta, base_hashes: hashes };
     }
-    out[tag] = loc;
+    own(out, tag, loc);
   }
   return out;
 }

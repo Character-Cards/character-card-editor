@@ -63,7 +63,10 @@ export function EntryTranslations({ id, kind, index, entry, readOnly }: { id: Ca
             <div className="field-row">
               <strong>{tag}</strong>
               <StaleMarker state={entryState(entry, loc)} canMark readOnly={readOnly} label={`the ${tag} translation`}
-                onMark={() => run(() => commit((card) => setDeep(card, segs(tag, "base_hash"), entryBaseHash(freshEntry(card)), keep), `Mark ${tag} entry translation as up to date`))} />
+                onMark={() => run(() => commit((card) => {
+                  const now = freshEntry(card);
+                  return Object.hasOwn(dictOf(now.localizations), tag) ? setDeep(card, segs(tag, "base_hash"), entryBaseHash(now), keep) : [];
+                }, `Mark ${tag} entry translation as up to date`))} />
               <button type="button" disabled={readOnly} onClick={() => void remove(tag)}>Remove translation {tag}</button>
             </div>
             <TextInput label={`${tag} name`} path={path("name")} value={text(loc.name)} readOnly={readOnly} onCommit={set(tag, "name", "name")} />
