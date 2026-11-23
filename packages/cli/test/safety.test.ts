@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { chmod, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, copyFile, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { guardInputs, outputName, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
 import { expectUnchanged, snapshot, workspace } from "./helpers.ts";
@@ -147,6 +148,69 @@ test("planning creates no directories", async () => {
   const [planned] = await planOutputs(g, [deep], false);
   expect(planned!.path).toContain("deeper");
   expect(await readdir(w.root)).toEqual(["in"]);
+});
+
+describe("filesystems without hard links", () => {
+  const errno = (code: string) => Object.assign(new Error(`${code}: operation failed`), { code });
+  const noLinks = (copy?: (a: string, b: string) => Promise<void>) => ({
+    link: async () => {
+      throw errno("EPERM");
+    },
+    copyExclusive: copy ?? (async (a: string, b: string) => copyFile(a, b, constants.COPYFILE_EXCL)),
+  });
+  test("a failed link falls back to an exclusive copy; the temp file is removed", async () => {
+    const w = await workspace();
+    const before = await snapshot(Object.values(w.files));
+    const g = await guardInputs(Object.values(w.files));
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    await writeOutput(g, planned!, bytes("new"), noLinks());
+    expect(await readFile(out, "utf8")).toBe("new");
+    expect(await temps(w.root)).toEqual([]);
+    await expectUnchanged(before);
+  });
+  test("the copy is exclusive: a file that appears is not replaced", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    const racing = noLinks(async (a, b) => {
+      await writeFile(b, "planted"); // appears between the check and the copy
+      await copyFile(a, b, constants.COPYFILE_EXCL);
+    });
+    await expect(writeOutput(g, planned!, bytes("new"), racing)).rejects.toThrow(/appeared after/);
+    expect(await readFile(out, "utf8")).toBe("planted");
+    expect(await temps(w.root)).toEqual([]);
+  });
+  test("when neither works, the message says so and nothing is written", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    const neither = noLinks(async () => {
+      throw errno("ENOTSUP");
+    });
+    await expect(writeOutput(g, planned!, bytes("new"), neither)).rejects.toThrow(/neither hard links nor exclusive creation/);
+    expect((await readdir(w.root)).sort()).toEqual(["in"]);
+  });
+  test("other link errors are not papered over by a copy", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    let copied = false;
+    const ops = {
+      link: async () => {
+        throw errno("EACCES");
+      },
+      copyExclusive: async () => {
+        copied = true;
+      },
+    };
+    await expect(writeOutput(g, planned!, bytes("new"), ops)).rejects.toThrow(/EACCES/);
+    expect(copied).toBe(false);
+    expect((await readdir(w.root)).sort()).toEqual(["in"]);
+  });
 });
 
 test("guardInputs reports a vanished input instead of throwing", async () => {

@@ -1,5 +1,6 @@
 import type { Stats } from "node:fs";
-import { link, lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, link, lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { isObject, unpack } from "@ccedit/core";
@@ -63,7 +64,7 @@ export interface Planned {
 const decoder = new TextDecoder();
 
 /** Whether the file at `path` is something an earlier run of ccedit wrote (so --force may replace it). */
-async function isEarlierOutput(path: string, kind: Target["kind"]): Promise<boolean> {
+export async function isEarlierOutput(path: string, kind: Target["kind"]): Promise<boolean> {
   try {
     if (!(await stat(path)).isFile()) return false;
     const bytes = new Uint8Array(await readFile(path));
@@ -156,13 +157,49 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
   return planned;
 }
 
+/** The calls writeOutput makes to put a new file into place (tests inject failures). */
+export interface PlaceOps {
+  link(existing: string, created: string): Promise<void>;
+  copyExclusive(from: string, to: string): Promise<void>;
+}
+
+const defaultOps: PlaceOps = {
+  link: (a, b) => link(a, b),
+  copyExclusive: (a, b) => copyFile(a, b, constants.COPYFILE_EXCL),
+};
+
+/** link() failures that mean "this filesystem can't make hard links here", not "something is in the way". */
+const NO_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "ENOSYS", "EMLINK", "EINVAL"]);
+
+/** Put the temp file's bytes at `full`, failing if anything is there: a hard link, or (where the filesystem has no
+ * hard links) an exclusive copy. Never a write that could replace something. */
+async function placeExclusive(tmp: string, full: string, ops: PlaceOps): Promise<void> {
+  const appeared = () => new SafetyError(`${full}: appeared after the run was checked; not replaced`);
+  try {
+    await ops.link(tmp, full);
+    return;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw appeared();
+    if (typeof code !== "string" || !NO_LINKS.has(code)) throw e;
+  }
+  try {
+    await ops.copyExclusive(tmp, full);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw appeared();
+    throw new SafetyError(`${full}: not written; this filesystem supports neither hard links nor exclusive creation of a copy (${code ?? String(e)})`);
+  }
+}
+
 /**
  * Write a new file at a planned path. The bytes go to an exclusive temp file beside the target first, so nothing
  * truncated ever sits under a real output name. Without a planned replacement the target must still be absent
  * (the temp file is linked into place, which fails if anything appeared). With one, the entry must still be the one
  * the plan checked, and it is replaced by rename (a link is replaced, never its target). The temp file is always removed.
+ * On a filesystem without hard links the temp file is copied into place exclusively instead (COPYFILE_EXCL).
  */
-export async function writeOutput(guard: Guard, plan: Planned, bytes: Uint8Array): Promise<void> {
+export async function writeOutput(guard: Guard, plan: Planned, bytes: Uint8Array, ops: PlaceOps = defaultOps): Promise<void> {
   if (plan.blocked) throw new SafetyError(plan.blocked);
   const full = plan.path;
   const dir = dirname(full);
@@ -173,12 +210,7 @@ export async function writeOutput(guard: Guard, plan: Planned, bytes: Uint8Array
     const entry = await lstat(full).catch(() => undefined);
     if (!plan.replaces) {
       if (entry) throw new SafetyError(`${full}: appeared after the run was checked; not replaced`);
-      try {
-        await link(tmp, full);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new SafetyError(`${full}: appeared after the run was checked; not replaced`);
-        throw e;
-      }
+      await placeExclusive(tmp, full, ops);
       return;
     }
     if (!entry || entry.dev !== plan.replaces.dev || entry.ino !== plan.replaces.ino) {
