@@ -18,6 +18,8 @@ written, replaced, renamed or deleted.
                                    extensions.ccedit.v4 (default) or dropped (listed as a loss)
   --format same|json|png|charx     container to write (default same; lorebooks are always json)
   --decisions <file.json>          replay a decisions file from the web app before --guesses
+  --image <file.png>               the picture of the one card written (a PNG; read only, never written).
+                                   A lorebook, JSON output or a CHARX without a ccdefault: icon can't take it
   --guesses fail|accept|reject     cards with judgement changes left: skip them (default), keep the readings, or undo them
   --report <file.json|file.md>     write the report
   --no-provenance                  leave out extensions.ccedit.source

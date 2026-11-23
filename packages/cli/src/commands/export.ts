@@ -18,6 +18,8 @@ does. The input files are never written, replaced, renamed or deleted.
   --v4-only keep|drop              for v4+v31 and v31: what V3.1 has no place for is kept under
                                    extensions.ccedit.v4 (default) or dropped (listed as a loss)
   --format same|json|png|charx     container to write (default same; lorebooks are always json)
+  --image <file.png>               the picture of the one card written (a PNG; read only, never written).
+                                   A lorebook, JSON output or a CHARX without a ccdefault: icon can't take it
   --report <file.json|file.md>     write the report
   --no-provenance                  leave out extensions.ccedit.source
   -r, --recursive                  read directories recursively

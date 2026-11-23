@@ -26,6 +26,8 @@ export interface ConvertArgs {
   /** upgrade only (export has no judgements). */
   guesses: string;
   decisions: string | undefined;
+  /** --image: a PNG whose picture the one card written gets. */
+  image: string | undefined;
   report: string | undefined;
   provenance: boolean;
   recursive: boolean;
@@ -46,6 +48,7 @@ export function parseConvertArgs(args: readonly string[], command: "upgrade" | "
       format: { type: "string", default: "same" },
       "v4-only": { type: "string", default: "keep" },
       ...(command === "upgrade" ? { guesses: { type: "string", default: "fail" }, decisions: { type: "string" } } as const : {}),
+      image: { type: "string" },
       report: { type: "string" },
       "no-provenance": { type: "boolean" },
       recursive: { type: "boolean", short: "r" },
@@ -55,7 +58,7 @@ export function parseConvertArgs(args: readonly string[], command: "upgrade" | "
   });
   const v = values as typeof values & { guesses?: string; decisions?: string };
   return {
-    out: v.out, target: v.target, format: v.format, v4Only: v["v4-only"], guesses: v.guesses ?? "accept", decisions: v.decisions,
+    out: v.out, target: v.target, format: v.format, v4Only: v["v4-only"], guesses: v.guesses ?? "accept", decisions: v.decisions, image: v.image,
     report: v.report, provenance: !v["no-provenance"], recursive: v.recursive ?? false, force: v.force ?? false,
     help: v.help ?? false, positionals,
   };

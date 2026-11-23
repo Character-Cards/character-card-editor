@@ -4,10 +4,11 @@ import { basename, extname, join } from "node:path";
 import {
   applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, liftFile, provenanceOf, OUTPUT_TARGETS,
   outputName, parseDecisionsFile, PatchError, validate, writeCard, WriteError,
-  type Decision, type LiftedFile, type OutputFormat, type Target as CardTarget,
+  type Binaries, type Decision, type LiftedFile, type OutputFormat, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
+import { pictureRefusal, readImageOption, withImage } from "../image.ts";
 import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
 import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
@@ -109,7 +110,19 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     if (typeof read === "string") return fail(`--decisions ${opts.decisions}: ${read}; nothing was written`);
     decisions = read;
   }
+  let image: Uint8Array | undefined;
+  if (opts.image !== undefined) {
+    const read = await readImageOption(opts.image);
+    if (typeof read === "string") return fail(`--image ${opts.image}: ${read}; nothing was written`);
+    image = read;
+  }
   const replay = (lifted: LiftedFile) => applyDecisions(lifted.doc, lifted.report, decisions);
+  /** The card's binaries, with the --image picture when one is given. */
+  const pictured = (lifted: LiftedFile): { binaries: Binaries; changes: LiftedFile["report"]["changes"] } => {
+    if (image === undefined) return { binaries: lifted.binaries, changes: lifted.report.changes };
+    const set = withImage(lifted.binaries, image, basename(opts.image!));
+    return { binaries: set.binaries, changes: [...lifted.report.changes, set.change] };
+  };
 
   const gathered = await gatherInputs(command.name, opts.positionals, opts.recursive, io);
   if (!gathered) return 1;
@@ -129,9 +142,13 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
     } else entries.push(entry);
   }
+  // --image is one card's picture: every card file found counts (a directory's too, read or not); the earlier
+  // ccedit outputs skipped above don't.
+  if (image !== undefined && entries.length > 1) return fail("--image sets one card's picture; give one input");
   const files = entries.map((e) => e.path);
-  // The decisions file is guarded as an input too: no output (the report included) may be, replace or link to it.
-  const guard = await guardInputs([...files, ...(opts.decisions === undefined ? [] : [opts.decisions])]);
+  // The decisions and --image files are guarded as inputs too: no output (the report included) may be, replace or
+  // link to them.
+  const guard = await guardInputs([...files, ...(opts.decisions === undefined ? [] : [opts.decisions]), ...(opts.image === undefined ? [] : [opts.image])]);
   problems.push(...guard.problems);
   const gone = new Set(guard.problems.map((p) => p.path));
   let failed = problems.length > 0;
@@ -153,6 +170,14 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       const format = chooseFormat(opts.format, lifted.kind, lifted.source.container);
       const target = (opts.target as CardTarget | undefined) ?? defaultTarget(format);
       checkTarget(lifted.kind, format, target);
+      if (image !== undefined) {
+        // A failure, never "skipped": a CardError here would read as "not a V4 card" for a directory-found file.
+        const refused = pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target);
+        if (refused) {
+          items.push({ ...base, status: "failed", error: refused, changes: [] });
+          continue;
+        }
+      }
       items.push({ ...base, status: "written", changes: [], format, target, kind: lifted.kind, sha256: lifted.source.sha256, open, ...(under === undefined ? {} : { under }) });
     } catch (e) {
       if (e instanceof CardError && under !== undefined) {
@@ -177,7 +202,8 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     planned = await planOutputs(guard, targets, opts.force);
   } catch (e) {
     if (e instanceof SafetyError) {
-      // Only card inputs count: the decisions file is guarded as an input too, but it is never a card to leave out.
+      // Only card inputs count: the decisions and --image files are guarded as inputs too, but are never cards to
+      // leave out.
       const earlier = e.message.includes("is an input") && files.some((f) => OUTPUT_NAME.test(basename(f)));
       return fail(`refusing to run, nothing was written:\n${e.message}${earlier ? "\nSome inputs are earlier ccedit outputs (named <name>.<target>.<ext>); leave them out of the inputs or use another -o folder." : ""}`);
     }
@@ -193,13 +219,14 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       const bytes = await readBytes(item.input);
       if (sha256(bytes) !== item.sha256) throw new SafetyError("input changed during the run; not written");
       const lifted = command.read(bytes, basename(item.input));
-      item.changes = lifted.report.changes;
+      const { binaries, changes } = pictured(lifted);
+      item.changes = changes;
       const replayed = replay(lifted);
       const doc = applyGuesses(replayed.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept", new Set(replayed.decided));
       const provenance = opts.provenance
         ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form }) }
         : {};
-      const written = writeCard(doc, lifted.binaries, item.format!, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
+      const written = writeCard(doc, binaries, item.format!, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
       await writeOutput(guard, plan, written.bytes);
       item.output = plan.path;
       item.changes = [...item.changes, ...written.changes];
