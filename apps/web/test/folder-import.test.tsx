@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ImportZone } from "../src/list/ImportZone.tsx";
-import { encode, openWorkspace, renderReadOnly, renderWithWorkspace, v1Card, v2Card } from "./helpers.tsx";
+import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
+import { encode, openWorkspace, renderReadOnly, renderWithWorkspace, testLock, v1Card, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -201,5 +202,59 @@ describe("dropping a folder", () => {
     drop([{ entry: dirEntry("lib", [broken, fileEntry("lib/a.json", plain("a.json", v1Card("Ay")))]), file: new File([], "lib") }]);
     expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped");
     expect(screen.getByText("lib/locked").closest("li")!.textContent).toMatch(/couldn't be imported: the folder couldn't be read: permission denied/);
+  });
+});
+
+describe("overlapping imports and a lost lock", () => {
+  const manyFiles = () => Array.from({ length: 45 }, (_, i) => card(`many/c${String(i).padStart(2, "0")}.json`, `Card ${i}`));
+
+  test("a drop during a running folder import is ignored with a notice; Cancel stays cancelled", async () => {
+    const { workspace, user } = await setup();
+    const real = workspace.importFiles.bind(workspace);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => { await gate; return real(batch); });
+    await user.upload(folderInput(), manyFiles());
+    await screen.findByText("Importing 20 of 45…");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(folderInput().disabled).toBe(true);
+    const a = plain("a.json", v1Card("Ay"));
+    const e = drop([{ entry: dirEntry("lib", [fileEntry("lib/a.json", a)]), file: new File([], "lib") }]);
+    expect(e.defaultPrevented).toBe(true);
+    drop([{ entry: fileEntry("a.json", a), file: a }]);
+    await waitFor(() => expect(screen.getAllByText("An import is already running")).toHaveLength(2));
+    act(() => release());
+    expect((await summary()).textContent).toBe("Cancelled after 20 of 45 files. Imported 20 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await workspace.summaries()).map((s) => s.name)).not.toContain("Ay");
+  });
+
+  test("a drop while the storage dialog is open is ignored too", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    await user.upload(folderInput(), [card("lib/a.json", "Ay")]);
+    await screen.findByRole("dialog", { name: "These cards may not fit" });
+    drop([{ entry: dirEntry("lib", [fileEntry("lib/z.json", plain("z.json", v1Card("Zed")))]), file: new File([], "lib") }]);
+    expect(await screen.findByText("An import is already running")).toBeTruthy();
+  });
+
+  test("a tab that turns read-only between batches stops, and the summary says so", async () => {
+    const workspace = await openWorkspace();
+    const name = `ccedit-lock-flip-${Math.random()}`;
+    const mine = testLock(name);
+    render(<WorkspaceProvider workspace={workspace} lock={mine}><ImportZone /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    const real = workspace.importFiles.bind(workspace);
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => {
+      const r = await real(batch);
+      const other = testLock(name);
+      await other.start();
+      other.takeOver();
+      await waitFor(() => expect(mine.state).toBe("read-only"));
+      return r;
+    });
+    await userEvent.setup().upload(folderInput(), manyFiles());
+    expect((await screen.findByText(/^Stopped: /)).textContent).toBe("Stopped: this tab became read-only after 20 of 45 files. Imported 20 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

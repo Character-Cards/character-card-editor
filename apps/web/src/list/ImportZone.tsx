@@ -6,7 +6,7 @@ import { useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.t
 import { dropEntries, readDropped, type FolderFailure, type FolderFile } from "./drop-entries.ts";
 import { FOLDER_BATCH, folderSummary, pickFolderFiles } from "./folder.ts";
 
-interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder"; fileName: string; text: string; existing?: CardId }
+interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder" | "info"; fileName: string; text: string; existing?: CardId }
 interface Ask { need: number; free: number; answer: (go: boolean) => void }
 
 const isEditable = (t: EventTarget | null): boolean =>
@@ -43,6 +43,10 @@ export function ImportZone() {
   const [summary, setSummary] = useState<string | undefined>();
   const [asking, setAsking] = useState<Ask | undefined>();
   const cancelled = useRef(false);
+  /** Set from the moment a folder or drop import starts (before the walk and the storage question) until it ends. */
+  const importing = useRef(false);
+  const readOnlyNow = useRef(readOnly);
+  readOnlyNow.current = readOnly;
   const seq = useRef(0);
 
   const failedNotices = (failed: readonly FolderFailure[]): Notice[] =>
@@ -121,10 +125,12 @@ export function ImportZone() {
     const total = pick.cards.length;
     let done = 0;
     let first: CardId | undefined;
+    let stopped = false;
     cancelled.current = false;
     setBusy(true);
     try {
       while (done < total && !cancelled.current) {
+        if (readOnlyNow.current) { stopped = true; break; }
         const batch = pick.cards.slice(done, done + FOLDER_BATCH);
         setProgress({ done: done + batch.length, total });
         const { read, failed } = await readFiles(batch);
@@ -140,18 +146,35 @@ export function ImportZone() {
       setBusy(false);
       setProgress(undefined);
     }
-    setSummary(`${done < total ? `Cancelled after ${done} of ${total} files. ` : ""}${folderSummary(tally)}`);
+    const lead = done >= total ? "" : stopped ? `Stopped: this tab became read-only after ${done} of ${total} files. ` : `Cancelled after ${done} of ${total} files. `;
+    setSummary(`${lead}${folderSummary(tally)}`);
     if (first !== undefined) selection.selectCard(first);
   };
 
-  const fromDrop = async (entries: { entry: FileSystemEntry | null; name: string }[]) => {
-    const { files, failed } = await readDropped(entries);
-    await fromFolder(files, failed);
+  /** Run `job` as the one import in flight; false (with a notice) when another is already running. */
+  const exclusive = async (job: () => Promise<void>): Promise<void> => {
+    if (importing.current) {
+      setNotices((n) => [...n, { key: `n${++seq.current}`, kind: "info", fileName: "", text: "An import is already running" }]);
+      return;
+    }
+    importing.current = true;
+    try {
+      await job();
+    } finally {
+      importing.current = false;
+    }
   };
 
+  const fromDrop = (entries: { entry: FileSystemEntry | null; name: string }[]) => exclusive(async () => {
+    const { files, failed } = await readDropped(entries);
+    await fromFolder(files, failed);
+  });
+
+  const fromDroppedFiles = (list: FileList) => exclusive(() => fromFiles(list));
+
   // Stable listeners that always see the latest handlers.
-  const latest = useRef({ fromFiles, fromDrop, run });
-  latest.current = { fromFiles, fromDrop, run };
+  const latest = useRef({ fromDroppedFiles, fromDrop, run });
+  latest.current = { fromDroppedFiles, fromDrop, run };
 
   useEffect(() => {
     let depth = 0;
@@ -167,7 +190,7 @@ export function ImportZone() {
       // Entries must be taken during the event. A folder, or an item with no entry, goes the folder way.
       const entries = dropEntries(e.dataTransfer.items);
       if (entries?.some(({ entry }) => entry === null || entry.isDirectory)) void latest.current.fromDrop(entries);
-      else void latest.current.fromFiles(e.dataTransfer.files);
+      else void latest.current.fromDroppedFiles(e.dataTransfer.files);
     };
     const onPaste = (e: ClipboardEvent) => {
       if (isEditable(e.target)) return;
@@ -207,12 +230,12 @@ export function ImportZone() {
       <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy}>Import folder…</button>
       {/* webkitdirectory picks a folder read-only; React has no prop for it, so it is set as an attribute. */}
       <input ref={(el) => { folderInput.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden
-        data-testid="import-folder-input" aria-label="Import a folder of cards" disabled={readOnly}
+        data-testid="import-folder-input" aria-label="Import a folder of cards" disabled={readOnly || busy}
         onChange={(e) => {
           const target = e.target;
           const found = [...(target.files ?? [])].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
           target.value = "";
-          void fromFolder(found);
+          void exclusive(() => fromFolder(found));
         }} />
       <span className="hint">or drop files or folders anywhere, or paste card JSON</span>
       {progress !== undefined && (
@@ -232,7 +255,9 @@ export function ImportZone() {
           {notices.map((n) => (
             <li key={n.key} className={`notice notice-${n.kind}`}>
               <span aria-hidden="true">{n.kind === "failed" ? "✖" : "ℹ"}</span>{" "}
-              {n.kind === "card-folder" ? (
+              {n.kind === "info" ? (
+                <span>{n.text}</span>
+              ) : n.kind === "card-folder" ? (
                 <span><strong>{n.fileName}</strong>: a card folder — pack it with <code>ccedit pack</code></span>
               ) : (
                 <span>
