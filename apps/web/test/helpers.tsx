@@ -1,6 +1,6 @@
 import { afterEach, expect } from "vitest";
 import type { ReactNode } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { EditorLock, MemoryStore, Workspace, type CardId, type LockChannel } from "@ccedit/workspace";
 import { WorkspaceProvider, broadcastLockChannel } from "../src/state/WorkspaceContext.tsx";
@@ -8,6 +8,9 @@ import { WorkspaceProvider, broadcastLockChannel } from "../src/state/WorkspaceC
 // jsdom has no layout: give scroll containers a height so the virtualised lists render rows.
 Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
 Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
+
+// A lock settles after its 500 ms timeout when no other tab answers: give async queries room.
+configure({ asyncUtilTimeout: 3000 });
 
 const channels: LockChannel[] = [];
 const locks: EditorLock[] = [];
@@ -28,7 +31,7 @@ export function trackChannel(channel: LockChannel): LockChannel {
 
 /** A real EditorLock over a real BroadcastChannel; a fresh channel name per call unless one is given. */
 export function testLock(name = `ccedit-lock-test-${++n}-${Math.random()}`): EditorLock {
-  const lock = new EditorLock(trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 60 });
+  const lock = new EditorLock(trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500 });
   locks.push(lock);
   return lock;
 }

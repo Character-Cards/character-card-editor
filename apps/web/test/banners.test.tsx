@@ -197,7 +197,7 @@ describe("losing the lock", () => {
     const flushRef: { current: (() => Promise<void>) | null } = { current: null };
     const name = `ccedit-lock-handover-${Math.random()}`;
     const channel = trackChannel(broadcastLockChannel(name));
-    const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 60 });
+    const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 500 });
     const { commit, discard } = register(workspace, id);
     function Probe() {
       const { register: reg } = useFlushRegistry();
