@@ -56,22 +56,17 @@ backfilled. It has no validation, no record of what a conversion changed, and no
 | Tests | Vitest, fast-check (property tests), Playwright (web smoke) |
 | Hosting | static build, GitHub Pages or any static host |
 
-Bundlers strip types and `tsc` type-checks. Nothing depends on TypeScript emitting the JavaScript.
+Bundlers strip types and `tsc` type-checks. Nothing in the web bundle depends on TypeScript emitting the JavaScript; the CLI and the core ship tsc-emitted JavaScript.
 
 ## 3. Repository layout
 
 ```
 packages/core/          pure TypeScript; no DOM, no Node APIs; runs in browser, Worker and Node
-  src/model/            V4 types (from the schemas), Change, Diagnostic, ReadError
-  src/container/        png.ts (tEXt read/write, APNG-safe), charx.ts, json.ts, unpack.ts
-  src/detect.ts         version and form detection
-  src/lift/             one module per lift step (§5), plus lift.ts that runs them in order
-  src/down/             V4 → V3.1 conversion (§7.2)
-  src/decorators/       parse / serialize the leading @@ run; escape rules; known-decorator table
-  src/fingerprint.ts    §6.5 fingerprint
-  src/validate/         schema.ts (Ajv), lint/ (one file per rule), index.ts
-  src/write/            serialize to each target and container
-  src/decisions.ts      decision keys, apply/replay
+  src/                  json.ts, patch.ts, model.ts, recorder.ts, text.ts, decorators.ts, errors.ts, detect.ts, assets.ts
+  src/container/        png.ts (tEXt read/write, APNG-safe), unpack.ts (JSON, PNG/APNG, CHARX)
+  src/lift/             lift.ts runs the steps in order (§5); card.ts, book.ts, entry.ts, pov.ts, appendix-f-*.ts; file.ts
+  src/validate/         schema.ts (Ajv), lint.ts, index.ts
+  src/write/            write.ts: serialize to each container
 packages/cli/           Node bin `ccedit`, imports only @ccedit/core
 apps/web/               React app, imports only @ccedit/core
 fixtures/
@@ -176,9 +171,10 @@ type Decision = { choice: 'accept' } | { choice: 'reject'; candidate: number } |
   in any order.
 - **loss:** source data that cannot be carried (for example `secondary_keys` with `selective: false`, which V3
   ignores, §13.4). Listed with the original value, and also kept under `extensions.ccedit.original`, unless the user
-  removes it there.
-- **info:** anything else worth knowing (stale `chara` chunk ignored, `null` dropped, wrong-typed value read as
-  absent).
+  removes it there. On the card, the keys of `extensions.ccedit.original` are JSON Pointers from the root of the
+  source file (`/data/name`, or `/name` for a top-level field); in a lorebook or an entry they are relative to that
+  source lorebook or entry.
+- **info:** anything else worth knowing (stale `chara` chunk ignored, `null` dropped).
 
 `extensions.ccedit` is this editor's own namespace (§3.5). It is written only when there is something to keep, and
 the user can clear it from the Meta tab.
@@ -232,7 +228,7 @@ Each step is a pure function `(card, ctx) → { card, changes }`. Steps run in t
 | # | Step | What it does | §  | Kind |
 |---|---|---|---|---|
 | 1 | `v1-to-v2` | wrap V1 fields into `data`, default V2 fields | App. D | mechanical |
-| 2 | `nulls-and-types` | drop `null`; read wrong-typed values as absent | 2.3 | info |
+| 2 | `nulls-and-types` | drop `null`; read wrong-typed values as absent | 2.3 | info for `null`; loss for a wrong-typed value (kept under `extensions.ccedit.original`) |
 | 3 | `defaults` | give every required field its stated default | 2.3, 5 | mechanical |
 | 4 | `v31-keys` | move 3.1 keys from `extensions` to fields (CHANGES_V4 §3.2); `talkativeness` string → number | 13.2 | mechanical; judgement if a string doesn't parse |
 | 5 | `tags-rating` | `nsfw` tag → `rating: "adult"` when no rating is set | 13.3 | judgement |
@@ -435,8 +431,10 @@ ccedit export   <in…> -o <dir> --target …   write a V4 card to another targe
   option to turn this check off.
 - Output file names are `<base>.<target>.<ext>` (for example `kaylee.v4.png`, `kaylee.v4+v31.charx`,
   `kaylee.v31.json`), so an output never shares a name with its source even in the same directory.
-- An existing output file (from an earlier run) is not overwritten without `--force`. `--force` never applies to
-  inputs.
+- An existing output file (from an earlier run) is not overwritten without `--force`. `--force` replaces only an
+  earlier ccedit output (a card carrying `extensions.ccedit.source`, or a ccedit report), so an output written with
+  `--no-provenance` cannot be force-replaced later. `--force` never applies to inputs. Outputs are created by
+  linking an exclusive temporary file into place, never by a replacing write.
 - `--report` writes the `UpgradeReport` for every card as JSON, or as a Markdown table per card.
 
 ### 10.1 Decisions
@@ -450,7 +448,8 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 | Situation | Behaviour |
 |---|---|
 | Unreadable file | `ReadError`; web: card shown as broken with the reason, bytes kept; CLI: reported, batch continues |
-| `null` or a wrong-typed value | read as absent (§2.3); *info* change |
+| `null` | dropped (§2.3); *info* change |
+| A wrong-typed value | read as absent (§2.3); *loss* change, the value kept under `extensions.ccedit.original` |
 | A step throws (a bug) | nothing is stored as a card; web: the file is listed as "upgrade failed at step N" with its bytes so it can be retried after a fix; the error is shown with the step name; never a partial silent result |
 | Asset referenced but missing | *loss* change on load; `asset-missing` diagnostic |
 | Script pattern can't compile | kept as written; `script-pattern-invalid` error |
