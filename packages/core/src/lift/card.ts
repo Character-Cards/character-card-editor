@@ -283,7 +283,8 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObj
   if (typeof data.talkativeness === "string") {
     const n = parseNumber(data.talkativeness);
     if (n === undefined) {
-      keep(data, "/extensions/talkativeness", data.talkativeness);
+      // Kept where the value came from: 3.1's extensions key (which wins), or the card's own field.
+      keep(data, std.talkativeness !== undefined ? "/extensions/talkativeness" : "/talkativeness", data.talkativeness);
       rec.add({ step: "v31-keys", kind: "loss", path: "/data/talkativeness", before: data.talkativeness, after: undefined,
         specRef: "§13.3", message: `talkativeness ${JSON.stringify(data.talkativeness)} isn't a number and was dropped.` });
       delete data.talkativeness;

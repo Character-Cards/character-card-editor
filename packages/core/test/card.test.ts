@@ -62,6 +62,12 @@ describe("losses", () => {
     expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/data/extensions/talkativeness": "lots" } });
     expect(report.changes.some((c) => c.kind === "loss" && c.step === "v31-keys")).toBe(true);
   });
+  test("bad talkativeness from data's own field is kept under that field's pointer", () => {
+    const { doc } = liftJson({ spec: "chara_card_v3", data: { name: "Q", talkativeness: "lots" } });
+    const data = doc.data as JsonObject;
+    expect("talkativeness" in data).toBe(false);
+    expect((data.extensions as JsonObject).ccedit).toEqual({ original: { "/data/talkativeness": "lots" } });
+  });
   test("notes map on a card with locales", () => {
     const { doc } = liftJson({ spec: "chara_card_v3", data: { name: "N", creator_notes_multilingual: { en: "Hi" }, extensions: { localizations: { locales: { es: { name: "Hola" } } } } } });
     const data = doc.data as JsonObject;
