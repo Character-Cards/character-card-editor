@@ -1,7 +1,8 @@
-import { dictOf, isIdLike, isObject, listed, type JsonObject } from "../json.ts";
+import { clone, dictOf, isIdLike, isObject, listed, type JsonObject } from "../json.ts";
 import { freshEntryId } from "../lift/entry.ts";
 import type { Diagnostic } from "../model.ts";
 import { pointer, type PatchOp } from "../patch.ts";
+import { keepOriginal } from "../recorder.ts";
 
 /** A lint rule: one check over a V4 document, and optionally a quick fix for what it found. Add a rule by adding an
  * object to RULES. `fix` returns the ops that resolve diagnostic `d` (one this rule reported for `doc`), or
@@ -25,7 +26,8 @@ const entryIds: LintRule = {
     entries.forEach((e, i) => {
       const id = isObject(e) ? e.id : undefined;
       if (!isIdLike(id)) {
-        out.push({ rule: this.id, severity: "error", path: `${base}/${i}/id`, specRef: "§8.2", message: "This lorebook entry has no id." });
+        const message = id === undefined ? "This lorebook entry has no id." : `This lorebook entry has an invalid id (${JSON.stringify(id)}).`;
+        out.push({ rule: this.id, severity: "error", path: `${base}/${i}/id`, specRef: "§8.2", message });
         return;
       }
       seen.set(String(id), [...(seen.get(String(id)) ?? []), i]);
@@ -50,7 +52,14 @@ const entryIds: LintRule = {
     const e = entries[i];
     if (!isObject(e)) return undefined;
     const taken = new Set(entries.flatMap((x) => (isObject(x) && isIdLike(x.id) ? [String(x.id)] : [])));
-    return [{ op: "add", path: pointer(...at, i, "id"), value: freshEntryId(e, i + 1, (c) => taken.has(c)) }];
+    const ops: PatchOp[] = [{ op: "add", path: pointer(...at, i, "id"), value: freshEntryId(e, i + 1, (c) => taken.has(c)) }];
+    // An id that is present but not an id (1.5, {}, true) is kept under extensions.ccedit.original, as the lift does.
+    if (e.id !== undefined && !isIdLike(e.id)) {
+      const holder: JsonObject = { extensions: clone(e.extensions ?? {}) };
+      keepOriginal(holder, "/id", e.id);
+      ops.push({ op: "add", path: pointer(...at, i, "extensions"), value: holder.extensions! });
+    }
+    return ops;
   },
 };
 

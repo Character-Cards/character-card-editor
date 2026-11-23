@@ -42,6 +42,24 @@ describe("quick fix: entry ids", () => {
     expect(idProblems(doc, "card")).toEqual([]);
     expect(validate(doc, "card")).toEqual([]);
   });
+  test("an id that is present but invalid is replaced and kept under extensions.ccedit.original", () => {
+    const doc = card([entry({ id: 1.5, extensions: { keep: true } })]);
+    const [d] = idProblems(doc, "card");
+    expect(d!.message).toBe("This lorebook entry has an invalid id (1.5).");
+    const fixed = applyPatch(doc, quickFix(doc, "card", d!)!);
+    const e = ((fixed.data as JsonObject).character_book as JsonObject).entries as JsonObject[];
+    expect(e[0]!.id).toBe("entry-1");
+    expect(e[0]!.extensions).toEqual({ keep: true, ccedit: { original: { "/id": 1.5 } } });
+    expect(validate(fixed, "card")).toEqual([]);
+  });
+  test("message wording: no id vs invalid id", () => {
+    const doc = card([entry(), entry({ id: {} }), entry({ id: true })]);
+    expect(idProblems(doc, "card").map((x) => x.message)).toEqual([
+      "This lorebook entry has no id.",
+      "This lorebook entry has an invalid id ({}).",
+      "This lorebook entry has an invalid id (true).",
+    ]);
+  });
   test("no fix for a diagnostic without one", () => {
     const doc = card([]);
     const schema: Diagnostic = { rule: "schema", severity: "error", path: "/data/name", message: "x" };
