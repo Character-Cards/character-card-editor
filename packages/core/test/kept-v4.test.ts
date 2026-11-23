@@ -67,3 +67,9 @@ test("a refused value leaves no container behind", () => {
   expect(dataOf(doc).scripts).toBeUndefined();
   expect(dataOf(doc).variables).toBeUndefined();
 });
+
+test("a kept pointer into an array the V3 card carries is taken, not inserted", () => {
+  const { doc, report } = liftJson(v3({ alternate_greetings: ["mine"], extensions: { ccedit: { v4: { "/data/alternate_greetings/0": "injected" } } } }));
+  expect(dataOf(doc).alternate_greetings).toEqual(["mine"]);
+  expect(report.changes.filter((c) => c.step === "kept-v4").map((c) => c.kind)).toEqual(["loss"]);
+});

@@ -42,7 +42,8 @@ function place(doc: JsonObject, at: string, value: Json): "placed" | "same" | "n
   }
   if (Array.isArray(parent)) {
     const index = Number(last);
-    if (!/^\d+$/.test(last) || index > parent.length) return "no";
+    // Only a kept-script list takes an insert; any other array is the V3 card's own field, so its place is taken.
+    if (segs.length !== 2 || !ARRAYS.has(segs[1]!) || !/^\d+$/.test(last) || index > parent.length) return "no";
     parent.splice(index, 0, value);
     if (pending) pending.holder[pending.key] = pending.made;
     return "placed";
@@ -67,10 +68,11 @@ export function restoreKeptV4(doc: JsonObject, kind: "card" | "lorebook", rec: R
   const kept = own.v4!;
   delete own.v4;
   if (!Object.keys(own).length) delete data.extensions.ccedit;
-  const base = `${kind === "card" ? "/data" : ""}${pointer("extensions", "ccedit", "v4")}`;
+  const keptPath = `/data${pointer("extensions", "ccedit", "v4")}`;
+  const base = kind === "card" ? keptPath : keptPath.slice("/data".length);
   if (!isObject(kept)) {
     keepOriginal(data, base, kept);
-    rec.add({ step: "kept-v4", kind: "loss", path: "/data/extensions/ccedit/v4", before: kept, after: undefined, specRef: "§4.3",
+    rec.add({ step: "kept-v4", kind: "loss", path: keptPath, before: kept, after: undefined, specRef: "§4.3",
       message: "extensions.ccedit.v4 wasn't an object; it is kept in extensions.ccedit.original." });
     return;
   }
