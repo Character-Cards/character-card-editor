@@ -54,7 +54,7 @@ backfilled. It has no validation, no record of what a conversion changed, and no
 | Zip | `fflate` (CHARX read and write; batch export zip) |
 | Schema validation | Ajv (draft 2020-12), compiled from the V4 schemas |
 | Tests | Vitest, fast-check (property tests), Playwright (web smoke) |
-| Hosting | static build, GitHub Pages or any static host |
+| Hosting | static build for any static host, plus one offline `ccedit.html` that opens from `file://` |
 
 Bundlers strip types and `tsc` type-checks. Nothing in the web bundle depends on TypeScript emitting the JavaScript; the CLI and the core ship tsc-emitted JavaScript.
 
@@ -505,8 +505,9 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 1. **Core + CLI.** Containers (JSON, PNG/APNG and CHARX, read and write), detect, all lift steps, report, schema
    validation plus the `entry-id-missing-or-duplicate` lint rule (the lint registry starts here), V4 write, golden
    fixtures, `inspect` / `validate` / `upgrade --target v4`. This is enough to batch-upgrade a back catalogue.
-2. **Web MVP.** Workspace, card list, review panel, Character / Greetings / Lorebook tabs (with decorator controls
-   and CodeMirror), problems panel, V4 export.
+2. **Web MVP.** Workspace (including download original, reset, re-upgrade, backup / restore), card list, review
+   panel, Character / Greetings / Lorebook tabs (with decorator controls and CodeMirror), Raw JSON and Original tabs,
+   problems panel, V4 export, decisions file export. Detailed in `2026-11-22-ccedit-phase2-web-design.md`.
 3. **Completeness.** V3.1 down-conversion and companion, `ccedit export`, Assets / Scripts / Variables / Locales / Meta
    tabs, the full lint set, the pattern tester, decisions export and `--decisions`, batch export zip.
 
