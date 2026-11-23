@@ -269,8 +269,9 @@ export class Workspace {
 
   /** Set the judged value to `value` as an undoable edit. */
   async editDecision(id: CardId, changeId: string, value: Json): Promise<void> {
+    const mine = structuredClone(value);
     const { w, change, sidecar } = await this.#pending(id, changeId);
-    this.#decide(id, w, sidecar, [{ changeId, decision: { kind: "edit", value } }], editOps(w.record.card, change, value), `Edit: ${change.step}`);
+    this.#decide(id, w, sidecar, [{ changeId, decision: { kind: "edit", value: mine } }], editOps(w.record.card, change, mine), `Edit: ${change.step}`);
   }
 
   /** Accept every pending judgement of `step`, as one undoable step. Nothing pending there: nothing happens. */
@@ -291,6 +292,8 @@ export class Workspace {
     const sidecar = w.record.upgrade;
     if (!sidecar) return;
     if (sidecar.pending.length) throw new Error(`${sidecar.pending.length} judgement(s) still need a decision.`);
+    // The decisions can no longer be undone (there is no sidecar to restore), so the history goes too.
+    w.history = new History();
     this.#change(id, w, w.record.card, undefined);
   }
 
@@ -315,11 +318,16 @@ export class Workspace {
   /** Lift the original again: card, binaries and sidecar replaced, history cleared. The original is not touched. */
   async reset(id: CardId): Promise<void> {
     this.#writable();
+    const generation = this.#removals.get(id) ?? 0;
     await this.#require(id);
+    const removed = (): boolean => (this.#removals.get(id) ?? 0) !== generation;
     const lifted = liftOriginal(await this.#original(id));
     const { record, binaries } = recordOf(id, lifted, this.#now());
     await this.#autosave.flush(id);
+    // Removed while we waited: don't write or resurrect it.
+    if (removed()) return;
     await this.#store.replaceCard(record, binaries);
+    if (removed()) return;
     this.#autosave.forget(id);
     this.#open.set(id, { record, history: new History() });
     this.#events.emit({ type: "cardChanged", id });

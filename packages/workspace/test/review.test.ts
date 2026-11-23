@@ -128,3 +128,52 @@ test("the lifted card is what liftJson gives (sanity for the fixtures)", async (
   const { lifted } = await withCard(v3Card());
   expect(lifted).toEqual(liftJson(v3Card()).doc);
 });
+
+describe("fix round 1", () => {
+  test("finishReview clears the history: nothing left to undo, card unchanged", async () => {
+    const { ws } = await withCard(v3Card());
+    await ws.reject("id-1", RATING);
+    await ws.finishReview("id-1");
+    const before = (await ws.card("id-1"))!.card;
+    expect(ws.canUndo("id-1")).toBe(false);
+    expect(ws.canRedo("id-1")).toBe(false);
+    expect(await ws.undo("id-1")).toBe(false);
+    expect((await ws.card("id-1"))!.card).toEqual(before);
+  });
+
+  test("editDecision copies the value: mutating the caller's object changes nothing", async () => {
+    const { ws } = await withCard(stCard());
+    const value = { a: ["x"] };
+    await ws.editDecision("id-1", RATING, value as never);
+    value.a.push("y");
+    const r = (await ws.card("id-1"))!;
+    expect(getAt(r.card, "/data/rating")).toEqual({ a: ["x"] });
+    expect(r.upgrade?.decisions[RATING]).toEqual({ kind: "edit", value: { a: ["x"] } });
+  });
+
+  test("undo and redo of editDecision restore card and sidecar", async () => {
+    const { ws, lifted } = await withCard(v3Card());
+    await ws.editDecision("id-1", RATING, "mature");
+    await ws.undo("id-1");
+    let r = (await ws.card("id-1"))!;
+    expect(r.card).toEqual(lifted);
+    expect(r.upgrade?.pending).toEqual([RATING]);
+    expect(r.upgrade?.decisions).toEqual({});
+    await ws.redo("id-1");
+    r = (await ws.card("id-1"))!;
+    expect(getAt(r.card, "/data/rating")).toBe("mature");
+    expect(r.upgrade?.decisions[RATING]).toEqual({ kind: "edit", value: "mature" });
+    expect(r.upgrade?.pending).toEqual([]);
+  });
+
+  test("redo after acceptStep re-accepts the step's judgements", async () => {
+    const { ws } = await withCard(stCard());
+    await ws.acceptStep("id-1", "appendix-f.sillytavern-entry");
+    await ws.undo("id-1");
+    expect(await ws.redo("id-1")).toBe(true);
+    const r = (await ws.card("id-1"))!;
+    expect(r.upgrade?.pending).toEqual([RATING]);
+    expect(r.upgrade?.decisions[ENTRY0]).toEqual({ kind: "accept" });
+    expect(r.upgrade?.decisions[ENTRY1]).toEqual({ kind: "accept" });
+  });
+});

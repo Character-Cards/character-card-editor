@@ -75,3 +75,32 @@ test("takeReupgrade takes chosen entries in diff order, whatever order they come
   await ws.undo("id-1");
   expect(getAt((await ws.card("id-1"))!.card, "/data/tags")).toEqual(["nsfw", "x", "y"]);
 });
+
+test("reset doesn't resurrect a card removed while it was reading the original", async () => {
+  let n = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  class SlowStore extends MemoryStore {
+    slow = false;
+    entered!: () => void;
+    override async getOriginal(id: string) {
+      const got = await super.getOriginal(id);
+      if (this.slow) this.entered();
+      if (this.slow) await gate;
+      return got;
+    }
+  }
+  const store = new SlowStore();
+  const ws = await Workspace.open({ store, uuid: () => `id-${++n}` });
+  await ws.importFiles([{ name: "k.png", bytes: makePng([cardChunk("ccv3", v3Card())]) }]);
+  await ws.card("id-1");
+  store.slow = true;
+  const inside = new Promise<void>((r) => (store.entered = r));
+  const resetting = ws.reset("id-1");
+  await inside;
+  await ws.remove(["id-1"]);
+  release();
+  await resetting;
+  expect(await store.getRecord("id-1")).toBeUndefined();
+  expect(await ws.card("id-1")).toBeUndefined();
+});
