@@ -128,6 +128,10 @@ describe("read-only tabs and failures", () => {
     rival.takeOver();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Aria"]);
+    // Taking the role back does not reopen the dialog by itself.
+    await user.click(await screen.findByRole("button", { name: "Take over" }));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("a failed removal shows an error naming the cards", async () => {

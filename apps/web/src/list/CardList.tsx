@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "radix-ui";
 import type { SourceForm } from "@ccedit/core";
 import type { CardSummary } from "@ccedit/workspace";
@@ -34,6 +34,9 @@ export function CardList() {
   const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
   const [confirming, setConfirming] = useState(false);
   const [removeError, setRemoveError] = useState<string | undefined>();
+
+  // The remove dialog must not reopen by itself when this tab regains the lock.
+  useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
 
   const all = summaries ?? [];
   const shown = useMemo(() => filterSummaries(all, filter), [all, filter]);

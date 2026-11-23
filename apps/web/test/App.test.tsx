@@ -105,15 +105,48 @@ describe("shell", () => {
     await waitFor(async () => expect(await name()).toBe("Changed"));
   });
 
-  test("Ctrl+Z inside the search box is left to the browser and does not undo the card", async () => {
-    const { user, workspace } = await setup();
-    const id = await importCard(workspace, v2Card());
-    await user.click(await within(await screen.findByRole("list", { name: "Cards" })).findByText("Aria"));
-    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Changed" }], "Rename");
-    await user.click(screen.getByRole("searchbox", { name: "Search name or creator" }));
-    await user.keyboard("{Control>}z{/Control}");
-    await new Promise((r) => setTimeout(r, 100));
-    expect(getAt((await workspace.card(id))!.card, "/data/name")).toBe("Changed");
+  describe("undo keys and focus", () => {
+    async function withEdit() {
+      const { user, workspace } = await setup();
+      const id = await importCard(workspace, v2Card());
+      await user.click(await within(await screen.findByRole("list", { name: "Cards" })).findByText("Aria"));
+      await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Changed" }], "Rename");
+      const name = async () => getAt((await workspace.card(id))!.card, "/data/name");
+      // Records whether the page's handler claimed the key (a later listener sees defaultPrevented).
+      const claimed: boolean[] = [];
+      const record = (e: KeyboardEvent) => { if (e.key === "z") claimed.push(e.defaultPrevented); };
+      window.addEventListener("keydown", record);
+      return { user, name, claimed, stop: () => window.removeEventListener("keydown", record) };
+    }
+
+    test("Ctrl+Z in the search box is left to the browser", async () => {
+      const { user, name, claimed, stop } = await withEdit();
+      await user.click(screen.getByRole("searchbox", { name: "Search name or creator" }));
+      await user.keyboard("{Control>}z{/Control}");
+      stop();
+      expect(claimed).toEqual([false]);
+      expect(await name()).toBe("Changed");
+    });
+
+    test("Ctrl+Z in an input inside a [data-path] field undoes the card's last edit", async () => {
+      const { user, name } = await withEdit();
+      const wrapper = document.createElement("div");
+      wrapper.dataset.path = "/data/name";
+      const field = document.createElement("input");
+      wrapper.append(field);
+      document.body.append(wrapper);
+      field.focus();
+      await user.keyboard("{Control>}z{/Control}");
+      await waitFor(async () => expect(await name()).toBe("Aria"));
+      wrapper.remove();
+    });
+
+    test("Ctrl+Z after ticking a card checkbox undoes the card edit", async () => {
+      const { user, name } = await withEdit();
+      await user.click(await screen.findByRole("checkbox", { name: "Select Changed" }));
+      await user.keyboard("{Control>}z{/Control}");
+      await waitFor(async () => expect(await name()).toBe("Aria"));
+    });
   });
 
   test("the page is titled Character Card Editor and the status bar shows the core version", async () => {
