@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import { createHash } from "node:crypto";
 import { zipSync, strToU8 } from "fflate";
 import { applyGuesses, liftFile } from "../src/lift/file.ts";
+import { unpack } from "../src/container/unpack.ts";
+import { liftJson } from "../src/lift/lift.ts";
 import { ReadError } from "../src/errors.ts";
 import { textChunk } from "../src/container/png.ts";
 import type { JsonObject } from "../src/json.ts";
@@ -32,7 +34,52 @@ describe("liftFile", () => {
     const asset = ((lifted.doc.data as JsonObject).assets as JsonObject[])[0]!;
     expect(asset.uri).toBe("embeded://assets/emotion/images/smile.png");
     expect(Object.keys(lifted.binaries.assets)).toEqual(["embeded://assets/emotion/images/smile.png"]);
-    expect(lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "mechanical")).toHaveLength(1);
+    const mech = lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "mechanical");
+    expect(mech).toHaveLength(1);
+    expect(mech[0]!.path).toBe("/data/assets/0/uri");
+  });
+  test.each([
+    ["../x", "emotion", "embeded://assets/emotion/images/x"],
+    ["a/../../b", "emotion", "embeded://assets/emotion/images/a/b"],
+    ["x.png", "../..", "embeded://assets/other/images/x.png"],
+    ["..", "emotion", "embeded://assets/emotion/images/asset"],
+  ])("untrusted asset path %s / %s is sanitised", (name, type, expected) => {
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: [{ type, uri: `__asset:${name}`, name: "n", ext: "png" }] })),
+      textChunk(`chara-ext-asset_:${name}`, btoa("PIX")),
+    ]);
+    const lifted = liftFile(png, "c.png");
+    expect(((lifted.doc.data as JsonObject).assets as JsonObject[])[0]!.uri).toBe(expected);
+    expect(Object.keys(lifted.binaries.assets)).toEqual([expected]);
+  });
+  test("dangling and duplicate asset references are reported", () => {
+    const a = { type: "emotion", uri: "__asset:s.png", name: "s", ext: "png" };
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: [a, a, { type: "icon", uri: "__asset:gone.png", name: "g", ext: "png" }] })),
+      textChunk("chara-ext-asset_:s.png", btoa("PIX")),
+    ]);
+    const lifted = liftFile(png, "c.png");
+    const infos = lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "info");
+    expect(infos.map((c) => c.path)).toEqual(["/data/assets/1/uri", "/data/assets/2/uri"]);
+  });
+  test("unreadable payloads are reported", () => {
+    const png = makePng([cardChunk("ccv3", v3({})), textChunk("chara", "%%%not base64 or json")]);
+    const lifted = liftFile(png, "c.png");
+    expect(lifted.source.payloads.find((p) => p.location === "png-chunk:chara")?.readable).toBe(false);
+    expect(lifted.report.changes.some((c) => c.step === "container" && /chara.*couldn't be read/.test(c.message))).toBe(true);
+  });
+  test("does not mutate its input", () => {
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: [{ type: "emotion", uri: "__asset:smile.png", name: "smile", ext: "png" }] })),
+      textChunk("chara-ext-asset_:smile.png", btoa("PIX")),
+    ]);
+    const before = png.slice();
+    const unpacked = unpack(png);
+    const json = structuredClone(unpacked.chosen.json);
+    liftFile(png, "c.png");
+    expect(png).toEqual(before);
+    liftJson(unpacked.chosen.json);
+    expect(unpacked.chosen.json).toEqual(json);
   });
   test("charx keeps its files", () => {
     const zip = zipSync({ "card.json": strToU8(JSON.stringify(v3({}))), "assets/icon/images/main.png": strToU8("P") });
@@ -47,4 +94,10 @@ test("applyGuesses", () => {
   const lifted = liftFile(new TextEncoder().encode(JSON.stringify(v3({ tags: ["nsfw"] }))), "c.json");
   expect((applyGuesses(lifted.doc, lifted.report, "accept").data as JsonObject).rating).toBe("adult");
   expect("rating" in (applyGuesses(lifted.doc, lifted.report, "reject").data as JsonObject)).toBe(false);
+});
+
+test("applyGuesses throws on a judgement without alternatives", () => {
+  const lifted = liftFile(new TextEncoder().encode(JSON.stringify(v3({ tags: ["nsfw"] }))), "c.json");
+  const report = { ...lifted.report, changes: [{ id: "bad:1", step: "x", kind: "judgement" as const, path: "", specRef: "", message: "" }] };
+  expect(() => applyGuesses(lifted.doc, report as never, "reject")).toThrow(/bad:1/);
 });

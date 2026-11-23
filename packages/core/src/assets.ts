@@ -19,5 +19,11 @@ export function mediaType(ext: unknown): string {
   return MIME[typeof ext === "string" ? ext.toLowerCase() : ""] ?? "application/octet-stream";
 }
 
-/** A path segment safe in a zip archive (§4.3: ASCII, `/` separators). */
-export const safePath = (p: string): string => p.replace(/[^A-Za-z0-9._/-]/g, "_").replace(/^\/+/, "");
+/** A path safe in a zip archive (§4.3: ASCII, `/` separators, no empty, `.` or `..` segments).
+ * Returns "" when nothing usable is left; callers substitute a fallback name. */
+export const safePath = (p: string): string =>
+  p
+    .replace(/[^A-Za-z0-9._/-]/g, "_")
+    .split("/")
+    .filter((seg) => seg !== "" && seg !== "." && seg !== "..")
+    .join("/");

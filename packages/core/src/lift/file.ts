@@ -47,14 +47,26 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
   if (lifted.kind === "card" && isObject(data) && Array.isArray(data.assets)) {
     const assets: Json[] = data.assets.map((asset, i) => {
       if (!isObject(asset) || typeof asset.uri !== "string" || !asset.uri.startsWith("__asset:")) return asset;
+      const at = pointer("data", "assets", i, "uri");
       const file = binaries.assets[asset.uri];
-      if (!file) return asset;
-      const type = typeof asset.type === "string" && asset.type ? safePath(asset.type) : "other";
-      const uri = `embeded://assets/${type}/${assetFolder(asset.ext)}/${safePath(asset.uri.slice("__asset:".length))}`;
+      if (!file) {
+        extra.add({ step: "assets", kind: "info", path: at, before: asset.uri, after: undefined, specRef: "§4.2, §13.2 step 5",
+          message: `No PNG chunk holds the file for ${asset.uri} (missing, or already used by an earlier asset); the asset keeps its URI.` });
+        return asset;
+      }
+      const rawType = typeof asset.type === "string" ? safePath(asset.type) : "";
+      const rawName = safePath(asset.uri.slice("__asset:".length));
+      const type = rawType || "other";
+      const name = rawName || "asset";
+      const uri = `embeded://assets/${type}/${assetFolder(asset.ext)}/${name}`;
       delete binaries.assets[asset.uri];
       binaries.assets[uri] = file;
-      extra.add({ step: "assets", kind: "mechanical", path: pointer("data", "assets", i, "uri"), before: asset.uri, after: uri,
+      extra.add({ step: "assets", kind: "mechanical", path: at, before: asset.uri, after: uri,
         specRef: "§4.2, §13.2 step 5", message: "An asset stored in a PNG chunk is now an embedded file." });
+      if (!rawName || (typeof asset.type === "string" && asset.type !== "" && !rawType)) {
+        extra.add({ step: "assets", kind: "info", path: at, before: asset.uri, after: uri, specRef: "§4.3",
+          message: "An asset's name or type had no usable path segments; a fallback name was used." });
+      }
       return { ...asset, uri };
     });
     doc = { ...doc, data: { ...data, assets } };
@@ -78,6 +90,10 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
 export function applyGuesses(doc: JsonObject, report: UpgradeReport, mode: "accept" | "reject"): JsonObject {
   if (mode === "accept") return doc;
   return report.changes
-    .filter((c) => c.kind === "judgement" && c.alternatives?.[0])
-    .reduce((d, c) => applyPatch(d, c.alternatives![0]!.apply), doc);
+    .filter((c) => c.kind === "judgement")
+    .reduce((d, c) => {
+      const alt = c.alternatives?.[0];
+      if (!alt) throw new Error(`Judgement ${c.id} has no alternatives; the lift should always give one.`);
+      return applyPatch(d, alt.apply);
+    }, doc);
 }
