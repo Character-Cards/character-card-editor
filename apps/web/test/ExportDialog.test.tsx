@@ -5,7 +5,9 @@ import { liftFile, validate } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { download } from "../src/download.ts";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
-import { importCard, openWorkspace, renderWithWorkspace } from "./helpers.tsx";
+import { useState } from "react";
+import { CharacterTab } from "../src/editor/CharacterTab.tsx";
+import { importCard, openWorkspace, renderWithWorkspace, typeCode } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
 
@@ -90,5 +92,23 @@ describe("ExportDialog", () => {
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     expect(vi.mocked(download).mock.calls[0]!.slice(0, 1)).toEqual(["ccedit-export.zip"]);
     expect(vi.mocked(download).mock.calls[0]![2]).toBe("application/zip");
+  });
+
+  test("Export commits pending typing first", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return <><CharacterTab id={ids[0]!} /><button type="button" onClick={() => setOpen(true)}>Open export</button><ExportDialog ids={ids} open={open} onOpenChange={setOpen} /></>;
+    }
+    await renderWithWorkspace(ws, <Harness />);
+    await screen.findByRole("textbox", { name: "Description" });
+    typeCode("Description", "Typed just now.");
+    await user.click(screen.getByRole("button", { name: "Open export" }));
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(new TextDecoder().decode(vi.mocked(download).mock.calls[0]![1])).data.description).toBe("Typed just now.");
   });
 });

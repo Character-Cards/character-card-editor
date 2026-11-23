@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
+import { render } from "@testing-library/react";
+import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
 import userEvent from "@testing-library/user-event";
 import { BackupMenu } from "../src/backup/BackupMenu.tsx";
 import { download } from "../src/download.ts";
-import { importCard, openWorkspace, renderWithWorkspace } from "./helpers.tsx";
+import { CharacterTab } from "../src/editor/CharacterTab.tsx";
+import { importCard, openWorkspace, renderWithWorkspace, testLock, typeCode } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
 
@@ -87,7 +90,35 @@ describe("BackupMenu", () => {
     await user.upload(screen.getByLabelText("Backup file to restore"), zipFile(backup.bytes));
     await screen.findByRole("dialog", { name: "This card is already here" });
     await user.keyboard("{Escape}");
-    expect((await screen.findByRole("list", { name: "Restore failures" })).textContent).toMatch(/cancelled/);
+    expect((await screen.findByRole("list", { name: "Restore failures" })).textContent).toMatch(/Minimal.*cancelled.*dismissed/);
+    expect(screen.queryByText(/cancelled.*cancelled/)).toBeNull();
     expect((await ws.summaries()).length).toBe(1);
+  });
+
+  test("Restore is disabled while another tab edits; Back up stays available", async () => {
+    const ws = await openWorkspace();
+    const name = `ccedit-lock-bm-${Math.random()}`;
+    const mine = testLock(name);
+    render(<WorkspaceProvider workspace={ws} lock={mine}><BackupMenu /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    const other = testLock(name);
+    await other.start();
+    other.takeOver();
+    await waitFor(() => expect(mine.state).toBe("read-only"));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restore…" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back up workspace" }).disabled).toBe(false);
+  });
+
+  test("Back up commits pending typing first", async () => {
+    const user = userEvent.setup();
+    const ws = await openWorkspace();
+    const id = await importCard(ws, MINIMAL, "minimal.json");
+    await renderWithWorkspace(ws, <><CharacterTab id={id} /><BackupMenu /></>);
+    await screen.findByRole("textbox", { name: "Description" });
+    typeCode("Description", "Typed just now.");
+    await user.click(screen.getByRole("button", { name: "Back up workspace" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const edited = (await ws.card(id))!.card as { data: { description: string } };
+    expect(edited.data.description).toBe("Typed just now.");
   });
 });

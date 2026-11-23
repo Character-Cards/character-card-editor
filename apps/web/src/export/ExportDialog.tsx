@@ -44,7 +44,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     try {
       await flush();
       await workspace.flush();
-      const r = await workspace.exportV4(ids, { format: effective, provenance });
+      const r = await workspace.exportV4(chosen.map((s) => s.id), { format: effective, provenance });
       for (const file of r.files) download(file.name, file.bytes, mediaType(file.name));
       setResult(r);
     } catch (e) {

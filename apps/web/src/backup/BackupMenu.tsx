@@ -16,6 +16,7 @@ export function BackupMenu() {
   const { flush } = useFlushRegistry();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const names = useRef(new Map<string, string>());
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +24,7 @@ export function BackupMenu() {
   const backUp = async () => {
     setBusy(true);
     setError(null);
+    setResult(null);
     try {
       await flush();
       await workspace.flush();
@@ -35,19 +37,22 @@ export function BackupMenu() {
     }
   };
 
-  const ask = (_id: CardId, name: string) =>
-    new Promise<Answer>((resolve, reject) =>
+  const ask = (id: CardId, name: string) => {
+    names.current.set(`cards/${id}`, name);
+    return new Promise<Answer>((resolve, reject) =>
       setConflict({
         name,
         answer: (a) => { setConflict(null); resolve(a); },
         // Dismissing the dialog cancels this card; workspace.restore reports it as failed and moves on.
-        cancel: () => { setConflict(null); reject(new Error("Restore of this card was cancelled.")); },
+        cancel: () => { setConflict(null); reject(new Error("dismissed")); },
       }));
+  };
 
   const restore = async (file: File) => {
     setBusy(true);
     setError(null);
     setResult(null);
+    names.current.clear();
     try {
       setResult(await workspace.restore(new Uint8Array(await file.arrayBuffer()), ask));
     } catch (e) {
@@ -81,7 +86,7 @@ export function BackupMenu() {
           )}
           {result.failed.length > 0 && (
             <ul aria-label="Restore failures">
-              {result.failed.map((f, i) => <li key={i}>{f.fileName}: {f.reason}</li>)}
+              {result.failed.map((f, i) => <li key={i}>{names.current.has(f.fileName) ? `${names.current.get(f.fileName)} (${f.fileName})` : f.fileName}: {f.reason}</li>)}
             </ul>
           )}
         </div>
