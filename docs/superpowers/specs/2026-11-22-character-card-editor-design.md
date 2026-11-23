@@ -358,6 +358,8 @@ Validation runs on the V4 card after every change (debounced 300 ms in the web a
 | `script-pattern-invalid`: not a valid ECMAScript `/pattern/flags` | error | 11 | none |
 | `regex-key-invalid`: lorebook key with `use_regex` that doesn't compile | error | 8.3 | none |
 | `unresolved-judgement`: an upgrade change still awaiting a decision | warning | 2.6 | none |
+| `repeated-text`: "This sentence also appears in ‹earlier place›: “‹first 60 characters›…”" — a sentence of 8 or more words in two fields, or in a field and a lorebook entry's content | warning | phase 6 §6 | none |
+| `remote-image-link`: "Shows a picture from ‹host› — the frontend fetches it when this is displayed, so ‹host› sees who reads the card" — a Markdown image, `<img src>` or CSS `url()` with an http(s) URL | warning | phase 6 §7 | none |
 
 The rule set is open. Adding a rule means adding one file and registering it.
 
@@ -527,6 +529,14 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    links); `ccedit diff` (read-only, exit 0 / 1 / 2); `--image` on `upgrade`, `export`, `unpack` and `pack`. Translations,
    scripts and variables as separate files, a web "download as folder", configurable layouts and YAML were left out.
    Detailed in `2026-11-23-ccedit-phase5-design.md`.
+6. **Library comforts, World Info and two lint rules.** The web card list sorts (last edited, name, creator,
+   problems, source form; name by default, as before; remembered per browser); **Import folder…** and folder drop read a folder of cards
+   read-only (webkitdirectory and the drop entries API; hidden files and phase 5 card folders skipped and counted;
+   batches of 20 with progress and Cancel; a storage check first); a picture opens full size from the list and the
+   Assets tab. The core reads SillyTavern World Info exports (`st-world-info`, mapped to the V2 book the existing
+   steps read), and the lint registry gains `repeated-text` and `remote-image-link`. AI generation, prompt
+   simulation, network integrations, a library that moves or deletes files and V2-only output were left out.
+   Detailed in `2026-11-23-ccedit-phase6-design.md`.
 
 Each phase gets its own implementation plan.
 

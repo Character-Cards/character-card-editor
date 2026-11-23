@@ -251,9 +251,9 @@ ccedit pack kaylee.v4 -o ../out                 # ../out/kaylee.v4+v31.png
 
 ## Web editor
 
-`apps/web` is a browser editor over the same core. Import cards (drop them anywhere, use **Import**, or paste
-JSON) or start one with **New**, review each upgrade's judgements and losses, edit the card as V4, see validation
-problems as you type, and export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
+`apps/web` is a browser editor over the same core. Import cards (drop files or folders anywhere, use **Import** or
+**Import folder…**, or paste JSON) or start one with **New**, review each upgrade's judgements and losses, edit the
+card as V4, see validation problems as you type, and export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
 
 The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator controls, per-entry translations),
 **Assets** (previews, add, replace, remove, reorder, main icon), **Scripts** (each with a **Test** panel),
@@ -261,6 +261,25 @@ The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator control
 **Mark as up to date**), **Meta & rating** (rating, content warnings, license, point of view, voice, appearance,
 and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**.
 
+- **Sort** (beside the search box) orders the card list by **Name** (the default), **Last edited** (newest first),
+  **Creator** (cards with no creator last), **Problems** (most errors first, then most judgements to review) or
+  **Source form**. Ties go by name. The choice is remembered in this browser; where storage is blocked (a private
+  window) the list falls back to Name.
+- **Import folder…** reads a whole folder, read-only: every `.json`, `.png`, `.apng` and `.charx` file at any depth.
+  Dropping a folder anywhere does the same. Other files, hidden ones (any name starting with ".", such as `.git/` or
+  `.DS_Store`) and card folders (a folder holding `ccedit-folder.json`, listed as "a card folder — pack it with
+  `ccedit pack`") are skipped and counted. Cards are imported 20 at a time with a progress line and **Cancel**
+  (cards already imported stay), and it ends with a summary such as "Imported 271 cards; 30 already in the
+  workspace; 11 failed; 41 other files skipped". When the cards may not fit in the browser's storage it asks first.
+  A second drop while an import runs is ignored ("An import is already running"). If the tab loses the edit lock it
+  stops with "Stopped: this tab became read-only after N of M files."
+- **View a picture full size:** click a card's thumbnail in the list, or a picture in the Assets tab. **Fit** shows
+  the whole picture, **100%** its natural size; the pixel and file size are shown below, and animated PNGs play.
+  Escape closes it. It changes nothing, so it works in a read-only tab, as Sort does.
+- **SillyTavern World Info** exports (a lorebook whose `entries` is an object keyed by uid) are read as lorebooks,
+  here and in the CLI (`inspect`, `validate`, `upgrade`): entries in SillyTavern's display order, each field under its
+  V2 name or kept in the entry's `extensions` under SillyTavern's own name, so its settings become decorators as for
+  a SillyTavern character book. The list shows them as "st-world-info → V4 · lorebook".
 - A newly typed licence URL must be `https` and needs an id. Variables whose value is not text are shown read-only
   in the Variables tab (edit them in Raw JSON).
 - A translation is **stale** whenever a fingerprint that differs from its base text exists (V4 §6.5), even when the
@@ -289,7 +308,9 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   isn't a decisions file, or has another version, is refused with the reason and nothing changes. The summary also
   names any card that couldn't be changed.
 - **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
-  icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements) in a
+  icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
+  sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which doesn't report
+  lazy-loading `data-src`)) in a
   background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
   a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
@@ -466,4 +487,5 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - V3.1 output and editor completeness (phase 3): `docs/superpowers/specs/2026-11-23-ccedit-phase3-design.md`
 - Authoring, hardening and distribution (phase 4): `docs/superpowers/specs/2026-11-23-ccedit-phase4-design.md`
 - Card folders, diff and `--image` (phase 5): `docs/superpowers/specs/2026-11-23-ccedit-phase5-design.md`
+- Library comforts, World Info and two lint rules (phase 6): `docs/superpowers/specs/2026-11-23-ccedit-phase6-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`
