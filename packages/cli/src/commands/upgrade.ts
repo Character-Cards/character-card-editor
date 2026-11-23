@@ -7,7 +7,7 @@ import type { Io } from "../io.ts";
 import { parseUpgradeArgs } from "../args.ts";
 import { gatherInputs, readBytes, readFailure } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
-import { guardInputs, outputName, planOutputs, SafetyError, writeOutput } from "../safety.ts";
+import { guardInputs, outputName, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
 
 const HELP = `ccedit upgrade <file|dir>… -o <dir> [options]
 
@@ -55,12 +55,15 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   if (!gathered) return 1;
   const { files, problems } = gathered;
   const guard = await guardInputs(files);
+  problems.push(...guard.problems);
+  const gone = new Set(guard.problems.map((p) => p.path));
   let failed = problems.length > 0;
   for (const p of problems) io.err(`${p.path}: error: ${p.message}\n`);
 
   // 1. Lift every input (reading only).
   const items: Item[] = problems.map((p) => ({ input: p.path, status: "failed", error: p.message, changes: [], diagnostics: [] }));
   for (const file of files) {
+    if (gone.has(file)) continue;
     try {
       const lifted = liftFile(await readBytes(file), basename(file));
       const judgements = lifted.report.changes.filter((c) => c.kind === "judgement");
@@ -80,14 +83,19 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
 
   // 2. Check every output before writing any.
   const ready = items.filter((i) => i.status === "written");
-  const targets = ready.map((i) => join(opts.out!, outputName(i.input, "v4", i.format!)));
-  if (opts.report) targets.push(opts.report);
-  let planned: string[];
+  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, outputName(i.input, "v4", i.format!)), kind: "card" }));
+  if (opts.report) targets.push({ path: opts.report, kind: "report" });
+  let planned: Planned[];
   try {
     planned = await planOutputs(guard, targets, opts.force);
   } catch (e) {
-    if (e instanceof SafetyError) return fail(`refusing to run, nothing was written:\n${e.message}`);
-    throw e;
+    if (e instanceof SafetyError) {
+      const earlier = e.message.includes("is an input") && guard.inputs.some((i) => /\.v4\.[^.]+$/.test(basename(i.path)));
+      return fail(`refusing to run, nothing was written:\n${e.message}${earlier ? "\nSome inputs are earlier .v4 outputs; leave them out of the inputs or use another -o folder." : ""}`);
+    }
+    const message = readFailure(e);
+    if (message === null) throw e;
+    return fail(`refusing to run, nothing was written:\n${message}`);
   }
 
   // 3. Write.
@@ -99,7 +107,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
         : {};
       const written = writeV4(item.doc!, lifted.binaries, item.format!, provenance);
       await writeOutput(guard, planned[n]!, written.bytes);
-      item.output = planned[n]!;
+      item.output = planned[n]!.path;
       item.changes = [...item.changes, ...written.changes];
       item.diagnostics = validate(written.doc, lifted.kind);
     } catch (e) {

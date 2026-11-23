@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { link, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { guardInputs, outputName, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
 import { expectUnchanged, snapshot, workspace } from "./helpers.ts";
@@ -46,17 +46,112 @@ describe("planOutputs refuses", () => {
   });
 });
 
-test("writeOutput with force replaces a link, never its target", async () => {
+/** A file that counts as an earlier ccedit output (has extensions.ccedit.source). */
+const earlier = (name = "Old") => JSON.stringify({ spec: "chara_card_v4", spec_version: "4.0", data: { name, extensions: { ccedit: { source: { fileName: "x.json" } } } } });
+const bytes = (t: string) => new TextEncoder().encode(t);
+const temps = async (dir: string) => (await readdir(dir)).filter((n) => n.endsWith(".tmp"));
+
+test("writeOutput with force replaces a link to an earlier output, never its target", async () => {
   const w = await workspace();
   const before = await snapshot(Object.values(w.files));
   const g = await guardInputs(Object.values(w.files));
-  const other = join(w.root, "other.txt");
-  await writeFile(other, "keep me");
+  const other = join(w.root, "other.json");
+  await writeFile(other, earlier());
   const out = join(w.root, "x.v4.json");
   await symlink(other, out);
   const [planned] = await planOutputs(g, [out], true);
-  await writeOutput(g, planned!, new TextEncoder().encode("new"));
+  await writeOutput(g, planned!, bytes("new"));
   expect(await readFile(out, "utf8")).toBe("new");
-  expect(await readFile(other, "utf8")).toBe("keep me");
+  expect(await readFile(other, "utf8")).toBe(earlier());
+  expect(await temps(w.root)).toEqual([]);
   await expectUnchanged(before);
+});
+
+describe("--force replaces only earlier ccedit outputs", () => {
+  test("an unrelated file at the path is blocked, not replaced", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    await writeFile(out, "keep me");
+    const [planned] = await planOutputs(g, [out], true);
+    expect(planned!.blocked).toMatch(/not an earlier ccedit output/);
+    await expect(writeOutput(g, planned!, bytes("new"))).rejects.toThrow(SafetyError);
+    expect(await readFile(out, "utf8")).toBe("keep me");
+  });
+  test("a card without provenance is blocked; one with it is replaceable", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const a = join(w.root, "a.v4.json");
+    const b = join(w.root, "b.v4.json");
+    await writeFile(a, JSON.stringify({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "A" } }));
+    await writeFile(b, earlier());
+    const [pa, pb] = await planOutputs(g, [a, b], true);
+    expect(pa!.blocked).toBeDefined();
+    expect(pb!.replaces).toBeDefined();
+  });
+});
+
+describe("writeOutput re-checks at write time", () => {
+  test("a symlink planted after planning is not followed or replaced (no force)", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    await symlink(w.files.plain, out);
+    await expect(writeOutput(g, planned!, bytes("new"))).rejects.toThrow(SafetyError);
+    expect(await temps(w.root)).toEqual([]);
+    expect(await readFile(w.files.plain, "utf8")).not.toBe("new");
+  });
+  test("an unrelated file planted after planning is not replaced (no force)", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    const [planned] = await planOutputs(g, [out], false);
+    await writeFile(out, "planted");
+    await expect(writeOutput(g, planned!, bytes("new"))).rejects.toThrow(/appeared after/);
+    expect(await readFile(out, "utf8")).toBe("planted");
+  });
+  test("with force, a file swapped after planning is not replaced and the temp file is removed", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    await writeFile(out, earlier());
+    const [planned] = await planOutputs(g, [out], true);
+    await unlink(out);
+    await writeFile(out, "swapped");
+    await expect(writeOutput(g, planned!, bytes("new"))).rejects.toThrow(/changed after/);
+    expect(await readFile(out, "utf8")).toBe("swapped");
+    expect(await temps(w.root)).toEqual([]);
+  });
+  test("a failed forced write leaves the earlier output intact", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "x.v4.json");
+    await writeFile(out, earlier("Old"));
+    const [planned] = await planOutputs(g, [out], true);
+    await chmod(w.root, 0o500); // the temp file can't be created
+    try {
+      await expect(writeOutput(g, planned!, bytes("new"))).rejects.toThrow();
+    } finally {
+      await chmod(w.root, 0o700);
+    }
+    expect(await readFile(out, "utf8")).toBe(earlier("Old"));
+    expect(await temps(w.root)).toEqual([]);
+  });
+});
+
+test("planning creates no directories", async () => {
+  const w = await workspace();
+  const g = await guardInputs([w.files.plain]);
+  const deep = join(w.root, "new", "deeper", "x.v4.json");
+  const [planned] = await planOutputs(g, [deep], false);
+  expect(planned!.path).toContain("deeper");
+  expect(await readdir(w.root)).toEqual(["in"]);
+});
+
+test("guardInputs reports a vanished input instead of throwing", async () => {
+  const w = await workspace();
+  const g = await guardInputs([w.files.plain, join(w.root, "gone.json")]);
+  expect(g.inputs).toHaveLength(1);
+  expect(g.problems.map((p) => p.path)).toEqual([join(w.root, "gone.json")]);
 });

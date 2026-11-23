@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { chmod, link, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { liftFile, type JsonObject } from "@ccedit/core";
-import { cliKeeping, workspace } from "./helpers.ts";
+import { cardChunk, makePng } from "../../core/test/helpers/png.ts";
+import { cliKeeping, v3, workspace } from "./helpers.ts";
 
 const read = async (p: string) => JSON.parse(await readFile(p, "utf8")) as JsonObject;
 const dataOf = (doc: JsonObject) => doc.data as JsonObject;
@@ -71,7 +72,7 @@ describe("upgrade", () => {
     const r = await cliKeeping(all(w), "upgrade", w.files.plain, join(other, "plain.json"), "-o", w.outDir);
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/more than one output/);
-    expect(await readdir(w.outDir)).toEqual([]);
+    expect(await readdir(w.root)).not.toContain("out");
   });
 
   test("existing outputs need --force", async () => {
@@ -157,5 +158,68 @@ describe("upgrade", () => {
     expect((await cliKeeping(all(w), "upgrade", w.files.pic, "-o", w.outDir, "--format", "json", "--no-provenance")).code).toBe(0);
     const doc = await read(join(w.outDir, "pic.v4.json"));
     expect((dataOf(doc).extensions as JsonObject).ccedit).toBeUndefined();
+  });
+
+  test("output names: APNG keeps .png, lorebooks are always .json, CHARX keeps .charx", async () => {
+    const w = await workspace();
+    const apng = join(w.inDir, "anim.png");
+    await writeFile(apng, makePng([cardChunk("ccv3", v3({ name: "Anim" }))], { apng: true }));
+    const book = join(w.inDir, "book.json");
+    await writeFile(book, JSON.stringify({ name: "Book", entries: [] }));
+    await cliKeeping([...all(w), apng, book], "upgrade", w.files.pic, "-o", w.root, "--format", "charx");
+    const charx = join(w.inDir, "box.charx");
+    await link(join(w.root, "pic.v4.charx"), charx);
+    const r = await cliKeeping([...all(w), apng, book, charx], "upgrade", apng, book, charx, "-o", w.outDir, "--guesses", "accept");
+    expect(r.code).toBe(0);
+    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4.png", "book.v4.json", "box.v4.charx"]);
+    const forced = await cliKeeping([...all(w), book], "upgrade", book, "-o", w.outDir, "--format", "png", "--force");
+    expect(forced.code).toBe(0);
+    expect((await readdir(w.outDir)).sort()).toEqual(["anim.v4.png", "book.v4.json", "box.v4.charx"]);
+  });
+
+  test("--force never replaces a same-named file that isn't an earlier ccedit output", async () => {
+    const w = await workspace();
+    await mkdir(w.outDir);
+    await writeFile(join(w.outDir, "plain.v4.json"), "mine");
+    const r = await cliKeeping(all(w), "upgrade", w.files.plain, w.files.pic, "-o", w.outDir, "--force");
+    expect(r.code).toBe(1);
+    expect(r.out + r.err).toMatch(/not an earlier ccedit output/);
+    expect(await readFile(join(w.outDir, "plain.v4.json"), "utf8")).toBe("mine");
+    expect((await readdir(w.outDir)).sort()).toEqual(["pic.v4.png", "plain.v4.json"]);
+  });
+
+  test("a refused run creates no directories", async () => {
+    const w = await workspace();
+    const r = await cliKeeping(all(w), "upgrade", w.files.plain, "-o", join(w.root, "a", "b"), "--report", w.files.plain);
+    expect(r.code).toBe(1);
+    expect(await readdir(w.root)).toEqual(["in"]);
+  });
+
+  test("-o naming an existing file is a clean refusal", async () => {
+    const w = await workspace();
+    const r = await cliKeeping(all(w), "upgrade", w.files.pic, "-o", w.files.plain);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/not a directory/);
+  });
+
+  test("re-running in place explains that earlier outputs are among the inputs", async () => {
+    const w = await workspace();
+    await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept");
+    const r = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept", "--force");
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/earlier \.v4 outputs/);
+  });
+
+  test("a failed write leaves no temp files behind", async () => {
+    const w = await workspace();
+    await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir);
+    await chmod(w.outDir, 0o500);
+    try {
+      const r = await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.outDir, "--force");
+      expect(r.code).toBe(1);
+    } finally {
+      await chmod(w.outDir, 0o700);
+    }
+    expect(await readdir(w.outDir)).toEqual(["plain.v4.json"]);
   });
 });
