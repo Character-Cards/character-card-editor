@@ -10,17 +10,23 @@ import { CORE_VERSION } from "../version.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
-export interface Provenance {
-  sha256: string;
-  fileName: string;
-  form: SourceForm;
-  converter: string;
-}
+/** What an export records in `extensions.ccedit.source`: the file a card was read from, or (phase 4 §2.5) the origin
+ * of a document made in the editor, which has no source file. A reader that matches outputs to inputs by `fileName`
+ * (the CLI's --force rule) treats a provenance without one as matching no input. */
+export type Provenance =
+  | { sha256: string; fileName: string; form: SourceForm; converter: string }
+  | { origin: "new" | "extracted"; form: SourceForm; converter: string };
 
 /** The provenance an export records for a card read from `source`: the converter is the running core (CORE_VERSION),
  * the one that wrote the file, whichever core imported the card. The CLI and the workspace both use it. */
 export function provenanceOf(source: { sha256: string; fileName: string; form: SourceForm }): Provenance {
   return { sha256: source.sha256, fileName: source.fileName, form: source.form, converter: CORE_VERSION };
+}
+
+/** The provenance an export records for a document made in the editor (a blank one, or a lorebook extracted from a
+ * card): its origin and form, and the running core as the converter; no sha256 and no fileName. */
+export function authoredProvenance(origin: "new" | "extracted", form: SourceForm): Provenance {
+  return { origin, form, converter: CORE_VERSION };
 }
 
 export interface WriteOptions {

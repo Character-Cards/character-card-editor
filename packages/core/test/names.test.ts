@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import fc from "fast-check";
 import { basename, extname } from "node:path";
-import { OUTPUT_TARGETS, outputName } from "../src/names.ts";
+import { baseNameFor, OUTPUT_TARGETS, outputName } from "../src/names.ts";
 
 describe("outputName", () => {
   test.each([
@@ -34,5 +34,48 @@ describe("outputName", () => {
       }),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe("baseNameFor", () => {
+  test.each([
+    ["Kaylee", "Kaylee"],
+    ["Kaylee Frye", "Kaylee-Frye"],
+    ["  Dr. Who?!  ", "Dr-Who"],
+    ["a...b", "a-b"],
+    ["a/b\\c", "a-b-c"],
+    ["../../etc/passwd", "etc-passwd"],
+    ["Zoë – Ünïcode", "Zoë-Ünïcode"],
+    ["東京 タワー", "東京-タワー"],
+    ["Ἀχιλλεύς", "Ἀχιλλεύς"],
+    ["नमस्ते दुनिया", "नमस्ते-दुनिया"], // combining marks are part of the letters
+    ["Zoe\u0308", "Zoe\u0308"],
+    ["R2-D2", "R2-D2"],
+    ["٣ أسماء", "٣-أسماء"],
+    ["", "untitled"],
+    ["   ", "untitled"],
+    ["!!!", "untitled"],
+    ["...", "untitled"],
+    ["👩‍🚀 astronaut", "astronaut"],
+  ])("%j → %j", (name, expected) => {
+    expect(baseNameFor(name)).toBe(expected);
+  });
+  test("cut to 80 characters, with no trailing - after the cut", () => {
+    expect(baseNameFor("a".repeat(100))).toBe("a".repeat(80));
+    expect(baseNameFor(`${"a".repeat(79)} b`)).toBe("a".repeat(79));
+    expect(baseNameFor("é".repeat(81))).toBe("é".repeat(80));
+  });
+  test("never contains . or / and never starts or ends with -", () => {
+    fc.assert(fc.property(fc.string({ maxLength: 120 }), (name) => {
+      const base = baseNameFor(name);
+      expect(base).not.toMatch(/[./\\]/);
+      expect(base).not.toMatch(/^-|-$/);
+      expect([...base].length).toBeLessThanOrEqual(80);
+      expect(base.length).toBeGreaterThan(0);
+    }));
+  });
+  test("an output name from it: <base>.<target>.<ext>", () => {
+    expect(outputName(baseNameFor("Kaylee Frye"), "card", "png")).toBe("Kaylee-Frye.v4.png");
+    expect(outputName(baseNameFor("v1.2 world"), "lorebook", "json", "v31")).toBe("v1-2-world.v31.json");
   });
 });

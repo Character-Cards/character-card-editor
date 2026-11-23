@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import { constants } from "node:fs";
 import { chmod, copyFile, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { outputName } from "@ccedit/core";
-import { guardInputs, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
+import { authoredProvenance, blankCard, outputName, writeV4 } from "@ccedit/core";
+import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
 import { expectUnchanged, snapshot, workspace } from "./helpers.ts";
 
 test("outputName (core) names upgrade's outputs", () => {
@@ -90,6 +90,22 @@ describe("--force replaces only earlier ccedit outputs", () => {
     const [pa, pb] = await planOutputs(g, [a, b], true);
     expect(pa!.blocked).toBeDefined();
     expect(pb!.replaces).toBeDefined();
+  });
+  test("a document made in the editor (authored provenance, no fileName) is never an earlier output of any input", async () => {
+    const w = await workspace();
+    const g = await guardInputs([w.files.plain]);
+    const out = join(w.root, "plain.v4.json");
+    await writeFile(out, writeV4(blankCard(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
+    const keep = await readFile(out);
+    expect(await isEarlierOutput(out, "card")).toBe(false);
+    expect(await isEarlierOutput(out, "card", "plain.json")).toBe(false);
+    expect(await isEarlierOutput(out, "card", (name) => name === undefined || typeof name !== "string")).toBe(false);
+    const [plain] = await planOutputs(g, [out], true);
+    const [named] = await planOutputs(g, [{ path: out, kind: "card", from: w.files.plain, source: "plain.json" }], true);
+    expect(plain!.blocked).toMatch(/not an earlier ccedit output/);
+    expect(named!.blocked).toMatch(/not an earlier ccedit output of plain\.json; not replaced/);
+    await expect(writeOutput(g, named!, bytes("new"))).rejects.toThrow(SafetyError);
+    expect(await readFile(out)).toEqual(keep);
   });
 });
 

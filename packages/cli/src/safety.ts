@@ -79,6 +79,8 @@ export async function isEarlierOutput(path: string, kind: Target["kind"], source
     if (!isObject(doc) || !isObject(doc.data) || !isObject(doc.data.extensions)) return false;
     const own = doc.data.extensions.ccedit;
     if (!isObject(own) || !isObject(own.source)) return false;
+    // A document made in the editor records an origin and no fileName (phase 4 §2.5): it is no input's output.
+    if (typeof own.source.fileName !== "string") return false;
     if (source === undefined) return true;
     return typeof source === "function" ? source(own.source.fileName) : own.source.fileName === source;
   } catch {

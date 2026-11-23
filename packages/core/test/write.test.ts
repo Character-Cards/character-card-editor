@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { unzipSync } from "fflate";
-import { writeV4 } from "../src/write/write.ts";
+import { authoredProvenance, provenanceOf, writeV4 } from "../src/write/write.ts";
+import { CORE_VERSION } from "../src/version.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { readChunks, readText } from "../src/container/png.ts";
 import { WriteError } from "../src/errors.ts";
@@ -28,6 +29,18 @@ describe("json", () => {
     const w = writeV4(doc, { assets: {} }, "json", { provenance: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
     expect(((JSON.parse(dec(w.bytes)).data as JsonObject).extensions as JsonObject).ccedit).toEqual({ source: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
     expect(doc).toEqual(before);
+  });
+  test("an authored document's provenance records its origin and no source file", () => {
+    expect(authoredProvenance("new", "v4")).toEqual({ origin: "new", form: "v4", converter: CORE_VERSION });
+    expect(authoredProvenance("extracted", "lorebook-v4")).toEqual({ origin: "extracted", form: "lorebook-v4", converter: CORE_VERSION });
+    const w = writeV4(card(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") });
+    const source = (((JSON.parse(dec(w.bytes)).data as JsonObject).extensions as JsonObject).ccedit as JsonObject).source as JsonObject;
+    expect(source).toEqual({ origin: "new", form: "v4", converter: CORE_VERSION });
+    expect(Object.hasOwn(source, "fileName")).toBe(false);
+    expect(Object.hasOwn(source, "sha256")).toBe(false);
+  });
+  test("an imported card's provenance is unchanged", () => {
+    expect(provenanceOf({ sha256: "ab", fileName: "x.png", form: "v3" })).toEqual({ sha256: "ab", fileName: "x.png", form: "v3", converter: CORE_VERSION });
   });
 });
 

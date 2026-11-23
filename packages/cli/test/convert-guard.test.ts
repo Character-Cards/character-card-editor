@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { link, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { authoredProvenance, blankCard, writeV4 } from "@ccedit/core";
 import { cliKeeping, workspace } from "./helpers.ts";
 
 const all = (w: Awaited<ReturnType<typeof workspace>>) => Object.values(w.files);
@@ -77,6 +78,17 @@ describe("--force and the skip rule need the provenance to name the input", () =
     await crafted(w, "plain.v4.json", "plain.json");
     const r = await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.inDir, "--force");
     expect(r.code).toBe(0);
+  });
+
+  test("--force never replaces a document made in the editor (provenance with an origin and no fileName)", async () => {
+    const w = await workspace();
+    const authored = join(w.inDir, "plain.v4.json");
+    await writeFile(authored, writeV4(blankCard(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
+    const keep = await readFile(authored, "utf8");
+    const r = await cliKeeping([...all(w), authored], "upgrade", w.files.plain, "-o", w.inDir, "--force");
+    expect(r.out).toMatch(/not an earlier ccedit output of plain\.json; not replaced/);
+    expect(await readFile(authored, "utf8")).toBe(keep);
+    expect(r.code).toBe(1);
   });
 
   test("in a directory, such a file is an input, not skipped", async () => {
