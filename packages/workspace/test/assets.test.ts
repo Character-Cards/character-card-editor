@@ -202,3 +202,65 @@ describe("replaceAssetFile", () => {
     expect(await ws.undo("id-2")).toBe(true);
   });
 });
+
+describe("fix round 1", () => {
+  test("two concurrent adds of the same name get two keys and keep both files", async () => {
+    const { ws, store } = await setup();
+    await Promise.all([
+      ws.addAsset("id-1", { name: "smile.png", bytes: bytes(1), type: "emotion" }),
+      ws.addAsset("id-1", { name: "smile.png", bytes: bytes(2), type: "emotion" }),
+    ]);
+    const uris = ((await at(ws, "id-1", "/data/assets")) as JsonObject[]).map((a) => a.uri);
+    expect(new Set(uris).size).toBe(3);
+    const files = (await store.getBinaries("id-1")).assets;
+    expect(uris.slice(1).map((u) => files[u as string]![0]).sort()).toEqual([1, 2]);
+    await ws.undo("id-1");
+    await ws.undo("id-1");
+    expect(Object.values((await store.getBinaries("id-1")).assets).map((b) => b[0]).sort()).toEqual([1, 2]);
+  });
+
+  test("a crash after the binary write leaves an orphan the export lets go of", async () => {
+    const store = new MemoryStore();
+    let n = 0;
+    const ws = await Workspace.open({ store, uuid: () => `id-${++n}`, autosaveMs: 100000 });
+    await ws.importFiles([jsonFile("k.json", v3Card({ assets: [ICON] }))]);
+    await ws.addAsset("id-1", { name: "secret.png", bytes: bytes(9), type: "emotion" });
+    const again = await Workspace.open({ store, uuid: () => "x" });
+    expect(await charxNames(again, "id-1")).not.toContain("assets/emotion/images/secret.png");
+    const preview = await again.previewExport("id-1", { format: "charx", target: "v4" });
+    expect(preview.filter((c) => c.step === "write.released").map((c) => c.path)).toEqual(["embeded://assets/emotion/images/secret.png"]);
+  });
+
+  test("writes held back by the lock refuse the operations and write nothing", async () => {
+    const { ws, store } = await setup();
+    ws.pauseWrites();
+    await expect(ws.addAsset("id-1", { name: "a.png", bytes: bytes(1), type: "icon" })).rejects.toThrow(/Writes are paused/);
+    await expect(ws.replaceAssetFile("id-2", 0, makePng())).rejects.toThrow(/Writes are paused/);
+    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect(await at(ws, "id-1", "/data/assets")).toEqual([ICON]);
+  });
+
+  test("removing an asset whose file never existed records no loss", async () => {
+    const { ws } = await setup();
+    await ws.edit("id-1", [{ op: "add", path: "/data/assets/-", value: { type: "emotion", uri: "embeded://assets/emotion/images/ghost.png", name: "g", ext: "png" } }], "x");
+    await ws.removeAsset("id-1", 1);
+    expect((await ws.previewExport("id-1", { format: "json", target: "v4" })).filter((c) => c.step === "write.released")).toEqual([]);
+  });
+
+  test("a file that doesn't match the extension is taken with an info change", async () => {
+    const { ws } = await setup();
+    await ws.addAsset("id-1", { name: "a.png", bytes: makePng(), type: "emotion" });
+    const changes = await ws.replaceAssetFile("id-1", 1, bytes(0xff, 0xd8, 0xff));
+    expect(changes.map((c) => [c.kind, c.step])).toEqual([["info", "asset.content"]]);
+  });
+
+  test("picture history is bounded: past the budget the oldest steps can't be undone", async () => {
+    const { History, IMAGE_HISTORY_BYTES } = await import("../src/history.ts");
+    const h = new History();
+    const big = new Uint8Array(IMAGE_HISTORY_BYTES / 4 + 1);
+    for (let i = 0; i < 5; i++) h.push({ ops: [], inverse: [], label: `p${i}`, decisions: [], image: { before: undefined, after: big } });
+    expect(h.size).toBe(3);
+    h.push({ ops: [], inverse: [], label: "huge", decisions: [], image: { before: undefined, after: new Uint8Array(IMAGE_HISTORY_BYTES + 5) } });
+    expect(h.size).toBe(1);
+  });
+});

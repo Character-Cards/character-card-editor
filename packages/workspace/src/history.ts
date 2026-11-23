@@ -26,6 +26,11 @@ export interface HistoryEntry {
 
 export const HISTORY_CAP = 500;
 
+/** The most picture bytes (before and after of every step) the undo stack keeps. */
+export const IMAGE_HISTORY_BYTES = 64 * 1024 * 1024;
+
+const imageBytes = (e: HistoryEntry): number => (e.image ? (e.image.before?.length ?? 0) + (e.image.after?.length ?? 0) : 0);
+
 /** The op that undoes `op` on `doc` (the document before `op`), or undefined when `op` changes nothing. */
 function inverseOf(doc: Json, op: PatchOp): PatchOp | undefined {
   const segs = parsePointer(op.path);
@@ -70,6 +75,14 @@ export class History {
     this.#undo.push(entry);
     if (this.#undo.length > this.#cap) this.#undo.shift();
     this.#redo.length = 0;
+    // Past the picture budget the oldest steps go (the newest always stays).
+    let total = this.#undo.reduce((n, e) => n + imageBytes(e), 0);
+    while (total > IMAGE_HISTORY_BYTES && this.#undo.length > 1) total -= imageBytes(this.#undo.shift()!);
+  }
+
+  /** The newest step that can be undone, without undoing it. */
+  get last(): HistoryEntry | undefined {
+    return this.#undo[this.#undo.length - 1];
   }
 
   /** The entry to undo (moved to the redo stack), or undefined. */

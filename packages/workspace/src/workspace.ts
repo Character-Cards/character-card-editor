@@ -1,5 +1,5 @@
 import { applyPatch, diff, isPng, liftFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
-import { ASSET_FILE_LIMIT, assetKey, assetsOf, releasedLosses, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
+import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
 import { decisionsFileOf, encodeDecisions } from "./decisions.ts";
@@ -41,6 +41,17 @@ export interface WorkspaceOptions {
 interface Working {
   record: CardRecord;
   history: History;
+  /** The card's asset operations run one after another through this chain. */
+  queue: Promise<unknown>;
+  /** Binary keys chosen this session (taken before their file is written). */
+  reserved: Set<string>;
+}
+
+export class WorkspaceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkspaceError";
+  }
 }
 
 export class ReadOnlyWorkspaceError extends Error {
@@ -154,7 +165,7 @@ export class Workspace {
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
-    const w: Working = { record, history: new History() };
+    const w: Working = { record, history: new History(), queue: Promise.resolve(), reserved: new Set() };
     this.#open.set(id, w);
     return w;
   }
@@ -244,6 +255,7 @@ export class Workspace {
     if (entry.image) {
       // The picture goes back first; if that write fails, the step stays undoable and the card is unchanged.
       try {
+        this.#writesOpen();
         await this.#store.putBinary(id, IMAGE_KEY, entry.image.before);
       } catch (e) {
         w.history.redo();
@@ -263,6 +275,7 @@ export class Workspace {
     if (!w || !entry) return false;
     if (entry.image) {
       try {
+        this.#writesOpen();
         await this.#store.putBinary(id, IMAGE_KEY, entry.image.after);
       } catch (e) {
         w.history.undo();
@@ -297,10 +310,50 @@ export class Workspace {
     if (bytes.length > ASSET_FILE_LIMIT) throw new Error(`${name} is larger than 512 MiB, so it wasn't added. The card is unchanged.`);
   }
 
-  /** Write a new binary for card `id`; resolves false (and leaves nothing) when the card was removed meanwhile. */
-  async #writeFile(id: CardId, key: string, bytes: Uint8Array): Promise<boolean> {
+  /** Throws when the two-tab lock (or pauseWrites) holds writes back: binary writes follow the same rule as autosave. */
+  #writesOpen(): void {
+    if (this.#autosave.held()) throw new WorkspaceError("Writes are paused while another tab may be editing.");
+  }
+
+  /** Run `fn` after the card's earlier asset operations: they go one at a time, so two never choose the same key. */
+  async #exclusive<T>(id: CardId, fn: (w: Working) => Promise<T>): Promise<T> {
+    const w = await this.#require(id);
+    const run = w.queue.then(() => fn(w));
+    w.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  /** A binary key for a new file: free among the card's binaries, the files it lists and every uri it refers to, and
+   * reserved on the spot (before any await) so nothing else takes it. */
+  async #freeKey(id: CardId, w: Working, type: string, base: string, ext: string): Promise<string> {
+    const taken = new Set([...Object.keys((await this.#store.getBinaries(id)).assets), ...(w.record.assetFiles ?? []), ...referenced(w.record.card), ...w.reserved]);
+    const key = assetKey(type, base, ext, taken);
+    w.reserved.add(key);
+    return key;
+  }
+
+  /**
+   * Write a new binary for card `id`. The key is recorded in the stored record's assetFiles first, so a crash between
+   * the two writes leaves a released orphan (left out of exports), never an unlisted file. Resolves false (and leaves
+   * nothing) when the card was removed meanwhile.
+   */
+  async #writeFile(id: CardId, w: Working, key: string, bytes: Uint8Array): Promise<boolean> {
+    this.#writesOpen();
     const generation = this.#removals.get(id) ?? 0;
-    await this.#store.putBinary(id, key, bytes);
+    const before = w.record;
+    w.record = { ...w.record, assetFiles: withAssetFiles(w.record, key) };
+    try {
+      const stored = await this.#store.getRecord(id);
+      if (stored) await this.#store.putRecord({ ...stored, assetFiles: withAssetFiles(stored, key) });
+      if ((this.#removals.get(id) ?? 0) !== generation) return false;
+      this.#writesOpen();
+      await this.#store.putBinary(id, key, bytes);
+    } catch (e) {
+      w.reserved.delete(key);
+      const { assetFiles: _gone, ...rest } = w.record;
+      w.record = before.assetFiles === undefined ? rest : { ...rest, assetFiles: before.assetFiles };
+      throw e;
+    }
     if ((this.#removals.get(id) ?? 0) === generation) return true;
     await this.#store.putBinary(id, key, undefined);
     return false;
@@ -315,75 +368,89 @@ export class Workspace {
   async addAsset(id: CardId, file: { name: string; bytes: Uint8Array; type: string }): Promise<void> {
     this.#writable();
     this.#fits(file.name, file.bytes);
-    const w = await this.#require(id);
-    if (w.record.kind !== "card") throw new Error("A lorebook has no assets.");
-    const { base, ext } = splitName(file.name);
-    const taken = new Set([...Object.keys((await this.#store.getBinaries(id)).assets), ...(w.record.assetFiles ?? [])]);
-    const key = assetKey(file.type, base, ext, taken);
-    if (!(await this.#writeFile(id, key, structuredClone(file.bytes)))) return;
-    // Built after the awaits: an edit made meanwhile is part of the card the asset is added to.
-    const cur = await this.#require(id);
-    const card = cur.record.card;
-    const asset: JsonObject = { type: file.type, uri: key, name: base, ext };
-    const data = card.data;
-    const list = data && typeof data === "object" && !Array.isArray(data) ? data.assets : undefined;
-    const ops: PatchOp[] = Array.isArray(list)
-      ? [{ op: "add", path: pointer("data", "assets", list.length), value: asset }]
-      : [{ op: "add", path: pointer("data", "assets"), value: [...assetsOf(card), asset] }];
-    const { doc, inverse } = applyWithInverse(card, ops);
-    cur.record = { ...cur.record, assetFiles: withAssetFiles(cur.record, key) };
-    this.#change(id, cur, doc, cur.record.upgrade, { ops, inverse, label: `Add asset ${base}`, decisions: [] });
+    const mine = structuredClone(file.bytes);
+    return this.#exclusive(id, async (w) => {
+      if (w.record.kind !== "card") throw new Error("A lorebook has no assets.");
+      const { base, ext } = splitName(file.name);
+      const key = await this.#freeKey(id, w, file.type, base, ext);
+      if (!(await this.#writeFile(id, w, key, mine))) return;
+      // Built after the awaits: an edit made meanwhile is part of the card the asset is added to.
+      const card = w.record.card;
+      const asset: JsonObject = { type: file.type, uri: key, name: base, ext };
+      const data = card.data;
+      const list = data && typeof data === "object" && !Array.isArray(data) ? data.assets : undefined;
+      const ops: PatchOp[] = Array.isArray(list)
+        ? [{ op: "add", path: pointer("data", "assets", list.length), value: asset }]
+        : [{ op: "add", path: pointer("data", "assets"), value: [...assetsOf(card), asset] }];
+      const { doc, inverse } = applyWithInverse(card, ops);
+      this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: `Add asset ${base}`, decisions: [] });
+    });
   }
 
   /**
    * Replace the file of asset `index`, as one undoable edit. Its bytes go to a NEW binary key and the asset's uri
    * points there, so undo points it back at the old file, which is never overwritten. The one exception is an icon
    * whose uri is `ccdefault:` (the card's picture, V4 §7.2): the picture itself is replaced (it must be a PNG), its
-   * old bytes are kept in the undo step, and the thumbnail reloads (imageRev).
+   * old bytes are kept in the undo step, and the thumbnail reloads (imageRev). Resolves with an info Change when the
+   * file's content doesn't look like the asset's extension (the file is still taken).
    */
-  async replaceAssetFile(id: CardId, index: number, bytes: Uint8Array): Promise<void> {
+  async replaceAssetFile(id: CardId, index: number, bytes: Uint8Array): Promise<Change[]> {
     this.#writable();
     this.#fits(`The file for asset ${index + 1}`, bytes);
     const mine = structuredClone(bytes);
-    const { w, asset } = await this.#asset(id, index);
-    const name = typeof asset.name === "string" ? asset.name : "";
-    if (asset.uri === "ccdefault:" && asset.type === "icon") {
-      if (!isPng(mine)) throw new Error("This icon is the card's picture, which must be a PNG file. The card is unchanged.");
-      const before = await this.#store.getImage(id);
-      await this.#store.putBinary(id, IMAGE_KEY, mine);
-      this.#change(id, w, w.record.card, w.record.upgrade, { ops: [], inverse: [], label: `Replace picture of ${name || "the main icon"}`, decisions: [], image: { before, after: mine } });
-      this.#pictureChanged(id, w, true);
-      return;
-    }
-    const old = typeof asset.uri === "string" ? asset.uri : undefined;
-    const fromUri = old?.startsWith("embeded://") ? splitName(old) : undefined;
-    const ext = typeof asset.ext === "string" && /^[a-z0-9]+$/.test(asset.ext) ? asset.ext : (fromUri?.ext ?? "unknown");
-    const base = fromUri?.base ?? (name || "asset");
-    const taken = new Set([...Object.keys((await this.#store.getBinaries(id)).assets), ...(w.record.assetFiles ?? [])]);
-    const key = assetKey(typeof asset.type === "string" ? asset.type : "other", base, ext, taken);
-    if (!(await this.#writeFile(id, key, mine))) return;
-    // The asset may have moved or changed while the file was written: then nothing points at the new file.
-    const cur = await this.#asset(id, index);
-    cur.w.record = { ...cur.w.record, assetFiles: withAssetFiles(cur.w.record, old, key) };
-    if (cur.asset.uri !== asset.uri) throw new Error(`Asset ${index + 1} changed while its file was written; nothing was replaced. Try again.`);
-    const ops: PatchOp[] = [{ op: "add", path: pointer("data", "assets", index, "uri"), value: key }];
-    const { doc, inverse } = applyWithInverse(cur.w.record.card, ops);
-    this.#change(id, cur.w, doc, cur.w.record.upgrade, { ops, inverse, label: `Replace file of ${name || `asset ${index + 1}`}`, decisions: [] });
+    return this.#exclusive(id, async () => {
+      const { w, asset } = await this.#asset(id, index);
+      const name = typeof asset.name === "string" ? asset.name : "";
+      if (asset.uri === "ccdefault:" && asset.type === "icon") {
+        if (!isPng(mine)) throw new Error("This icon is the card's picture, which must be a PNG file. The card is unchanged.");
+        this.#writesOpen();
+        const generation = this.#removals.get(id) ?? 0;
+        const current = await this.#store.getImage(id);
+        if ((this.#removals.get(id) ?? 0) !== generation) return [];
+        const last = w.history.last?.image?.after;
+        const before = last && current && sameBytes(last, current) ? last : current;
+        this.#writesOpen();
+        await this.#store.putBinary(id, IMAGE_KEY, mine);
+        if ((this.#removals.get(id) ?? 0) !== generation) {
+          await this.#store.putBinary(id, IMAGE_KEY, undefined);
+          return [];
+        }
+        this.#change(id, w, w.record.card, w.record.upgrade, { ops: [], inverse: [], label: `Replace picture of ${name || "the main icon"}`, decisions: [], image: { before, after: mine } });
+        this.#pictureChanged(id, w, true);
+        return [];
+      }
+      const old = typeof asset.uri === "string" ? asset.uri : undefined;
+      const fromUri = old?.startsWith("embeded://") ? splitName(old) : undefined;
+      const ext = typeof asset.ext === "string" && /^[a-z0-9]+$/.test(asset.ext) ? asset.ext : (fromUri?.ext ?? "unknown");
+      const base = fromUri?.base ?? (name || "asset");
+      const key = await this.#freeKey(id, w, typeof asset.type === "string" ? asset.type : "other", base, ext);
+      if (!(await this.#writeFile(id, w, key, mine))) return [];
+      // The asset may have moved or changed while the file was written: then nothing points at the new file.
+      const cur = await this.#asset(id, index);
+      cur.w.record = { ...cur.w.record, assetFiles: withAssetFiles(cur.w.record, old, key) };
+      if (cur.asset.uri !== asset.uri) throw new Error(`Asset ${index + 1} changed while its file was written; nothing was replaced. Try again.`);
+      const ops: PatchOp[] = [{ op: "add", path: pointer("data", "assets", index, "uri"), value: key }];
+      const { doc, inverse } = applyWithInverse(cur.w.record.card, ops);
+      this.#change(id, cur.w, doc, cur.w.record.upgrade, { ops, inverse, label: `Replace file of ${name || `asset ${index + 1}`}`, decisions: [] });
+      return contentMismatch(ext, mine, key);
+    });
   }
 
   /** Remove asset `index` from the card, as one undoable edit. Its binary stays in the workspace (undo brings the asset
    * back with it); exports leave it out and list it as a loss. */
   async removeAsset(id: CardId, index: number): Promise<void> {
     this.#writable();
-    const { w, asset } = await this.#asset(id, index);
-    const data = w.record.card.data;
-    const ops: PatchOp[] = data && typeof data === "object" && !Array.isArray(data) && Array.isArray(data.assets)
-      ? [{ op: "remove", path: pointer("data", "assets", index) }]
-      : [{ op: "add", path: pointer("data", "assets"), value: assetsOf(w.record.card).filter((_, i) => i !== index) }];
-    const { doc, inverse } = applyWithInverse(w.record.card, ops);
-    w.record = { ...w.record, assetFiles: withAssetFiles(w.record, typeof asset.uri === "string" ? asset.uri : undefined) };
-    const name = typeof asset.name === "string" && asset.name ? asset.name : `asset ${index + 1}`;
-    this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: `Remove ${name}`, decisions: [] });
+    return this.#exclusive(id, async () => {
+      const { w, asset } = await this.#asset(id, index);
+      const data = w.record.card.data;
+      const ops: PatchOp[] = data && typeof data === "object" && !Array.isArray(data) && Array.isArray(data.assets)
+        ? [{ op: "remove", path: pointer("data", "assets", index) }]
+        : [{ op: "add", path: pointer("data", "assets"), value: assetsOf(w.record.card).filter((_, i) => i !== index) }];
+      const { doc, inverse } = applyWithInverse(w.record.card, ops);
+      w.record = { ...w.record, assetFiles: withAssetFiles(w.record, typeof asset.uri === "string" ? asset.uri : undefined) };
+      const name = typeof asset.name === "string" && asset.name ? asset.name : `asset ${index + 1}`;
+      this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: `Remove ${name}`, decisions: [] });
+    });
   }
 
   canUndo(id: CardId): boolean {
@@ -489,7 +556,7 @@ export class Workspace {
     await this.#store.replaceCard(record, binaries);
     if (removed()) return;
     this.#autosave.forget(id);
-    this.#open.set(id, { record, history: new History() });
+    this.#open.set(id, { record, history: new History(), queue: Promise.resolve(), reserved: new Set() });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
@@ -561,7 +628,7 @@ export class Workspace {
     const w = await this.#require(id);
     const item = await this.#exportItem(id);
     if (!item) throw new Error(`no card ${id}`);
-    return [...releasedLosses(w.record), ...previewChanges(item, { ...options, provenance: options.provenance ?? false })];
+    return [...releasedLosses(w.record, await this.#store.getBinaries(id)), ...previewChanges(item, { ...options, provenance: options.provenance ?? false })];
   }
 
   /** Every card (working copy, original, binaries) as one zip (spec §4.4). */

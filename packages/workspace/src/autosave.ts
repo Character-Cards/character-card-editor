@@ -84,6 +84,11 @@ export class Autosave {
     this.#check = check;
   }
 
+  /** Whether a write would be held back right now (the check runs, as before a write). */
+  held(): boolean {
+    return this.#held();
+  }
+
   #held(): boolean {
     // The check runs first: it may pause us (the lock noticing a stall).
     const refused = this.#check !== undefined && !this.#check();

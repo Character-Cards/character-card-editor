@@ -47,16 +47,16 @@ export function assetKey(type: string, base: string, ext: string, taken: Readonl
 }
 
 /** Keys of `record.assetFiles` that no asset refers to now: let go of by the Assets tab. */
-export function releasedFiles(record: CardRecord): string[] {
+export function releasedFiles(record: CardRecord, binaries?: Binaries): string[] {
   const files = Array.isArray(record.assetFiles) ? record.assetFiles.filter((k): k is string => typeof k === "string") : [];
   const used = referenced(record.card);
-  return [...new Set(files)].filter((k) => !used.has(k));
+  return [...new Set(files)].filter((k) => !used.has(k) && (binaries === undefined || Object.hasOwn(binaries.assets, k)));
 }
 
 /** The loss an export records for each released file (it isn't written; the workspace still has it). */
-export function releasedLosses(record: CardRecord): Change[] {
+export function releasedLosses(record: CardRecord, binaries?: Binaries): Change[] {
   const rec = new Recorder();
-  for (const key of releasedFiles(record)) {
+  for (const key of releasedFiles(record, binaries)) {
     rec.add({ step: "write.released", kind: "loss", path: key, before: key, after: undefined, specRef: "phase 3 §5.1",
       message: `The file ${key} belongs to an asset that was removed or replaced in the editor, so the export leaves it out. Undo in the editor brings the asset back.` });
   }
@@ -65,10 +65,35 @@ export function releasedLosses(record: CardRecord): Change[] {
 
 /** `binaries` without the released files: what an export writes. */
 export function withoutReleased(record: CardRecord, binaries: Binaries): Binaries {
-  const released = new Set(releasedFiles(record));
+  const released = new Set(releasedFiles(record, binaries));
   return { ...binaries, assets: Object.fromEntries(Object.entries(binaries.assets).filter(([k]) => !released.has(k))) };
 }
 
 /** `record.assetFiles` with `keys` added. */
 export const withAssetFiles = (record: CardRecord, ...keys: (string | undefined)[]): string[] =>
   [...new Set([...(record.assetFiles ?? []), ...keys.filter((k): k is string => k !== undefined && k.startsWith(EMBEDDED))])];
+
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
+  png: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+  jpg: (b) => b[0] === 0xff && b[1] === 0xd8,
+  jpeg: (b) => b[0] === 0xff && b[1] === 0xd8,
+  gif: (b) => b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46,
+  webp: (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45,
+};
+
+/** An info Change when `bytes` don't look like a `.ext` file (only png, jpg, gif and webp are told apart). */
+export function contentMismatch(ext: string, bytes: Uint8Array, key: string): Change[] {
+  const looks = MAGIC[ext];
+  if (!looks || looks(bytes)) return [];
+  const rec = new Recorder();
+  rec.add({ step: "asset.content", kind: "info", path: key, before: undefined, after: key, specRef: "phase 3 §5.1",
+    message: `The file's content doesn't match .${ext}. It was taken as it is.` });
+  return rec.changes;
+}

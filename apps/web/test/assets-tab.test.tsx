@@ -119,8 +119,10 @@ describe("Assets tab", () => {
     const second = await screen.findByRole("group", { name: "second (icon)" });
     await user.upload(within(second).getByLabelText("Replace the file of second"), pngFile("again.png", 3));
     await waitFor(async () => expect(await at(workspace, id, "/data/assets/1/uri")).toBe("embeded://assets/icon/images/second-2.png"));
-    await user.type(within(second).getByRole("textbox", { name: "Alt text" }), "A second look");
-    await user.selectOptions(within(second).getByLabelText("Rating"), "mature");
+    // The row is keyed by uri and index, so a replaced file remounts it.
+    const replaced = await screen.findByRole("group", { name: "second (icon)" });
+    await user.type(within(replaced).getByRole("textbox", { name: "Alt text" }), "A second look");
+    await user.selectOptions(within(replaced).getByLabelText("Rating"), "mature");
     await waitFor(async () => expect(await at(workspace, id, "/data/assets/1/rating")).toBe("mature"));
     expect(await at(workspace, id, "/data/assets/1/alt")).toBe("A second look");
     await user.click(within(screen.getByRole("group", { name: "second (icon)" })).getByRole("button", { name: "Set as main icon" }));

@@ -131,8 +131,8 @@ async function readPicked(file: File): Promise<Uint8Array> {
   }
 }
 
-function AssetRow({ id, index, count, asset, preview, main, readOnly }: {
-  id: CardId; index: number; count: number; asset: JsonObject; preview: string | undefined; main: boolean; readOnly: boolean;
+function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: {
+  onNote: (note: string) => void; id: CardId; index: number; count: number; asset: JsonObject; preview: string | undefined; main: boolean; readOnly: boolean;
 }) {
   const workspace = useWorkspace();
   const commit = useFreshEdit(id);
@@ -156,7 +156,7 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly }: {
   const replace = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (file) void run(async () => workspace.replaceAssetFile(id, index, await readPicked(file)));
+    if (file) void run(async () => { onNote((await workspace.replaceAssetFile(id, index, await readPicked(file))).map((c) => c.message).join(" ")); });
   };
   const uri = text(asset.uri);
   return (
@@ -210,6 +210,7 @@ export function AssetsTab({ id }: { id: CardId }) {
   const { readOnly } = useLock();
   const { error, run } = useRun();
   const [newType, setNewType] = useState<string>("other");
+  const [note, setNote] = useState("");
   const assets = record ? assetsOf(record.card) : [];
   const previews = usePreviews(id, assets, record?.summary.imageRev ?? 0);
   if (!record) return <p role="status">Loading…</p>;
@@ -223,9 +224,10 @@ export function AssetsTab({ id }: { id: CardId }) {
     <div className="assets-tab" data-path={ASSETS}>
       {!hasList(record.card) && <p className="hint">This card has no assets list, which means the default icon (V4 §7.1).</p>}
       {error && <p role="alert">{error}</p>}
+      {note !== "" && <p role="status" className="hint">{note}</p>}
       {assets.length === 0 ? <p className="empty">No assets.</p> : (
         <ul className="asset-rows">
-          {assets.map((a, i) => <AssetRow key={i} id={id} index={i} count={assets.length} asset={a} preview={previews[i]} main={i === main} readOnly={readOnly} />)}
+          {assets.map((a, i) => <AssetRow key={`${text(a.uri)}#${i}`} onNote={setNote} id={id} index={i} count={assets.length} asset={a} preview={previews[i]} main={i === main} readOnly={readOnly} />)}
         </ul>
       )}
       <div className="field-row">
