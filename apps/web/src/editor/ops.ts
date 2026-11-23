@@ -34,3 +34,34 @@ export function setIn(card: JsonObject, segs: readonly string[], value: Json | u
   if (next === undefined) return current === undefined ? [] : [{ op: "remove", path: top }];
   return current !== undefined && deepEqual(current, next) ? [] : [{ op: "add", path: top, value: next }];
 }
+
+/**
+ * The op that sets the value at `segs` to `value` (undefined removes it), touching as little as it can: the leaf
+ * itself when its object exists, else the first missing object (made with the value inside). A removal takes with it
+ * the objects it leaves empty, but never the first `keep` levels (["data", "localizations", tag] with keep 3 keeps
+ * the locale, even empty). No op when nothing changes.
+ */
+export function setDeep(card: JsonObject, segs: readonly (string | number)[], value: Json | undefined, keep: number): PatchOp[] {
+  const at = (n: number) => getAt(card, pointer(...segs.slice(0, n)));
+  if (value === undefined) {
+    if (at(segs.length) === undefined) return [];
+    let t = segs.length;
+    while (t - 1 > keep) {
+      const holder = at(t - 1);
+      if (!isObject(holder) || Object.keys(holder).length !== 1) break;
+      t--;
+    }
+    return [{ op: "remove", path: pointer(...segs.slice(0, t)) }];
+  }
+  // The deepest container that exists: segs[k] is written into at(k).
+  let k = segs.length - 1;
+  const isContainer = (v: Json | undefined) => isObject(v) || Array.isArray(v);
+  while (k > 0 && !isContainer(at(k))) k--;
+  if (k === segs.length - 1) {
+    const current = at(segs.length);
+    return current !== undefined && deepEqual(current, value) ? [] : [{ op: "add", path: pointer(...segs), value }];
+  }
+  let nested: Json = value;
+  for (let i = segs.length - 1; i > k; i--) nested = { [String(segs[i])]: nested };
+  return [{ op: "add", path: pointer(...segs.slice(0, k + 1)), value: nested }];
+}

@@ -114,3 +114,8 @@ label { display: inline-flex; gap: 4px; align-items: center; }
 .asset-fields { flex: 1 1 320px; min-width: 0; }
 label.button { display: inline-block; border: 1px solid var(--border); border-radius: var(--radius); padding: 2px 8px; cursor: pointer; }
 label.button.disabled { opacity: 0.5; cursor: default; }
+
+/* Locales */
+.locale-pane, .entry-locale { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.stale-marker { display: inline-flex; gap: 6px; align-items: center; }
+.base-text pre { white-space: pre-wrap; background: var(--surface-2); padding: 4px 6px; border-radius: var(--radius); }

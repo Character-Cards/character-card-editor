@@ -3,12 +3,14 @@ import type { CardId } from "@ccedit/workspace";
 import { useEdit } from "../../state/WorkspaceContext.tsx";
 import { ChipInput, NumberInput, TextInput } from "../fields.tsx";
 import { DecoratorControls } from "./DecoratorControls.tsx";
+import { EntryTranslations } from "./EntryTranslations.tsx";
 import { entryPointer } from "./book.ts";
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
 const num = (v: Json | undefined): number | undefined => (typeof v === "number" ? v : undefined);
 
-/** §5.2 entry pane: keys, enabled, insertion order, priority, regex and case flags, the decorator controls and content. */
+/** §5.2 entry pane: keys, enabled, insertion order, priority, regex and case flags, the decorator controls and content,
+ * and the entry's translations (phase 3 §5.1). */
 export function EntryPane({ id, kind, index, entry, readOnly }: { id: CardId; kind: "card" | "lorebook"; index: number; entry: JsonObject; readOnly: boolean }) {
   const edit = useEdit(id);
   const p = (...rest: (string | number)[]) => entryPointer(kind, index, ...rest);
@@ -57,6 +59,7 @@ export function EntryPane({ id, kind, index, entry, readOnly }: { id: CardId; ki
         </span>
       </div>
       <DecoratorControls id={id} path={p("content")} entryId={entry.id} content={text(entry.content)} useRegex={entry.use_regex === true} readOnly={readOnly} />
+      <EntryTranslations id={id} kind={kind} index={index} entry={entry} readOnly={readOnly} />
     </div>
   );
 }

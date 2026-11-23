@@ -7,6 +7,7 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { AssetsTab } from "./AssetsTab.tsx";
 import { CharacterTab } from "./CharacterTab.tsx";
 import { GreetingsTab } from "./GreetingsTab.tsx";
+import { LocalesTab } from "./locales/LocalesTab.tsx";
 import { LorebookTab } from "./lorebook/LorebookTab.tsx";
 import { MetaTab } from "./MetaTab.tsx";
 import { RawJsonTab } from "./RawJsonTab.tsx";
@@ -21,6 +22,7 @@ const CARD_TABS: readonly { tab: EditorTab; label: string }[] = [
   { tab: "assets", label: "Assets" },
   { tab: "scripts", label: "Scripts" },
   { tab: "variables", label: "Variables" },
+  { tab: "locales", label: "Locales" },
   { tab: "meta", label: "Meta & rating" },
   { tab: "raw", label: "Raw JSON" },
   { tab: "original", label: "Original" },
@@ -35,6 +37,7 @@ const PANES: Record<EditorTab, (id: CardId) => ReactNode> = {
   assets: (id) => <AssetsTab id={id} />,
   scripts: (id) => <ScriptsTab id={id} />,
   variables: (id) => <VariablesTab id={id} />,
+  locales: (id) => <LocalesTab id={id} />,
   meta: (id) => <MetaTab id={id} />,
   raw: (id) => <RawJsonTab id={id} />,
   original: (id) => <OriginalTab id={id} />,
