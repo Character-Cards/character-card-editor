@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { Worker } from "node:worker_threads";
 import { runPattern } from "../src/scripts/pattern.worker.ts";
-import { MAX_MATCHES } from "../src/scripts/pattern-protocol.ts";
+import { MATCH_TEXT_LIMIT, MAX_MATCHES, OUTPUT_LIMIT, SAMPLE_LIMIT, SAMPLE_TOO_LONG } from "../src/scripts/pattern-protocol.ts";
 import { TOO_SLOW, workerPatternTester } from "../src/scripts/testPattern.ts";
 import type { WorkerLike } from "../src/validate/client.ts";
 
@@ -11,27 +11,44 @@ const run = (pattern: string, flags: string, replacement: string, text: string) 
 describe("runPattern (inside the Worker)", () => {
   test("g replaces every match and lists them, with their groups", () => {
     expect(run("\\[sold: (\\d+)\\]", "g", "($1 sold)", "a [sold: 3] b [sold: 12]")).toEqual({
-      ok: true, output: "a (3 sold) b (12 sold)", truncated: false,
-      matches: [{ index: 2, text: "[sold: 3]", groups: ["3"] }, { index: 14, text: "[sold: 12]", groups: ["12"] }],
+      ok: true, output: "a (3 sold) b (12 sold)", truncated: false, outputTruncated: false,
+      matches: [{ index: 2, text: "[sold: 3]", groups: ["3"], truncated: false }, { index: 14, text: "[sold: 12]", groups: ["12"], truncated: false }],
     });
   });
   test("without g only the first match is replaced (§11.3)", () => {
-    expect(run("o", "", "0", "foo boo")).toEqual({ ok: true, output: "f0o boo", truncated: false, matches: [{ index: 1, text: "o", groups: [] }] });
+    expect(run("o", "", "0", "foo boo")).toEqual({ ok: true, output: "f0o boo", truncated: false, outputTruncated: false, matches: [{ index: 1, text: "o", groups: [], truncated: false }] });
   });
   test("ECMAScript replacement forms, and a group that didn't take part", () => {
     const r = run("(?<w>\\w+)(x)?", "", "$<w>-$2-$&-$$", "hi");
-    expect(r).toEqual({ ok: true, output: "hi--hi-$", truncated: false, matches: [{ index: 0, text: "hi", groups: ["hi", null] }] });
+    expect(r).toEqual({ ok: true, output: "hi--hi-$", truncated: false, outputTruncated: false, matches: [{ index: 0, text: "hi", groups: ["hi", null], truncated: false }] });
   });
   test("no match", () => {
-    expect(run("z", "g", "y", "abc")).toEqual({ ok: true, output: "abc", matches: [], truncated: false });
+    expect(run("z", "g", "y", "abc")).toEqual({ ok: true, output: "abc", matches: [], truncated: false, outputTruncated: false });
   });
   test("an invalid pattern or flag", () => {
     expect(run("a(", "", "", "a")).toMatchObject({ ok: false, reason: "invalid", message: expect.stringMatching(/Invalid regular expression/) });
     expect(run("a", "gq", "", "a")).toMatchObject({ ok: false, reason: "invalid", message: expect.stringMatching(/flags/i) });
   });
+  test("a huge replacement can't make a huge reply: the output is cut", () => {
+    const r = run("(?:)", "g", "x".repeat(1_000_000), "a".repeat(200));
+    expect(r).toMatchObject({ ok: true, outputTruncated: true });
+    expect(r.ok && r.output).toHaveLength(OUTPUT_LIMIT);
+  });
+  test("an oversized replace is an error, not a crash", () => {
+    expect(run("(?:)", "g", "x".repeat(10_000_000), "a".repeat(200))).toMatchObject({ ok: false, reason: "error" });
+  });
+  test("long match text and group values are cut, and flagged", () => {
+    const r = run("(a+)", "", "", "a".repeat(1000));
+    expect(r.ok && r.matches[0]).toMatchObject({ truncated: true });
+    expect(r.ok && r.matches[0]!.text).toHaveLength(MATCH_TEXT_LIMIT);
+    expect(r.ok && r.matches[0]!.groups[0]).toHaveLength(MATCH_TEXT_LIMIT);
+  });
+  test("a sample longer than the limit is refused", () => {
+    expect(run("a", "", "", "a".repeat(SAMPLE_LIMIT + 1))).toEqual({ ok: false, reason: "error", message: SAMPLE_TOO_LONG });
+  });
   test("only the first matches are listed; the output is complete", () => {
     const r = run("a", "g", "b", "a".repeat(MAX_MATCHES + 5));
-    expect(r).toMatchObject({ ok: true, output: "b".repeat(MAX_MATCHES + 5), truncated: true });
+    expect(r).toMatchObject({ ok: true, output: "b".repeat(MAX_MATCHES + 5), truncated: true, outputTruncated: false });
     expect(r.ok && r.matches).toHaveLength(MAX_MATCHES);
   });
 });
@@ -106,5 +123,33 @@ describe("testPattern's Worker client, on a real thread", () => {
     expect(await failing.test("a", "", "", "a")).toEqual({ ok: false, reason: "error", message: "boom" });
     await failing.test("a", "", "", "a");
     expect(n).toBe(2);
+  });
+
+  const fake = (post: (w: WorkerLike) => void): (() => WorkerLike) => () => {
+    const w: WorkerLike = { onmessage: null, onerror: null, onmessageerror: null, terminate() {}, postMessage() { post(w); } };
+    return w;
+  };
+  test("an unreadable reply restarts the Worker", async () => {
+    let n = 0;
+    const t = workerPatternTester(() => { n++; return fake((w) => queueMicrotask(() => w.onmessageerror?.({} as MessageEvent)))(); });
+    expect(await t.test("a", "", "", "a")).toMatchObject({ ok: false, reason: "error", message: expect.stringMatching(/unreadable/) });
+    await t.test("a", "", "", "a");
+    expect(n).toBe(2);
+  });
+  test("postMessage throwing is reported", async () => {
+    const t = workerPatternTester(fake(() => { throw new Error("DataCloneError"); }));
+    expect(await t.test("a", "", "", "a")).toEqual({ ok: false, reason: "error", message: "DataCloneError" });
+  });
+  test("a malformed reply is an error, not 'too slow'", async () => {
+    for (const bad of [null, "x", {}, { seq: 1 }, { seq: "1", result: {} }]) {
+      const t = workerPatternTester(fake((w) => queueMicrotask(() => w.onmessage?.({ data: bad } as MessageEvent))));
+      expect(await t.test("a", "", "", "a")).toMatchObject({ ok: false, reason: "error" });
+    }
+  });
+  test("a sample over the limit is refused before reaching the Worker", async () => {
+    let spawned = 0;
+    const t = workerPatternTester(() => { spawned++; throw new Error("no"); });
+    expect(await t.test("a", "", "", "a".repeat(SAMPLE_LIMIT + 1))).toEqual({ ok: false, reason: "error", message: SAMPLE_TOO_LONG });
+    expect(spawned).toBe(0);
   });
 });

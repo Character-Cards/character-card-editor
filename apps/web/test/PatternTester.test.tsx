@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PatternTester, PatternTesterContext } from "../src/scripts/PatternTester.tsx";
 import { runPattern } from "../src/scripts/pattern.worker.ts";
@@ -58,7 +58,7 @@ describe("PatternTester", () => {
     await user.click(screen.getByRole("button", { name: "Run test" }));
     expect(screen.getByRole("status").textContent).toBe("Testing…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(true);
-    release({ ok: true, output: "b", matches: [], truncated: false });
+    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false });
     await screen.findByRole("status", { name: "Test result" });
 
     rerender(<PatternTesterContext value={tester}><PatternTester pattern="c" flags="g" replacement="b" /></PatternTesterContext>);
@@ -69,5 +69,33 @@ describe("PatternTester", () => {
     render(<PatternTester pattern="a" flags="" replacement="b" />); // jsdom has no Worker
     await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
     expect((await screen.findByRole("alert")).textContent).toBe("This browser can't start a Worker, so patterns can't be tested safely.");
+  });
+
+  test("a tester that rejects shows its message and frees the button", async () => {
+    const { tester } = fakeTester(() => Promise.reject(new Error("tester exploded")));
+    renderWith(tester);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("tester exploded");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(false);
+  });
+
+  test("changing the inputs mid-test keeps the panel busy and drops the stale result", async () => {
+    let release!: (r: PatternResult) => void;
+    const { tester } = fakeTester(() => new Promise((r) => { release = r; }));
+    const { rerender } = renderWith(tester, { pattern: "a", flags: "g", replacement: "b" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
+    rerender(<PatternTesterContext value={tester}><PatternTester pattern="c" flags="g" replacement="b" /></PatternTesterContext>);
+    expect(screen.getByRole("status").textContent).toBe("Testing…");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(true);
+    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(false));
+    expect(screen.queryByRole("status", { name: "Test result" })).toBeNull();
+  });
+
+  test("a truncated output is said so", async () => {
+    const { tester } = fakeTester(async () => ({ ok: true, output: "x", matches: [], truncated: false, outputTruncated: true }));
+    renderWith(tester);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
+    expect(await screen.findByText("Output truncated at 100,000 characters.")).toBeTruthy();
   });
 });

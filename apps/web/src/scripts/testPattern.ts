@@ -1,6 +1,6 @@
 import { spawnPatternWorker } from "../workers/spawn.ts";
 import type { WorkerLike } from "../validate/client.ts";
-import type { PatternResponse, PatternResult } from "./pattern-protocol.ts";
+import { SAMPLE_LIMIT, SAMPLE_TOO_LONG, type PatternResponse, type PatternResult } from "./pattern-protocol.ts";
 
 /** How long a pattern may run (main §9.3, phase 3 §5.3). */
 export const PATTERN_LIMIT_MS = 250;
@@ -44,7 +44,12 @@ export function workerPatternTester(spawn: () => WorkerLike, limitMs = PATTERN_L
         done({ ok: false, reason: "timeout", message: TOO_SLOW });
       }, limitMs);
       w.onmessage = (e) => {
-        const r = e.data as PatternResponse;
+        const r = e.data as PatternResponse | null;
+        if (typeof r !== "object" || r === null || typeof r.seq !== "number" || typeof r.result !== "object" || r.result === null) {
+          kill();
+          done({ ok: false, reason: "error", message: "The pattern tester sent an unreadable reply." });
+          return;
+        }
         if (r.seq === n) done(r.result);
       };
       w.onerror = (e) => {
@@ -65,6 +70,7 @@ export function workerPatternTester(spawn: () => WorkerLike, limitMs = PATTERN_L
     });
   return {
     test(pattern, flags, replacement, text) {
+      if (text.length > SAMPLE_LIMIT) return Promise.resolve({ ok: false, reason: "error", message: SAMPLE_TOO_LONG });
       const run = queue.then(() => once(pattern, flags, replacement, text));
       queue = run;
       return run;

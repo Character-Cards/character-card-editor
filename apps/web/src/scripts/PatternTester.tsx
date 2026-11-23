@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import type { PatternResult } from "./pattern-protocol.ts";
 import { sharedPatternTester, type PatternTester as Tester } from "./testPattern.ts";
 
@@ -15,18 +15,31 @@ export function PatternTester({ pattern, flags, replacement, label = "Test" }: {
 }) {
   const tester = useContext(PatternTesterContext) ?? sharedPatternTester();
   const [text, setText] = useState("");
-  const [state, setState] = useState<{ result: PatternResult; for: string } | "running" | undefined>();
+  const [state, setState] = useState<{ result: PatternResult; for: string } | undefined>();
   const inputs = JSON.stringify([pattern, flags, replacement, text]);
   const sampleId = useId();
   // A result is for the inputs it was made from: change any of them and it is cleared.
   useEffect(() => setState(undefined), [inputs]);
 
+  const [running, setRunning] = useState(false);
+  // A test is for the inputs it was started with; if they changed meanwhile its result is dropped, but the panel
+  // stays busy until it settles.
+  const current = useRef(inputs);
+  current.current = inputs;
   const run = async () => {
-    setState("running");
-    const result = await tester.test(pattern, flags, replacement, text);
-    setState((s) => (s === "running" ? { result, for: inputs } : s));
+    const started = inputs;
+    setRunning(true);
+    setState(undefined);
+    let result: PatternResult;
+    try {
+      result = await tester.test(pattern, flags, replacement, text);
+    } catch (e) {
+      result = { ok: false, reason: "error", message: e instanceof Error ? e.message : String(e) };
+    }
+    setRunning(false);
+    if (current.current === started) setState({ result, for: started });
   };
-  const result = typeof state === "object" && state.for === inputs ? state.result : undefined;
+  const result = state?.for === inputs ? state.result : undefined;
 
   return (
     <section className="pattern-tester" aria-label={label}>
@@ -34,17 +47,18 @@ export function PatternTester({ pattern, flags, replacement, label = "Test" }: {
         <label className="field-label" htmlFor={sampleId}>Sample text</label>
         <textarea id={sampleId} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
-      <button type="button" onClick={() => void run()} disabled={state === "running"}>Run test</button>
-      {state === "running" && <p role="status">Testing…</p>}
+      <button type="button" onClick={() => void run()} disabled={running}>Run test</button>
+      {running && <p role="status">Testing…</p>}
       {result && !result.ok && <p role="alert" className="inline-error">{result.message}</p>}
       {result?.ok && (
         <div role="status" aria-label="Test result">
           <p className="hint">{count(result.matches.length)}{result.truncated ? " (only the first are listed)" : ""}</p>
+          {result.outputTruncated && <p className="hint">Output truncated at 100,000 characters.</p>}
           {result.matches.length > 0 && (
             <ol className="pattern-matches" aria-label="Matches">
               {result.matches.map((m, i) => (
                 <li key={i}>
-                  <code>{m.text}</code> at {m.index}
+                  <code>{m.text}</code>{m.truncated ? "…" : ""} at {m.index}
                   {m.groups.length > 0 && <> — groups: {m.groups.map((g, j) => <code key={j}>{g ?? "(none)"}</code>)}</>}
                 </li>
               ))}
