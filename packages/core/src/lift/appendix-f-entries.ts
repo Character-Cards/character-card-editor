@@ -1,5 +1,5 @@
 import { clone, dictOf, isObject, type Json, type JsonObject } from "../json.ts";
-import { setOrRemove } from "../patch.ts";
+import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { decoratorName, escapeItem, gatherV3, joinContent, joinList, splitV4 } from "../decorators.ts";
 import { readSecondary } from "./entry.ts";
@@ -29,6 +29,8 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     const { run, body } = splitV4(plain);
     const next = [...run];
     const notes: string[] = [];
+    const info: string[] = [];
+    let moved = false;
     const has = (...names: string[]) => next.some((l) => names.includes(decoratorName(l) ?? ""));
     const authorRun = gatherV3(typeof raw.content === "string" ? raw.content : "").run;
     const authorPlaces = authorRun.some((l) => PLACEMENT.has(decoratorName(l) ?? ""));
@@ -43,15 +45,23 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
           logic === 1 ? [`@@exclude_keys_all ${joinList(secondary)}`]
           : logic === 2 ? [`@@exclude_keys ${joinList(secondary)}`]
           : secondary.map((k) => `@@additional_keys ${escapeItem(k)}`);
-        next.splice(at, 1, ...lines);
-        notes.push(`selectiveLogic ${logic} became ${logic === 3 ? "one @@additional_keys line per key" : lines[0]!.split(" ")[0]}`);
+        if (lines.length !== 1 || lines[0] !== next[at]) {
+          next.splice(at, 1, ...lines);
+          notes.push(`selectiveLogic ${logic} became ${logic === 3 ? "one @@additional_keys line per key" : lines[0]!.split(" ")[0]}`);
+        }
         if ((logic === 1 || logic === 2) && isObject(entry.localizations)) {
           const locales: JsonObject = {};
-          let moved = false;
+          const sourceLocales = dictOf(ext.localizations);
           for (const [tag, loc] of Object.entries(entry.localizations)) {
             if (isObject(loc) && "additional_keys" in loc) {
               const { additional_keys: keys, ...rest } = loc;
-              keepOriginal(entry, `/extensions/localizations/${tag}/secondary_keys`, keys!);
+              // The pointer the value came from: the entry's extensions.localizations (under either name, the
+              // later one wins as in §13.4 step 5), else the entry's own localizations.
+              const found = sourceLocales[tag];
+              const name = isObject(found)
+                ? Object.keys(found).filter((k) => k === "secondary_keys" || k === "additional_keys").at(-1)
+                : undefined;
+              keepOriginal(entry, name ? pointer("extensions", "localizations", tag, name) : pointer("localizations", tag, "additional_keys"), keys!);
               locales[tag] = rest;
               moved = true;
             } else locales[tag] = loc;
@@ -69,20 +79,26 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     const fieldLine = field === "before_char" || field === "after_char" ? `@@position ${field}` : undefined;
     const stPosition = wholeNumber(ext.position);
     if (!authorPlaces && stPosition !== undefined) {
-      const at = fieldLine ? next.indexOf(fieldLine) : -1;
+      const place = stPosition === 0 ? "before_char" : "after_char";
+      const agrees = (stPosition === 0 || stPosition === 1) && fieldLine === `@@position ${place}` && next.includes(fieldLine);
+      const at = fieldLine && !agrees ? next.indexOf(fieldLine) : -1;
       if (at >= 0) next.splice(at, 1);
-      if (stPosition === 0 || stPosition === 1) {
-        const place = stPosition === 0 ? "before_char" : "after_char";
+      if (agrees) {
+        // §13 already wrote this line from the field: nothing to change.
+      } else if (stPosition === 0 || stPosition === 1) {
         next.push(`@@position ${place}`);
         notes.push(`extensions.position ${stPosition} became @@position ${place}`);
       } else if (stPosition === 4) {
         const depth = Math.max(0, wholeNumber(ext.depth) ?? 4);
         const role = ROLES[wholeNumber(ext.role) ?? 0] ?? "system";
         next.push(`@@depth ${depth}`);
-        if (!has("role")) next.push(`@@role ${role}`);
-        notes.push(`extensions.position 4 became @@depth ${depth} and @@role ${role}`);
+        if (has("role")) notes.push(`extensions.position 4 became @@depth ${depth} (the entry's own @@role stays)`);
+        else {
+          next.push(`@@role ${role}`);
+          notes.push(`extensions.position 4 became @@depth ${depth} and @@role ${role}`);
+        }
       } else {
-        notes.push(`extensions.position ${stPosition} has no V4 equivalent; the entry goes where the application places lorebook text by default`);
+        info.push(`extensions.position ${stPosition} has no V4 equivalent; the entry goes where the application places lorebook text by default`);
       }
     } else if (!authorPlaces && stPosition === undefined && fieldLine === undefined && (typeof field === "number" || typeof field === "string")) {
       next.push("@@position after_char");
@@ -109,19 +125,23 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     const delay = wholeNumber(ext.delay);
     if (delay !== undefined && delay > 0) add(`@@activate_only_after ${delay}`, `delay became @@activate_only_after ${delay}`, "activate_only_after");
 
-    if (!notes.length) return;
-    entry.content = joinContent(next, body);
+    const content = joinContent(next, body);
+    if (content === plain && !moved) {
+      // Nothing changed (SillyTavern's settings agree with §13): say only what has no V4 place.
+      if (info.length) {
+        rec.add({ step: "appendix-f.sillytavern-entry", kind: "info", path, before: undefined, after: undefined, specRef: "App. F.1",
+          message: `SillyTavern's settings of this entry: ${info.join("; ")}.` });
+      }
+      return;
+    }
+    entry.content = content;
+    // The judgement owns only the paths it changed.
+    const apply: PatchOp[] = [{ op: "add", path: `${path}/content`, value: plain }];
+    if (moved) apply.push(setOrRemove(`${path}/localizations`, before.localizations), setOrRemove(`${path}/extensions`, before.extensions));
     rec.add({
       step: "appendix-f.sillytavern-entry", kind: "judgement", path, before: plain, after: entry.content, specRef: "App. F.1",
-      message: `SillyTavern's settings of this entry were read: ${notes.join("; ")}.`,
-      alternatives: [{
-        label: "Use the plain V4 conversion (§13.4)",
-        apply: [
-          { op: "add", path: `${path}/content`, value: plain },
-          setOrRemove(`${path}/localizations`, before.localizations),
-          setOrRemove(`${path}/extensions`, before.extensions),
-        ],
-      }],
+      message: `SillyTavern's settings of this entry were read: ${[...notes, ...info].join("; ")}.`,
+      alternatives: [{ label: "Use the plain V4 conversion (§13.4)", apply }],
     });
   });
 }

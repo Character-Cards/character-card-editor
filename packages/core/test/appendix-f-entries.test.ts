@@ -96,3 +96,44 @@ test("rejecting every judgement gives the §13 result; judgements are disjoint",
   expectDisjointJudgements(on.report);
   expect(rejectAll(on.doc, on.report)).toEqual(off.doc);
 });
+
+describe("agreeing settings record nothing", () => {
+  test.each([
+    ["position before_char with extensions.position 0", { content: "a", position: "before_char", extensions: { position: 0 } }],
+    ["position after_char with extensions.position 1", { content: "a", position: "after_char", extensions: { position: 1 } }],
+    ["selectiveLogic 3 with one second key", { content: "a", secondary_keys: ["k"], selective: true, extensions: { selectiveLogic: 3 } }],
+  ])("%s", (_name, entry) => {
+    const on = liftJson(card(entry as JsonObject));
+    const off = liftJson(card(entry as JsonObject), { appendixF: false });
+    expect(on.doc).toEqual(off.doc);
+    expect(on.report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry")).toEqual([]);
+  });
+  test("a position with no V4 equivalent is only information when nothing else changes", () => {
+    const { report } = liftJson(card({ content: "a", extensions: { position: 5 } }));
+    expect(report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry").map((c) => c.kind)).toEqual(["info"]);
+  });
+});
+
+describe("kept locale keys", () => {
+  const originals = (input: JsonObject) =>
+    ((entriesOf(liftJson(input).doc)[0]!.extensions as JsonObject).ccedit as JsonObject).original;
+  test("a tag with a slash is escaped in the pointer", () => {
+    expect(originals(card({
+      content: "l", secondary_keys: ["a"], selective: true,
+      extensions: { selectiveLogic: 2, localizations: { "a/b": { secondary_keys: ["q"] } } },
+    }))).toEqual({ "/extensions/localizations/a~1b/secondary_keys": ["q"] });
+  });
+  test("keys from the entry's own localizations are pointed at there", () => {
+    expect(originals(card({
+      content: "l", secondary_keys: ["a"], selective: true, localizations: { fr: { additional_keys: ["q"] } },
+      extensions: { selectiveLogic: 1 },
+    }))).toEqual({ "/localizations/fr/additional_keys": ["q"] });
+  });
+});
+
+test("an existing @@role is named in the message and the judgement owns only what it changed", () => {
+  const { report } = liftJson(card({ content: "@@role user\nl", extensions: { position: 4 } }));
+  const j = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry")!;
+  expect(j.message).toMatch(/@@depth 4 \(the entry's own @@role stays\)/);
+  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content"]);
+});
