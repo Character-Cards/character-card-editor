@@ -13,8 +13,10 @@ import { CharacterTab } from "../src/editor/CharacterTab.tsx";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
 import { Thumbnail } from "../src/list/Thumbnail.tsx";
 import {
-  WorkspaceProvider, broadcastLockChannel, page, pageLock, pageShowHandler, useFlushRegistry, useLock, useSelection, useWorkspace,
+  WorkspaceProvider, broadcastLockChannel, page, pageLock, pageShowHandler, useFlushRegistry, useLock, useSelection, useSummaries,
+  useWorkspace,
 } from "../src/state/WorkspaceContext.tsx";
+import { RawJsonTab } from "../src/editor/RawJsonTab.tsx";
 import { encode, importCard, openWorkspace, renderWithWorkspace, testLock, trackChannel, typeCode, v2Card } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
@@ -298,6 +300,60 @@ describe("thumbnails (I6)", () => {
     expect(image).toHaveBeenCalledWith(id);
     expect(binaries).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("thumbnails follow the image revision", () => {
+  test("reset and restore-replace show the new picture; plain edits don't reload it", async () => {
+    let n = 0;
+    vi.stubGlobal("URL", Object.assign(globalThis.URL, { createObjectURL: vi.fn(() => `blob:thumb-${++n}`), revokeObjectURL: vi.fn() }));
+    try {
+      const ws = await Workspace.open({ store: new MemoryStore(), uuid: () => "card-1" });
+      await ws.importFiles([{ name: "k.png", bytes: pngCard(v2Card()) }]);
+      const { bytes: backup } = await ws.backup();
+      const image = vi.spyOn(ws, "image");
+      function List() {
+        const list = useSummaries() ?? [];
+        return <>{list.map((s) => <Thumbnail key={s.id} summary={s} />)}</>;
+      }
+      render(<WorkspaceProvider workspace={ws} lock={null}><List /></WorkspaceProvider>);
+      const src = () => document.querySelector("img.thumb")?.getAttribute("src");
+      await waitFor(() => expect(src()).toBe("blob:thumb-1"));
+      await act(async () => {
+        await ws.edit("card-1", [{ op: "replace", path: NAME, value: "Typed" }], "Rename");
+        await ws.flush();
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(image).toHaveBeenCalledTimes(1);
+      await act(async () => { await ws.reset("card-1"); });
+      await waitFor(() => expect(src()).toBe("blob:thumb-2"));
+      await act(async () => { await ws.restore(backup, async () => "replace"); });
+      await waitFor(() => expect(src()).toBe("blob:thumb-3"));
+      expect(image).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("leaving with an open Edit raw draft", () => {
+  test("a changed raw draft counts as unsaved; an unchanged one doesn't", async () => {
+    const user = userEvent.setup();
+    const ws = await openWorkspace();
+    const id = await importCard(ws, MINIMAL, "minimal.json");
+    await renderWithWorkspace(ws, <RawJsonTab id={id} />);
+    const leave = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    await user.click(await screen.findByRole("button", { name: "Edit raw" }));
+    await screen.findByRole("textbox", { name: "Card JSON (editing)" });
+    expect(leave()).toBe(false);
+    typeCode("Card JSON (editing)", "{}");
+    await waitFor(() => expect(leave()).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(leave()).toBe(false));
   });
 });
 

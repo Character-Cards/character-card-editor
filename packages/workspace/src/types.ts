@@ -34,6 +34,9 @@ export interface CardSummary {
   errors: number;
   updatedAt: string;
   hasImage: boolean;
+  /** Bumped each time the card's binaries are replaced (reset, restore "replace"), so thumbnails reload then and
+   * only then. Absent (summaries stored before it existed, fresh imports) reads as 0. */
+  imageRev?: number;
 }
 
 export interface CardRecord {

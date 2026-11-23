@@ -4,7 +4,7 @@ import type { CardRecord, CardSummary } from "./types.ts";
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The card-list row of a record: name and creator from the card, pending judgements, validate() error count. */
-export function summarize(record: Omit<CardRecord, "summary">, base: Pick<CardSummary, "form" | "hasImage" | "updatedAt">): CardSummary {
+export function summarize(record: Omit<CardRecord, "summary">, base: Pick<CardSummary, "form" | "hasImage" | "updatedAt" | "imageRev">): CardSummary {
   const data: JsonObject = isObject(record.card.data) ? record.card.data : {};
   return {
     id: record.id,
@@ -16,5 +16,6 @@ export function summarize(record: Omit<CardRecord, "summary">, base: Pick<CardSu
     errors: validate(record.card, record.kind).filter((d) => d.severity === "error").length,
     updatedAt: base.updatedAt,
     hasImage: base.hasImage,
+    ...(base.imageRev !== undefined ? { imageRev: base.imageRev } : {}),
   };
 }

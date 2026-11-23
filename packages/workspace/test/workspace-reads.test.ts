@@ -54,6 +54,27 @@ describe("the card list is kept in memory", () => {
   });
 });
 
+describe("imageRev", () => {
+  test("absent at import, bumped by reset and by restore-replace, kept through edits and autosave", async () => {
+    const { ws, store } = await setup();
+    await ws.importFiles([{ name: "k.png", bytes: makePng([cardChunk("ccv3", v3Card())]) }]);
+    const rev = async () => (await ws.summaries())[0]!.imageRev;
+    expect(await rev()).toBeUndefined();
+    await ws.reset("id-1");
+    expect(await rev()).toBe(1);
+    await ws.edit("id-1", [{ op: "replace", path: NAME, value: "Kay" }], "Rename");
+    await ws.flush();
+    expect(await rev()).toBe(1);
+    expect((await store.getRecord("id-1"))!.summary.imageRev).toBe(1);
+    const { bytes } = await ws.backup();
+    await ws.restore(bytes, async () => "replace");
+    expect(await rev()).toBe(2);
+    expect((await store.getRecord("id-1"))!.summary.imageRev).toBe(2);
+    await ws.restore(bytes, async () => "keep-both"); // a new id: its own revision, the old card's unchanged
+    expect((await ws.summaries()).map((s) => s.imageRev)).toEqual([2, 1]);
+  });
+});
+
 describe("image", () => {
   test("gives only the picture, without reading the other binaries", async () => {
     const { ws, store } = await setup();

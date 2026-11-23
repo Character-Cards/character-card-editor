@@ -164,6 +164,13 @@ export class Workspace {
     return w;
   }
 
+  /** The image revision for a card whose binaries are about to be replaced: one more than it has now. */
+  #nextImageRev(id: CardId): number {
+    const current = this.#open.get(id)?.record.summary ?? this.#summaries.get(id);
+    const rev = current?.imageRev;
+    return (typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? rev : 0) + 1;
+  }
+
   /** Autosave's writer: recompute the summary (validate, pending) and write the record. */
   async #persist(id: CardId): Promise<void> {
     const w = this.#open.get(id);
@@ -340,7 +347,9 @@ export class Workspace {
     await this.#require(id);
     const removed = (): boolean => (this.#removals.get(id) ?? 0) !== generation;
     const lifted = liftOriginal(await this.#original(id));
-    const { record, binaries } = recordOf(id, lifted, this.#now());
+    const fresh = recordOf(id, lifted, this.#now());
+    const binaries = fresh.binaries;
+    const record = { ...fresh.record, summary: { ...fresh.record.summary, imageRev: this.#nextImageRev(id) } };
     await this.#autosave.flush(id);
     // Removed while we waited: don't write or resurrect it.
     if (removed()) return;
@@ -443,6 +452,8 @@ export class Workspace {
           // An autosave of the old working copy must land before the replacement, never after it.
           await this.#autosave.flush(id);
           this.#autosave.forget(id);
+          // New binaries under the same id: the thumbnail must load them.
+          card = { ...card, record: { ...card.record, summary: { ...card.record.summary, imageRev: this.#nextImageRev(id) } } };
         }
         await this.#store.putCard(card);
       } catch (e) {

@@ -3,11 +3,13 @@ import type { CardSummary } from "@ccedit/workspace";
 import { useWorkspace } from "../state/WorkspaceContext.tsx";
 
 /** The card's stripped image (workspace.image: the picture only, no assets) as an object URL, or its initial.
- * Read again only when the card or whether it has a picture changes, not on every edit. */
+ * Read again only when the card, whether it has a picture, or its image revision (binaries replaced by reset or
+ * restore) changes; not on every edit. */
 export function Thumbnail({ summary }: { summary: CardSummary }) {
   const workspace = useWorkspace();
   const [url, setUrl] = useState<string | undefined>();
   const { id, hasImage } = summary;
+  const imageRev = summary.imageRev ?? 0;
   useEffect(() => {
     setUrl(undefined);
     if (!hasImage || typeof URL.createObjectURL !== "function") return;
@@ -22,7 +24,7 @@ export function Thumbnail({ summary }: { summary: CardSummary }) {
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [workspace, id, hasImage]);
+  }, [workspace, id, hasImage, imageRev]);
   if (url) return <img className="thumb" src={url} alt="" width={40} height={40} />;
   return <span className="thumb thumb-letter" aria-hidden="true">{(summary.name.trim()[0] ?? "?").toUpperCase()}</span>;
 }

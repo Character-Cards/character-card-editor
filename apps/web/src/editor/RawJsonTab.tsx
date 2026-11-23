@@ -18,7 +18,10 @@ export function RawJsonTab({ id }: { id: CardId }) {
   const [busy, setBusy] = useState(false);
   const discard = useRef(() => {});
   discard.current = () => { setDraft(null); clear(); };
-  useEffect(() => register(() => {}, () => discard.current()), [register]);
+  // An open draft that differs from the card counts as unsaved work (leaving the page asks first).
+  const changed = useRef(false);
+  changed.current = draft !== null && record !== undefined && draft !== JSON.stringify(record.card, null, 2);
+  useEffect(() => register(() => {}, () => discard.current(), () => changed.current), [register]);
   useEffect(() => { setDraft(null); }, [id]);
   const editing = draft !== null && !readOnly;
   const plan = useMemo(
