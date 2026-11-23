@@ -54,8 +54,25 @@ function withProvenance(doc: JsonObject, provenance: Provenance): void {
   ownNamespace(doc.data as JsonObject).source = { ...provenance };
 }
 
+/** Binary keys the output carries: asset URIs, and IMAGE for the source picture. */
+type Carried = Set<string>;
+const IMAGE = "image";
+
+/** A loss for every binary the chosen format has no place for (spec: nothing lost silently). The path names the
+ * binary: its asset URI as `Binaries.assets` keys it, or "image" for the source picture. */
+function leftOut(binaries: Binaries, carried: Carried, format: OutputFormat, rec: Recorder): void {
+  const all: [string, Uint8Array][] = [...(binaries.image ? [[IMAGE, binaries.image] as [string, Uint8Array]] : []), ...Object.entries(binaries.assets)];
+  for (const [key, file] of all) {
+    if (carried.has(key)) continue;
+    rec.add({ step: "write.binaries", kind: "loss", path: key, before: key, after: undefined, specRef: "§4.2, §7.2",
+      message: key === IMAGE
+        ? `The source picture (${file.length} bytes) has no place in ${format} output and was left out; the original file still has it.`
+        : `The file ${key} (${file.length} bytes) has no place in ${format} output${key.startsWith(EMBEDDED) ? " (no asset refers to it)" : ""} and was left out; the original file still has it.` });
+  }
+}
+
 /** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). */
-function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void {
+function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): void {
   assetsOf(doc).forEach(({ asset, index: i }) => {
     if (typeof asset.uri !== "string" || !asset.uri.startsWith(EMBEDDED)) return;
     const file = binaries.assets[asset.uri];
@@ -64,6 +81,7 @@ function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void 
       rec.add(missingFile(asset.name, asset.uri, path));
       return;
     }
+    carried.add(asset.uri);
     const uri = `data:${mediaType(asset.ext)};base64,${file.toBase64()}`;
     rec.add({ step: "write.assets", kind: "info", path, before: asset.uri, after: "data:…", specRef: "§7.2",
       message: `Asset ${JSON.stringify(asset.name)} is written as a data: URI, since this format can't hold files.` });
@@ -71,8 +89,11 @@ function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void 
   });
 }
 
-function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder): Uint8Array {
-  if (binaries.image) return binaries.image;
+function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): Uint8Array {
+  if (binaries.image) {
+    carried.add(IMAGE);
+    return binaries.image;
+  }
   const icon = assetsOf(doc).find(({ asset: a }) => a.type === "icon" && a.name === "main" && typeof a.uri === "string" && a.uri.startsWith(EMBEDDED))?.asset;
   const file = icon ? binaries.assets[icon.uri as string] : undefined;
   if (!icon || !file || !isPng(file)) {
@@ -80,6 +101,7 @@ function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder): Uint8Arra
   }
   rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: icon.uri as string, after: "ccdefault:", specRef: "§4.2, §7.2",
     message: "The card's main icon became the picture, and its asset now points at it (ccdefault:)." });
+  carried.add(icon.uri as string);
   icon.uri = "ccdefault:";
   return file;
 }
@@ -100,15 +122,18 @@ export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFo
   const rec = new Recorder();
   if (doc.spec === "lorebook_v4" && format !== "json") throw new WriteError("bad-format", "A lorebook is written as JSON only.");
   if (options.provenance) withProvenance(doc, options.provenance);
+  const carried: Carried = new Set();
 
   if (format === "json") {
-    inlineAssets(doc, binaries, rec);
+    inlineAssets(doc, binaries, rec, carried);
+    leftOut(binaries, carried, format, rec);
     return { bytes: encoder.encode(`${JSON.stringify(doc, null, 2)}\n`), doc, changes: rec.changes };
   }
 
   if (format === "png") {
-    const image = pngImage(doc, binaries, rec);
-    inlineAssets(doc, binaries, rec);
+    const image = pngImage(doc, binaries, rec, carried);
+    inlineAssets(doc, binaries, rec, carried);
+    leftOut(binaries, carried, format, rec);
     const chunks = readChunks(image).filter((c) => !CARD_CHUNKS.has(readText(c)?.keyword ?? ""));
     const card = textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64());
     const end = chunks.findIndex((c) => c.type === "IEND");
@@ -118,7 +143,9 @@ export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFo
 
   const files: Record<string, Uint8Array> = {};
   for (const [uri, file] of Object.entries(binaries.assets)) {
-    if (uri.startsWith(EMBEDDED)) files[archivePath(uri)] = file;
+    if (!uri.startsWith(EMBEDDED)) continue;
+    files[archivePath(uri)] = file;
+    carried.add(uri);
   }
   for (const { asset, index } of assetsOf(doc)) {
     if (typeof asset.uri === "string" && asset.uri.startsWith(EMBEDDED) && !binaries.assets[asset.uri]) {
@@ -133,10 +160,12 @@ export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFo
   }
   if (icon && binaries.image && !files[ICON_PATH]) {
     files[ICON_PATH] = binaries.image;
+    carried.add(IMAGE);
     icon.uri = `${EMBEDDED}${ICON_PATH}`;
     rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: "ccdefault:", after: icon.uri, specRef: "§4.3",
       message: "CHARX has no picture of its own, so the default icon was written as a file of the archive." });
   }
+  leftOut(binaries, carried, format, rec);
   files["card_v4.json"] = encoder.encode(`${JSON.stringify(doc, null, 2)}\n`);
   return { bytes: zipSync(files), doc, changes: rec.changes };
 }

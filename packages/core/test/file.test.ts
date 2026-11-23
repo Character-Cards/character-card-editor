@@ -85,6 +85,49 @@ describe("liftFile", () => {
     const zip = zipSync({ "card.json": strToU8(JSON.stringify(v3({}))), "assets/icon/images/main.png": strToU8("P") });
     expect(Object.keys(liftFile(zip, "c.charx").binaries.assets)).toEqual(["embeded://assets/icon/images/main.png"]);
   });
+  test("two raw names that sanitise to one file get a de-duplicating suffix", () => {
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: [
+        { type: "emotion", uri: "__asset:a b.png", name: "1", ext: "png" },
+        { type: "emotion", uri: "__asset:a_b.png", name: "2", ext: "png" },
+        { type: "emotion", uri: "__asset:a?b.png", name: "3", ext: "png" },
+      ] })),
+      textChunk("chara-ext-asset_:a b.png", btoa("ONE")),
+      textChunk("chara-ext-asset_:a_b.png", btoa("TWO")),
+      textChunk("chara-ext-asset_:a?b.png", btoa("THREE")),
+    ]);
+    const lifted = liftFile(png, "c.png");
+    const uris = ((lifted.doc.data as JsonObject).assets as JsonObject[]).map((a) => a.uri);
+    expect(uris).toEqual(["embeded://assets/emotion/images/a_b.png", "embeded://assets/emotion/images/a_b-2.png", "embeded://assets/emotion/images/a_b-3.png"]);
+    expect(uris.map((u) => new TextDecoder().decode(lifted.binaries.assets[u as string]))).toEqual(["ONE", "TWO", "THREE"]);
+    const renamed = lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "info" && /already came out as/.test(c.message));
+    expect(renamed.map((c) => [c.path, c.after])).toEqual([
+      ["/data/assets/1/uri", "embeded://assets/emotion/images/a_b-2.png"],
+      ["/data/assets/2/uri", "embeded://assets/emotion/images/a_b-3.png"],
+    ]);
+  });
+  test("what the picture holds but the lift can't carry is recorded", () => {
+    const card = cardChunk("ccv3", v3({}));
+    const png = makePng([
+      card, card, cardChunk("ccv3", v3({ name: "Other" })),
+      textChunk("chara-ext-asset_:bad.png", "%%%"),
+      textChunk("chara-ext-asset_:d.png", btoa("A")), textChunk("chara-ext-asset_:d.png", btoa("A")),
+      textChunk("chara-ext-asset_:e.png", btoa("A")), textChunk("chara-ext-asset_:e.png", btoa("B")),
+    ]);
+    const withTail = new Uint8Array([...png, 1, 2, 3]);
+    const container = liftFile(withTail, "c.png").report.changes.filter((c) => c.step === "container");
+    expect(container.map((c) => [c.kind, c.path, c.message.slice(0, 30)])).toEqual([
+      ["loss", "", "The picture has 3 bytes after "],
+      ["info", "", "The picture repeats its ccv3 c"],
+      ["loss", "", "The picture holds a second, di"],
+      ["loss", "", "The legacy asset chunk \"chara-"],
+      ["info", "", "The legacy asset chunk \"chara-"],
+      ["loss", "", "The legacy asset chunk \"chara-"],
+    ]);
+    expect(container[3]!.message).toMatch(/bad\.png.*damaged/);
+    expect(container[5]!.message).toMatch(/e\.png.*different files/);
+    expect(liftFile(png, "c.png").report.changes.filter((c) => c.step === "container" && /after its end/.test(c.message))).toEqual([]);
+  });
   test("read errors propagate", () => {
     expect(() => liftFile(new TextEncoder().encode('{"hello": 1}'), "x.json")).toThrow(ReadError);
   });

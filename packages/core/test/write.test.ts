@@ -93,9 +93,50 @@ describe("charx", () => {
 test("lorebooks are JSON only", () => {
   const { doc } = liftJson({ entries: [] });
   expect(() => writeV4(doc, { assets: {} }, "png")).toThrow(/JSON/);
+  let error: unknown;
   try {
     writeV4(doc, { assets: {} }, "charx");
   } catch (e) {
-    expect((e as WriteError).code).toBe("bad-format");
+    error = e;
   }
+  expect(error).toBeInstanceOf(WriteError);
+  expect((error as WriteError).code).toBe("bad-format");
+});
+
+describe("binaries the format can't carry are losses", () => {
+  const lost = (w: ReturnType<typeof writeV4>) => w.changes.filter((c) => c.step === "write.binaries").map((c) => [c.kind, c.path]);
+  // A CHARX's extra files (RisuAI module, x_meta), a legacy chunk nothing refers to, and the source picture.
+  const binaries = () => ({
+    image: makePng(),
+    assets: {
+      "embeded://module.risum": new Uint8Array([1]),
+      "embeded://x_meta/a.json": new Uint8Array([2]),
+      "__asset:orphan.png": new Uint8Array([3]),
+    },
+  });
+  test("json carries no files and no picture", () => {
+    expect(lost(writeV4(card(), binaries(), "json"))).toEqual([
+      ["loss", "image"], ["loss", "embeded://module.risum"], ["loss", "embeded://x_meta/a.json"], ["loss", "__asset:orphan.png"],
+    ]);
+  });
+  test("png carries the picture and referenced files only", () => {
+    const doc = card([{ type: "emotion", uri: "embeded://module.risum", name: "m", ext: "bin" }]);
+    expect(lost(writeV4(doc, binaries(), "png"))).toEqual([["loss", "embeded://x_meta/a.json"], ["loss", "__asset:orphan.png"]]);
+  });
+  test("png made from the main icon carries that icon", () => {
+    const doc = card([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
+    expect(lost(writeV4(doc, { assets: { "embeded://assets/icon/images/main.png": makePng(), "__asset:x": new Uint8Array([1]) } }, "png"))).toEqual([["loss", "__asset:x"]]);
+  });
+  test("charx carries every embedded file and the picture as the default icon, not legacy chunks", () => {
+    const doc = card([{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
+    expect(lost(writeV4(doc, binaries(), "charx"))).toEqual([["loss", "__asset:orphan.png"]]);
+  });
+  test("charx without a default icon has no place for the picture", () => {
+    const doc = card([]);
+    (doc.data as JsonObject).assets = [];
+    expect(lost(writeV4(doc, binaries(), "charx"))).toEqual([["loss", "image"], ["loss", "__asset:orphan.png"]]);
+  });
+  test("nothing extra, nothing recorded", () => {
+    expect(lost(writeV4(card(), { image: makePng(), assets: {} }, "png"))).toEqual([]);
+  });
 });

@@ -36,6 +36,11 @@ export function isPng(bytes: Uint8Array): boolean {
 }
 
 export function readChunks(bytes: Uint8Array): PngChunk[] {
+  return readPng(bytes).chunks;
+}
+
+/** The chunks up to IEND, and how many bytes follow IEND (they belong to no chunk and are not carried). */
+export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: number } {
   if (!isPng(bytes)) throw new ReadError("bad-png", "The file is not a PNG picture.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const chunks: PngChunk[] = [];
@@ -56,7 +61,7 @@ export function readChunks(bytes: Uint8Array): PngChunk[] {
     if (type === "IEND") break;
   }
   if (chunks.at(-1)?.type !== "IEND") throw new ReadError("bad-png", "The PNG picture has no end chunk.");
-  return chunks;
+  return { chunks, trailing: bytes.length - at };
 }
 
 export function writeChunks(chunks: readonly PngChunk[]): Uint8Array {

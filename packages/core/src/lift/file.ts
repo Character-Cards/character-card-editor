@@ -41,7 +41,21 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
         ? `The file's ${describe(p)} card couldn't be read (${p.error ?? "unknown"}) and was ignored.`
         : `The file also holds a ${describe(p)} card; it was ignored, as a reader of the chosen card does.` });
   }
+  for (const note of unpacked.notes) {
+    extra.add({ step: "container", kind: note.kind, path: "", before: undefined, after: undefined, specRef: "§4.2", message: note.message });
+  }
   const binaries: Binaries = { ...unpacked.binaries, assets: { ...unpacked.binaries.assets } };
+  /** A URI no earlier asset holds: `name-2.ext`, `name-3.ext`, … when two raw names sanitise to one. */
+  const unused = (uri: string): string => {
+    if (!Object.hasOwn(binaries.assets, uri)) return uri;
+    const slash = uri.lastIndexOf("/");
+    const dot = uri.lastIndexOf(".");
+    const cut = dot > slash + 1 ? dot : uri.length;
+    for (let n = 2; ; n++) {
+      const candidate = `${uri.slice(0, cut)}-${n}${uri.slice(cut)}`;
+      if (!Object.hasOwn(binaries.assets, candidate)) return candidate;
+    }
+  };
   let doc = lifted.doc;
   const data = doc.data;
   if (lifted.kind === "card" && isObject(data) && Array.isArray(data.assets)) {
@@ -58,14 +72,19 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
       const rawName = safePath(asset.uri.slice("__asset:".length));
       const type = rawType || "other";
       const name = rawName || "asset";
-      const uri = `embeded://assets/${type}/${assetFolder(asset.ext)}/${name}`;
+      const wanted = `embeded://assets/${type}/${assetFolder(asset.ext)}/${name}`;
       delete binaries.assets[asset.uri];
+      const uri = unused(wanted);
       binaries.assets[uri] = file;
       extra.add({ step: "assets", kind: "mechanical", path: at, before: asset.uri, after: uri,
         specRef: "§4.2, §13.2 step 5", message: "An asset stored in a PNG chunk is now an embedded file." });
       if (!rawName || (typeof asset.type === "string" && asset.type !== "" && !rawType)) {
         extra.add({ step: "assets", kind: "info", path: at, before: asset.uri, after: uri, specRef: "§4.3",
           message: "An asset's name or type had no usable path segments; a fallback name was used." });
+      }
+      if (uri !== wanted) {
+        extra.add({ step: "assets", kind: "info", path: at, before: wanted, after: uri, specRef: "§4.3",
+          message: `An earlier asset's name already came out as ${wanted} once made safe, so this one is ${uri}.` });
       }
       return { ...asset, uri };
     });

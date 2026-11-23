@@ -1,7 +1,7 @@
 import { unzipSync } from "fflate";
 import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
-import { isPng, readChunks, readText, writeChunks, type PngChunk } from "./png.ts";
+import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -15,11 +15,18 @@ export interface Payload {
   error?: string;
 }
 
+/** Something the container held that the lift won't carry (loss), or a harmless repeat (info). */
+export interface UnpackNote {
+  kind: "loss" | "info";
+  message: string;
+}
+
 export interface Unpacked {
   container: "json" | "png" | "apng" | "charx";
   payloads: Payload[];
   chosen: Payload;
   binaries: Binaries;
+  notes: UnpackNote[];
 }
 
 export interface UnpackOptions {
@@ -57,23 +64,42 @@ function choose(payloads: Payload[]): Payload {
   return chosen;
 }
 
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
 function unpackPng(bytes: Uint8Array): Unpacked {
-  const chunks = readChunks(bytes);
+  const { chunks, trailing } = readPng(bytes);
   const found = new Map<string, string>();
   const assets: Record<string, Uint8Array> = {};
   const image: PngChunk[] = [];
+  const notes: UnpackNote[] = [];
+  if (trailing > 0) {
+    notes.push({ kind: "loss", message: `The picture has ${trailing} bytes after its end chunk (IEND); they belong to no chunk and are not carried.` });
+  }
   for (const chunk of chunks) {
     const t = readText(chunk);
     if (t && (CARD_KEYWORDS as readonly string[]).includes(t.keyword)) {
-      if (!found.has(t.keyword)) found.set(t.keyword, t.text); // §4.2: a reader that finds several uses the first
+      const first = found.get(t.keyword);
+      if (first === undefined) found.set(t.keyword, t.text); // §4.2: a reader that finds several uses the first
+      else if (first === t.text) notes.push({ kind: "info", message: `The picture repeats its ${t.keyword} card chunk exactly; the copy was ignored.` });
+      else notes.push({ kind: "loss", message: `The picture holds a second, different ${t.keyword} card chunk; a reader uses the first, so the second was left out.` });
       continue;
     }
     if (t && t.keyword.startsWith(ASSET_PREFIX)) {
+      const key = `__asset:${t.keyword.slice(ASSET_PREFIX.length)}`;
+      let data: Uint8Array;
       try {
-        assets[`__asset:${t.keyword.slice(ASSET_PREFIX.length)}`] = Uint8Array.fromBase64(t.text.trim());
+        data = Uint8Array.fromBase64(t.text.trim());
       } catch {
-        /* a damaged legacy asset is left out; the original file still has it */
+        notes.push({ kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} is damaged (not base64) and was left out.` });
+        continue;
       }
+      const had = assets[key];
+      if (had) {
+        notes.push(sameBytes(had, data)
+          ? { kind: "info", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} appears more than once with the same file; one copy is kept.` }
+          : { kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} appears more than once with different files; the later one replaced the earlier, which was left out.` });
+      }
+      assets[key] = data;
       continue;
     }
     image.push(chunk);
@@ -88,6 +114,7 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     payloads,
     chosen: choose(payloads),
     binaries: { image: writeChunks(image), assets },
+    notes,
   };
 }
 
@@ -122,7 +149,7 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
   }
-  return { container: "charx", payloads, chosen: choose(payloads), binaries: { assets } };
+  return { container: "charx", payloads, chosen: choose(payloads), binaries: { assets }, notes: [] };
 }
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
@@ -135,5 +162,5 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked
     throw new ReadError("bad-json", "The file is not JSON, a PNG picture or a CHARX archive.");
   }
   const payload: Payload = { location: { kind: "json-file" }, json };
-  return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: {} } };
+  return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
 }
