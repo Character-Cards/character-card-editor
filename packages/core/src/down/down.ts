@@ -231,7 +231,12 @@ function card(doc: JsonObject, down: Down): JsonObject {
         down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: undefined, after: undefined, specRef: "App. F.2",
           message: `${lines.length} variable${lines.length === 1 ? " was" : "s were"} written as RisuAI's defaultVariables.` });
       }
-    } else down.noPlace("/data/variables", vars, "variables (extensions.risuai.defaultVariables is taken)");
+    } else {
+      const why = !isObject(vars) ? "variables is not an object"
+        : risu !== undefined && !isObject(risu) ? "extensions.risuai is not an object"
+        : "extensions.risuai.defaultVariables is taken";
+      down.noPlace("/data/variables", vars, `variables (${why})`);
+    }
     delete data.variables;
   }
 

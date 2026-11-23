@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { getAt, isObject, listed, liftJson, v4AsV3, type Json, type JsonObject } from "../src/index.ts";
+import { getAt, isObject, listed, liftJson, pointer, v4AsV3, type Json, type JsonObject } from "../src/index.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 
 const root = new URL("../../../fixtures/golden/", import.meta.url);
@@ -45,6 +45,27 @@ function asTs(name: string, expected: JsonObject): JsonObject {
   return out;
 }
 
+/** The V4 pointers of the values asTs deletes as "no place in V3" (items 7), read off Python's output. */
+function deleted(expected: JsonObject): string[] {
+  const out: string[] = [];
+  const data = expected.data as JsonObject;
+  for (const k of CARD_V4_ONLY) if (Object.hasOwn(data, k)) out.push(pointer("data", k));
+  listed(data.assets).forEach((a, i) => {
+    if (isObject(a)) for (const k of ASSET_V4_ONLY) if (Object.hasOwn(a, k)) out.push(pointer("data", "assets", i, k));
+  });
+  const book = data.character_book;
+  if (isObject(book)) {
+    if (Object.hasOwn(book, "localizations")) out.push(pointer("data", "character_book", "localizations"));
+    listed(book.entries).forEach((e, i) => {
+      const locs = isObject(e) && isObject(e.extensions) ? e.extensions.localizations : undefined;
+      for (const [tag, loc] of Object.entries(isObject(locs) ? locs : {})) {
+        if (isObject(loc) && Object.hasOwn(loc, "secondary_keys")) out.push(pointer("data", "character_book", "entries", i, "localizations", tag, "additional_keys"));
+      }
+    });
+  }
+  return out;
+}
+
 describe("golden: TS v4AsV3 equals card_v4.py v4_as_v3, with DIFFERENCES.md applied", () => {
   for (const file of inputs) {
     const name = file.replace(/\.json$/, "");
@@ -56,6 +77,10 @@ describe("golden: TS v4AsV3 equals card_v4.py v4_as_v3, with DIFFERENCES.md appl
       // What was kept is exactly the V4 value at its pointer.
       const kept = (((doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject | undefined)?.v4;
       for (const [at, value] of Object.entries(isObject(kept) ? kept : {})) expect(getAt(v4, at)).toStrictEqual(value as Json);
+      // And the other way: every value asTs deletes from Python's output was kept, so a silent drop fails here.
+      const have = new Set(Object.keys(isObject(kept) ? kept : {}));
+      const gone = deleted(read(`expected/${name}.v31.json`) as JsonObject);
+      for (const at of gone) expect(have, at).toContain(at);
     });
   }
 });

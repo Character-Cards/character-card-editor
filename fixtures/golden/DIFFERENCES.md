@@ -45,7 +45,9 @@ Outside the corpus (no lifted V3 card has them), covered by `packages/core/test/
 
 9. **A V4 card's own `extensions` keys named like 3.1's** (`rating`, `localizations`, …): Python moves them to
    `extensions.ccv4_extensions` (and Annwyl's `extensions.v4` with them); the TS keeps them under
-   `extensions.ccedit.v4` like any other value V3 can't hold, so a later upgrade puts them back.
+   `extensions.ccedit.v4` like any other value V3 can't hold, so a later upgrade puts them back. The same holds for
+   a lorebook entry's own `extensions.localizations`: it is kept under its pointer, and the entry's V4
+   `localizations` (if any) are then written there as 3.1's translations.
 10. **Added tags.** `rating: "adult"` adds the `nsfw` tag and `user_pov` its point-of-view tags when missing;
     Python adds neither.
 11. **`scripts` and `variables`.** Python leaves them in place; the TS writes each script SillyTavern's form carries
