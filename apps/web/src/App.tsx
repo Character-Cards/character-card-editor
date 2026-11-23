@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Tabs } from "radix-ui";
 import { EditorLock, Workspace, type LockChannel } from "@ccedit/workspace";
 import { WorkspaceProvider, broadcastLockChannel, pageLock, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
@@ -12,6 +13,8 @@ import { LockNotice } from "./banners/LockNotice.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 import { EditorTabs } from "./editor/EditorTabs.tsx";
+import { ReviewPanel } from "./panels/ReviewPanel.tsx";
+import { ProblemsPanel } from "./panels/ProblemsPanel.tsx";
 
 export interface AppProps {
   /** Tests pass a workspace over MemoryStore; the page passes none and Workspace.open() picks the store. */
@@ -66,7 +69,16 @@ function EditorArea() {
 }
 
 function SidePanel() {
-  return <p className="empty">Review and problems appear here.</p>;
+  return (
+    <Tabs.Root className="side-panel" defaultValue="review">
+      <Tabs.List aria-label="Side panel" className="tab-list">
+        <Tabs.Trigger value="review">Review</Tabs.Trigger>
+        <Tabs.Trigger value="problems">Problems</Tabs.Trigger>
+      </Tabs.List>
+      <Tabs.Content value="review"><ErrorBoundary name="review"><ReviewPanel /></ErrorBoundary></Tabs.Content>
+      <Tabs.Content value="problems"><ErrorBoundary name="problems"><ProblemsPanel /></ErrorBoundary></Tabs.Content>
+    </Tabs.Root>
+  );
 }
 
 function Shell() {
@@ -84,7 +96,7 @@ function Shell() {
         <Columns
           list={<ErrorBoundary name="card list"><ImportZone /><CardList /></ErrorBoundary>}
           editor={<ErrorBoundary name="editor"><EditorArea /></ErrorBoundary>}
-          review={<ErrorBoundary name="review"><SidePanel /></ErrorBoundary>}
+          review={<SidePanel />}
         />
       </main>
       <StatusBar />
