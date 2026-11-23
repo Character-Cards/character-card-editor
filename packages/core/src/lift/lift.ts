@@ -1,8 +1,9 @@
-import { clone, dictOf, type JsonObject } from "../json.ts";
+import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { Recorder } from "../recorder.ts";
 import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
+import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
 
 export interface LiftOptions {
@@ -29,7 +30,7 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObj
 }
 
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
-export function liftJson(json: unknown, _options: LiftOptions = {}): LiftResult {
+export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   const detected = detect(json);
   const src = json as JsonObject;
   const rec = new Recorder();
@@ -42,6 +43,16 @@ export function liftJson(json: unknown, _options: LiftOptions = {}): LiftResult 
         message: "A V2 card: read as V3 (group_only_greetings and use_regex get their defaults)." });
     }
     doc = detected.form === "v1" ? v3AsV4(v1AsV3(src, rec), rec, "") : v3AsV4(src, rec);
+  }
+  if (options.appendixF !== false && detected.form !== "v4" && detected.form !== "lorebook-v4") {
+    const sourceBook = detected.kind === "lorebook"
+      ? (detected.form === "lorebook-v2" ? src : dictOf(src.data))
+      : dictOf(dictOf(src.data).character_book);
+    const rows = listed(sourceBook.entries).filter(isObject);
+    const book = detected.kind === "lorebook" ? dictOf(doc.data) : dictOf(dictOf(doc.data).character_book);
+    if (Array.isArray(book.entries)) {
+      applySillyTavernEntries(rows, book.entries as JsonObject[], detected.kind === "lorebook" ? "/data/entries" : "/data/character_book/entries", rec);
+    }
   }
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
 }

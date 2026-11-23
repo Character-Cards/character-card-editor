@@ -1,0 +1,127 @@
+import { clone, dictOf, isObject, type Json, type JsonObject } from "../json.ts";
+import { setOrRemove } from "../patch.ts";
+import { keepOriginal, type Recorder } from "../recorder.ts";
+import { decoratorName, escapeItem, gatherV3, joinContent, joinList, splitV4 } from "../decorators.ts";
+import { readSecondary } from "./entry.ts";
+
+/** Decorators that place an entry (`end` is RisuAI's, which §13.4 step 7 turns into `depth`). */
+const PLACEMENT = new Set(["position", "depth", "reverse_depth", "instruct_depth", "reverse_instruct_depth", "end"]);
+const ROLES = ["system", "user", "assistant"];
+
+/** A whole number from a number or a numeric string (SillyTavern writes both). */
+export function wholeNumber(v: Json | undefined): number | undefined {
+  if (typeof v === "number" && Number.isInteger(v)) return v;
+  if (typeof v === "string" && /^\s*-?\d+\s*$/.test(v)) return Number(v);
+  return undefined;
+}
+
+/** Appendix F.1: SillyTavern's own settings of each entry, as decorators. `rows` are the source entries (objects
+ * only, in the order convertBook kept them); `entries` the converted ones, changed in place (they are the
+ * conversion's own copies). Each changed entry gets one judgement; rejecting it restores the plain §13 entry. */
+export function applySillyTavernEntries(rows: readonly JsonObject[], entries: JsonObject[], entriesPath: string, rec: Recorder): void {
+  rows.forEach((raw, i) => {
+    const entry = entries[i];
+    if (!entry || typeof entry.content !== "string") return;
+    const path = `${entriesPath}/${i}`;
+    const ext = dictOf(raw.extensions);
+    const plain = entry.content;
+    const before = { localizations: clone(entry.localizations), extensions: clone(entry.extensions) };
+    const { run, body } = splitV4(plain);
+    const next = [...run];
+    const notes: string[] = [];
+    const has = (...names: string[]) => next.some((l) => names.includes(decoratorName(l) ?? ""));
+    const authorRun = gatherV3(typeof raw.content === "string" ? raw.content : "").run;
+    const authorPlaces = authorRun.some((l) => PLACEMENT.has(decoratorName(l) ?? ""));
+
+    // Second keys by selectiveLogic.
+    const secondary = readSecondary(raw.secondary_keys);
+    const logic = wholeNumber(ext.selectiveLogic);
+    if (raw.selective === true && raw.use_regex !== true && secondary.length && (logic === 1 || logic === 2 || logic === 3)) {
+      const at = next.indexOf(`@@additional_keys ${joinList(secondary)}`);
+      if (at >= 0) {
+        const lines =
+          logic === 1 ? [`@@exclude_keys_all ${joinList(secondary)}`]
+          : logic === 2 ? [`@@exclude_keys ${joinList(secondary)}`]
+          : secondary.map((k) => `@@additional_keys ${escapeItem(k)}`);
+        next.splice(at, 1, ...lines);
+        notes.push(`selectiveLogic ${logic} became ${logic === 3 ? "one @@additional_keys line per key" : lines[0]!.split(" ")[0]}`);
+        if ((logic === 1 || logic === 2) && isObject(entry.localizations)) {
+          const locales: JsonObject = {};
+          let moved = false;
+          for (const [tag, loc] of Object.entries(entry.localizations)) {
+            if (isObject(loc) && "additional_keys" in loc) {
+              const { additional_keys: keys, ...rest } = loc;
+              keepOriginal(entry, `/extensions/localizations/${tag}/secondary_keys`, keys!);
+              locales[tag] = rest;
+              moved = true;
+            } else locales[tag] = loc;
+          }
+          if (moved) {
+            entry.localizations = locales;
+            notes.push("its translations' second keys have no V4 place for this logic and were kept aside");
+          }
+        }
+      }
+    }
+
+    // Placement.
+    const field = raw.position;
+    const fieldLine = field === "before_char" || field === "after_char" ? `@@position ${field}` : undefined;
+    const stPosition = wholeNumber(ext.position);
+    if (!authorPlaces && stPosition !== undefined) {
+      const at = fieldLine ? next.indexOf(fieldLine) : -1;
+      if (at >= 0) next.splice(at, 1);
+      if (stPosition === 0 || stPosition === 1) {
+        const place = stPosition === 0 ? "before_char" : "after_char";
+        next.push(`@@position ${place}`);
+        notes.push(`extensions.position ${stPosition} became @@position ${place}`);
+      } else if (stPosition === 4) {
+        const depth = Math.max(0, wholeNumber(ext.depth) ?? 4);
+        const role = ROLES[wholeNumber(ext.role) ?? 0] ?? "system";
+        next.push(`@@depth ${depth}`);
+        if (!has("role")) next.push(`@@role ${role}`);
+        notes.push(`extensions.position 4 became @@depth ${depth} and @@role ${role}`);
+      } else {
+        notes.push(`extensions.position ${stPosition} has no V4 equivalent; the entry goes where the application places lorebook text by default`);
+      }
+    } else if (!authorPlaces && stPosition === undefined && fieldLine === undefined && (typeof field === "number" || typeof field === "string")) {
+      next.push("@@position after_char");
+      notes.push(`position ${JSON.stringify(field)} is read as SillyTavern reads it: after the character's definitions`);
+    }
+
+    // Other settings (F.1 table).
+    const add = (line: string, note: string, ...names: string[]) => {
+      if (has(...names)) return;
+      next.push(line);
+      notes.push(note);
+    };
+    const probability = wholeNumber(ext.probability);
+    if (ext.useProbability === true && probability !== undefined && probability < 100) {
+      const p = Math.max(0, probability);
+      add(`@@probability ${p}`, `useProbability became @@probability ${p}`, "probability");
+    }
+    if (ext.exclude_recursion === true) add("@@no_recursive_search", "exclude_recursion became @@no_recursive_search", "no_recursive_search");
+    if (ext.prevent_recursion === true) add("@@unrecursive", "prevent_recursion became @@unrecursive", "unrecursive", "recursive");
+    if (typeof ext.match_whole_words === "boolean") {
+      const name = ext.match_whole_words ? "match_full_word" : "match_partial_word";
+      add(`@@${name}`, `match_whole_words ${String(ext.match_whole_words)} became @@${name}`, "match_full_word", "match_partial_word");
+    }
+    const delay = wholeNumber(ext.delay);
+    if (delay !== undefined && delay > 0) add(`@@activate_only_after ${delay}`, `delay became @@activate_only_after ${delay}`, "activate_only_after");
+
+    if (!notes.length) return;
+    entry.content = joinContent(next, body);
+    rec.add({
+      step: "appendix-f.sillytavern-entry", kind: "judgement", path, before: plain, after: entry.content, specRef: "App. F.1",
+      message: `SillyTavern's settings of this entry were read: ${notes.join("; ")}.`,
+      alternatives: [{
+        label: "Use the plain V4 conversion (§13.4)",
+        apply: [
+          { op: "add", path: `${path}/content`, value: plain },
+          setOrRemove(`${path}/localizations`, before.localizations),
+          setOrRemove(`${path}/extensions`, before.extensions),
+        ],
+      }],
+    });
+  });
+}
