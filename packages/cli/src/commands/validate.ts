@@ -1,7 +1,7 @@
 import { detect, unpack, validate as validateDoc, type Diagnostic } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseReadOnlyArgs } from "../args.ts";
-import { expandInputs, readBytes, readFailure, type ExpandProblem } from "../inputs.ts";
+import { gatherInputs, readBytes, readFailure } from "../inputs.ts";
 
 const HELP = `ccedit validate <file|dir>… [--json] [-r]
 
@@ -20,15 +20,12 @@ export async function validate(args: readonly string[], io: Io): Promise<number>
   }
   let failed = false;
   const results: { file: string; form?: string; diagnostics: Diagnostic[]; error?: string }[] = [];
-  const problems: ExpandProblem[] = [];
-  const files = await expandInputs(opts.positionals, opts.recursive, problems);
+  const gathered = await gatherInputs("validate", opts.positionals, opts.recursive, io);
+  if (!gathered) return 1;
+  const { files, problems } = gathered;
   for (const p of problems) {
     failed = true;
     results.push({ file: p.path, diagnostics: [], error: p.message });
-  }
-  if (!files.length && !problems.length) {
-    io.err("validate: no card files found\n");
-    return 1;
   }
   for (const file of files) {
     try {

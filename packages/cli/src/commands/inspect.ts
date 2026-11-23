@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { liftFile, ReadError, type ChangeKind, type JsonObject, type LiftedFile } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseReadOnlyArgs } from "../args.ts";
-import { expandInputs, readBytes, readFailure, type ExpandProblem } from "../inputs.ts";
+import { gatherInputs, readBytes, readFailure } from "../inputs.ts";
 
 const HELP = `ccedit inspect <file|dir>… [--json] [-r]
 
@@ -43,16 +43,13 @@ export async function inspect(args: readonly string[], io: Io): Promise<number> 
   const results: unknown[] = [];
   const lines: string[] = [];
   let failed = false;
-  const problems: ExpandProblem[] = [];
-  const files = await expandInputs(opts.positionals, opts.recursive, problems);
+  const gathered = await gatherInputs("inspect", opts.positionals, opts.recursive, io);
+  if (!gathered) return 1;
+  const { files, problems } = gathered;
   for (const p of problems) {
     failed = true;
     results.push({ file: p.path, error: p.message });
     lines.push(p.path, `  error: ${p.message}`);
-  }
-  if (!files.length && !problems.length) {
-    io.err("inspect: no card files found\n");
-    return 1;
   }
   for (const file of files) {
     try {

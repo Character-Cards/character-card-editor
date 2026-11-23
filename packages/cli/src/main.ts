@@ -2,9 +2,10 @@
 import { CORE_VERSION } from "@ccedit/core";
 import type { Io } from "./io.ts";
 import { inspect } from "./commands/inspect.ts";
+import { upgrade } from "./commands/upgrade.ts";
 import { validate } from "./commands/validate.ts";
 
-const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate };
+const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade };
 
 export const USAGE = `ccedit <command> [options]
 

@@ -1,6 +1,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { ReadError } from "@ccedit/core";
+import type { Io } from "./io.ts";
 
 export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx"]);
 
@@ -63,4 +64,18 @@ export async function expandInputs(paths: readonly string[], recursive: boolean,
 /** A file's bytes as a plain Uint8Array (not a Buffer, whose slice() shares memory). Read only. */
 export async function readBytes(path: string): Promise<Uint8Array> {
   return new Uint8Array(await readFile(path));
+}
+
+/**
+ * The shared start of every command: expand the operands, and report "no card files found" (stderr) when there is
+ * nothing at all to work on. Returns null when the command should stop with exit 1.
+ */
+export async function gatherInputs(command: string, operands: readonly string[], recursive: boolean, io: Io): Promise<{ files: string[]; problems: ExpandProblem[] } | null> {
+  const problems: ExpandProblem[] = [];
+  const files = await expandInputs(operands, recursive, problems);
+  if (!files.length && !problems.length) {
+    io.err(`${command}: no card files found\n`);
+    return null;
+  }
+  return { files, problems };
 }
