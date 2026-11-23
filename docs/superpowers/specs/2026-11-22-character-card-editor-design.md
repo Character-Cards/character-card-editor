@@ -359,7 +359,7 @@ Validation runs on the V4 card after every change (debounced 300 ms in the web a
 | `regex-key-invalid`: lorebook key with `use_regex` that doesn't compile | error | 8.3 | none |
 | `unresolved-judgement`: an upgrade change still awaiting a decision | warning | 2.6 | none |
 | `repeated-text`: "This sentence also appears in ‹earlier place›: “‹first 60 characters›…”" — a sentence of 8 or more words in two fields, or in a field and a lorebook entry's content; when more sentences repeat, "(and N more repeated sentences)" follows | warning | phase 6 §6 | none |
-| `remote-image-link`: "Shows a picture from ‹host› — the frontend fetches it when this is displayed, so ‹host› sees who reads the card" — a Markdown image, `<img src>` or CSS `url()` with an http(s) URL; with several hosts: "Shows pictures from ‹host›, ‹host› — the frontend fetches them when this is displayed, so those sites see who reads the card" | warning | phase 6 §7 | none |
+| `remote-image-link`: "Shows a picture from ‹host› — the frontend fetches it when this is displayed, so ‹host› sees who reads the card" — a Markdown image, `<img src>` or CSS `url()` with an http(s) or protocol-relative (`//host`) URL; with several hosts: "Shows pictures from ‹host›, ‹host› — the frontend fetches them when this is displayed, so those sites see who reads the card" | warning | phase 6 §7 | none |
 
 The rule set is open. Adding a rule means adding one file and registering it.
 

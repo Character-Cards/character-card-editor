@@ -147,6 +147,12 @@ describe("remote-image-link (warning)", () => {
     expect(found(card({ description: `${img}${" ".repeat(200_000)}` }), ID)).toEqual([]);
     expect(found(card({ description: `${img}${" ".repeat(199_000)}` }), ID)).toHaveLength(1);
   });
+  test("protocol-relative URLs are fetched too: Markdown image, <img src> and url()", () => {
+    for (const text of ["![x](//cdn.example/x.png)", `<img src="//cdn.example/x.png">`, "background: url(//cdn.example/x.png)", "a { background: url('//CDN.example:8080/x.png') }"]) {
+      expect(found(card({ description: text }), ID).map((d) => d.message), text).toEqual([message("cdn.example")]);
+    }
+    expect(found(card({ description: "![x](/local/x.png) and a [link](//cdn.example/page)" }), ID)).toEqual([]);
+  });
   test("data-src (lazy loading) is not a picture the frontend fetches", () => {
     expect(found(card({ description: `<img data-src="https://h.example/x.png">` }), ID)).toEqual([]);
     expect(found(card({ description: `<img data-src="https://a.example/x.png" src="https://b.example/y.png">` }), ID).map((d) => d.message))

@@ -13,14 +13,14 @@ const GREETINGS = ["alternate_greetings", "group_only_greetings"];
 const MAX_CHARS = 200_000;
 
 /** Where text makes a frontend load a picture: a Markdown image, an HTML <img src>, a CSS url(). Group 1, 2 or 3
- * is the http(s) URL. */
+ * is the http(s) or protocol-relative URL. */
 const PATTERNS = [
-  /!\[[^\]\n]{0,200}\]\(\s*<?(https?:\/\/[^\s)>]+)/gi,
-  /<img\b[^>]{0,1000}?(?<![\w-])src\s*=\s*(?:"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/[^\s>]+))/gi,
-  /\burl\(\s*(?:"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/[^\s)]+))/gi,
+  /!\[[^\]\n]{0,200}\]\(\s*<?((?:https?:)?\/\/[^\s)>]+)/gi,
+  /<img\b[^>]{0,1000}?(?<![\w-])src\s*=\s*(?:"((?:https?:)?\/\/[^"]*)"|'((?:https?:)?\/\/[^']*)'|((?:https?:)?\/\/[^\s>]+))/gi,
+  /\burl\(\s*(?:"((?:https?:)?\/\/[^"]*)"|'((?:https?:)?\/\/[^']*)'|((?:https?:)?\/\/[^\s)]+))/gi,
 ];
-/** The host of an http(s) URL: no user, password, port, path or query. */
-const HOST = /^https?:\/\/(?:[^@/?#\s]*@)?(\[[^\]]*\]|[^:/?#\s]+)/i;
+/** The host of an http(s) or protocol-relative (//host) URL: no user, password, port, path or query. */
+const HOST = /^(?:https?:)?\/\/(?:[^@/?#\s]*@)?(\[[^\]]*\]|[^:/?#\s]+)/i;
 
 /** The hosts the text loads pictures from, each once, in order of first appearance. */
 function pictureHosts(text: string): string[] {
