@@ -82,7 +82,7 @@ describe("Problems actions", () => {
   const duplicate = [{ op: "replace" as const, path: "/data/character_book/entries/1/id", value: 1 }];
 
   test("Quick fix first commits pending typing and builds the fix from the fresh card", async () => {
-    const { workspace, id, user } = await setup("problems");
+    const { workspace, id, user } = await setup("problems", v2Card({ tags: ["fantasy"] }));
     await screen.findByText("No problems found.");
     await workspace.edit(id, duplicate, "Duplicate an id");
     const list = await screen.findByRole("list", { name: "Problems" });
@@ -93,7 +93,7 @@ describe("Problems actions", () => {
   });
 
   test("a failed Quick fix is shown", async () => {
-    const { workspace, id, user } = await setup("problems");
+    const { workspace, id, user } = await setup("problems", v2Card({ tags: ["fantasy"] }));
     await workspace.edit(id, duplicate, "Duplicate an id");
     const list = await screen.findByRole("list", { name: "Problems" });
     vi.spyOn(workspace, "edit").mockRejectedValue(new Error("Could not save."));
@@ -103,8 +103,8 @@ describe("Problems actions", () => {
 
   test("switching cards shows Checking… until the new card's result, never the old card's problems", async () => {
     const workspace = await openWorkspace();
-    const a = await importCard(workspace, v2Card(), "a.json");
-    const b = await importCard(workspace, v2Card({ name: "Bea" }), "b.json");
+    const a = await importCard(workspace, v2Card({ tags: ["fantasy"] }), "a.json");
+    const b = await importCard(workspace, v2Card({ name: "Bea", tags: ["fantasy"] }), "b.json");
     await workspace.edit(a, duplicate, "Duplicate an id");
     function Switch() {
       const s = useSelection();

@@ -21,7 +21,7 @@ const STRING_DEFAULTS = [
   "post_history_instructions", "first_mes", "creator_notes",
 ];
 const LIST_DEFAULTS = ["tags", "alternate_greetings", "group_only_greetings"];
-const MACRO_TEXTS = [
+export const MACRO_TEXTS = [
   "description", "personality", "scenario", "mes_example", "system_prompt", "post_history_instructions", "first_mes", "appearance",
 ];
 const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes", "mes_example"];

@@ -27,13 +27,16 @@ export function ProblemsPanel() {
   const [result, setResult] = useState<{ id: CardId; card: unknown; list: Diagnostic[] } | undefined>();
   const card = record?.card;
   const kind = record?.kind;
+  // The judgements still awaiting a decision, as one string so an equal list doesn't re-run validation.
+  const pendingKey = JSON.stringify(record?.upgrade?.pending ?? []);
 
   useEffect(() => {
     if (!card || !kind) return;
     if (cardId === undefined) return;
-    const t = setTimeout(() => setResult({ id: cardId, card, list: sortDiagnostics(validate(card, kind)) }), 300);
+    const pending = JSON.parse(pendingKey) as string[];
+    const t = setTimeout(() => setResult({ id: cardId, card, list: sortDiagnostics(validate(card, kind, { pending })) }), 300);
     return () => clearTimeout(t);
-  }, [card, kind, cardId]);
+  }, [card, kind, cardId, pendingKey]);
   useEffect(() => { clear(); }, [cardId, clear]);
 
   if (cardId === undefined) return <p className="empty">Select a card to see its problems.</p>;

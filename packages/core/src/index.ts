@@ -25,3 +25,5 @@ export {
   checkTarget, defaultTarget, writeCard, writeV4,
   type OutputFormat, type Provenance, type Target, type WriteCardOptions, type Written, type WriteOptions,
 } from "./write/write.ts";
+export { splitPattern, patternProblem } from "./validate/pattern.ts";
+export { entryBaseText, entryBaseHash, baseField, cardBaseHash } from "./base-hash.ts";

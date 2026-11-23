@@ -22,7 +22,9 @@ test("the lifted corpus's warnings and notes", () => {
     return validate(doc, kind).filter((d) => d.severity !== "error").map((d) => `${file} ${d.severity} ${d.rule} ${d.path}`);
   });
   expect(notes).toEqual([
-    "v3-lorebook-decorators.json warning decorator-after-body /data/character_book/entries/0/content",
+    "v3-assets.json info inline-missing-alt /data/assets/0/alt", // x-risu-asset "smile" has no alt
+    "v3-lorebook-decorators.json warning decorator-after-body /data/character_book/entries/0/content", // "@@scan_depth 3" after the text
+    "v31-keys.json warning stale-translation /data/localizations/fr/alternate_greetings/1", // a made-up base hash
   ]);
 });
 

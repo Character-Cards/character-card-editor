@@ -8,6 +8,9 @@ import { EditorTabs } from "../src/editor/EditorTabs.tsx";
 import { useSelection } from "../src/state/WorkspaceContext.tsx";
 import { importCard, openWorkspace, renderWithWorkspace, v2Card } from "./helpers.tsx";
 
+/** v2Card without its "nsfw" tag, so the import leaves no judgement pending. */
+const settled = () => v2Card({ tags: ["fantasy"] });
+
 function Shell({ id }: { id: CardId }) {
   const s = useSelection();
   if (s.current === undefined) return <button type="button" onClick={() => s.selectCard(id)}>select</button>;
@@ -25,7 +28,7 @@ describe("Problems panel", () => {
 
   test("diagnostics refresh about 300 ms after an edit; Quick fix applies the rule's fix as an edit", async () => {
     const workspace = await openWorkspace();
-    const id = await importCard(workspace, v2Card());
+    const id = await importCard(workspace, settled());
     await renderWithWorkspace(workspace, <Shell id={id} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "select" }));
@@ -45,9 +48,25 @@ describe("Problems panel", () => {
     expect(workspace.canUndo(id)).toBe(true);
   });
 
+  test("a judgement awaiting a decision is a warning until it is decided", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v2Card()); // "nsfw" leaves tags-rating pending
+    await renderWithWorkspace(workspace, <Shell id={id} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "select" }));
+    const list = await screen.findByRole("list", { name: "Problems" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("An upgrade judgement still awaits a decision (tags-rating:/data/rating)"),
+    ]);
+    expect(screen.getByText("0 errors, 1 warning, 0 notes")).toBeTruthy();
+    expect((await workspace.summaries())[0]!.errors).toBe(0);
+    await workspace.accept(id, "tags-rating:/data/rating");
+    await screen.findByText("No problems found.");
+  });
+
   test("a diagnostic links to its field", async () => {
     const workspace = await openWorkspace();
-    const id = await importCard(workspace, v2Card());
+    const id = await importCard(workspace, settled());
     await workspace.edit(id, [{ op: "replace", path: "/data/character_book/entries/1/id", value: 1 }], "Duplicate an id");
     await renderWithWorkspace(workspace, <Shell id={id} />);
     const user = userEvent.setup();

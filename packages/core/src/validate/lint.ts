@@ -2,12 +2,21 @@ import type { JsonObject } from "../json.ts";
 import type { Diagnostic } from "../model.ts";
 import type { PatchOp } from "../patch.ts";
 import type { LintRule } from "./rule.ts";
+import { assetRatingExceedsCard } from "./rules/asset-rating-exceeds-card.ts";
 import { decoratorAfterBody } from "./rules/decorator-after-body.ts";
 import { decoratorBadValue } from "./rules/decorator-bad-value.ts";
 import { decoratorInTranslation } from "./rules/decorator-in-translation.ts";
 import { decoratorUnescapedComma } from "./rules/decorator-unescaped-comma.ts";
 import { decoratorUnknownNoFallback } from "./rules/decorator-unknown-no-fallback.ts";
+import { duplicateStandardExtension } from "./rules/duplicate-standard-extension.ts";
 import { entryIdMissingOrDuplicate } from "./rules/entry-id-missing-or-duplicate.ts";
+import { inlineMissingAlt } from "./rules/inline-missing-alt.ts";
+import { legacyPlaceholder } from "./rules/legacy-placeholder.ts";
+import { mainIconCount } from "./rules/main-icon-count.ts";
+import { regexKeyInvalid } from "./rules/regex-key-invalid.ts";
+import { scriptPatternInvalid } from "./rules/script-pattern-invalid.ts";
+import { staleTranslation } from "./rules/stale-translation.ts";
+import { unresolvedJudgement } from "./rules/unresolved-judgement.ts";
 
 export type { LintRule, ValidateOptions } from "./rule.ts";
 
@@ -19,6 +28,15 @@ export const RULES: readonly LintRule[] = [
   decoratorUnknownNoFallback,
   decoratorBadValue,
   decoratorInTranslation,
+  staleTranslation,
+  legacyPlaceholder,
+  duplicateStandardExtension,
+  mainIconCount,
+  assetRatingExceedsCard,
+  inlineMissingAlt,
+  scriptPatternInvalid,
+  regexKeyInvalid,
+  unresolvedJudgement,
 ];
 
 /** The quick fix for diagnostic `d` of `doc`: the ops its rule's `fix` gives, or undefined when the rule has none. */
