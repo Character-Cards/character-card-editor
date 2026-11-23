@@ -1,9 +1,9 @@
 import type { Stats } from "node:fs";
 import { constants } from "node:fs";
-import { copyFile, link, lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
-import { isObject, unpack } from "@ccedit/core";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { isObject, unpack, type FolderFiles } from "@ccedit/core";
 
 /** Spec goal 8: no output may be, replace or write through to an input. */
 export class SafetyError extends Error {
@@ -24,15 +24,18 @@ export interface Guard {
   inputs: readonly Identity[];
   /** Inputs that could not be examined (for example, vanished after expansion). */
   problems: { path: string; message: string }[];
+  /** Folders read as inputs (pack): nothing may be written onto or inside them. */
+  folders?: readonly Identity[];
 }
 
-/** Identify every input. One that can't be examined goes to `problems` instead of aborting the run. */
-export async function guardInputs(inputs: readonly string[]): Promise<Guard> {
-  const guard: { inputs: Identity[]; problems: { path: string; message: string }[] } = { inputs: [], problems: [] };
-  for (const path of inputs) {
+/** Identify every input (files, and the folders pack reads). One that can't be examined goes to `problems` instead
+ * of aborting the run. */
+export async function guardInputs(inputs: readonly string[], folders: readonly string[] = []): Promise<Guard> {
+  const guard: { inputs: Identity[]; problems: { path: string; message: string }[]; folders: Identity[] } = { inputs: [], problems: [], folders: [] };
+  for (const [path, list] of [...inputs.map((p) => [p, guard.inputs] as const), ...folders.map((p) => [p, guard.folders] as const)]) {
     try {
       const s = await stat(path);
-      guard.inputs.push({ dev: s.dev, ino: s.ino, real: await realpath(path), path });
+      list.push({ dev: s.dev, ino: s.ino, real: await realpath(path), path });
     } catch (e) {
       const err = e as NodeJS.ErrnoException;
       if (typeof err.code !== "string") throw e;
@@ -46,8 +49,9 @@ const sameFile = (g: Guard, s: Stats | undefined) => (s ? g.inputs.find((i) => i
 
 export interface Target {
   path: string;
-  /** A card or lorebook file, or the upgrade report. Decides what counts as "an earlier ccedit output". */
-  kind: "card" | "report";
+  /** A card or lorebook file, the report, or a card folder (phase 5 §4: never replaced when not empty; no --force).
+   * Decides what counts as "an earlier ccedit output". */
+  kind: "card" | "report" | "folder";
   /** What would be written here (the input, or "the report"); names both sides of a collision. */
   from?: string;
   /** Cards: the input's file name. --force replaces an existing file only when its provenance names this file. */
@@ -65,13 +69,13 @@ export interface Planned {
 const decoder = new TextDecoder();
 
 /** Whether the file at `path` is something an earlier run of ccedit wrote (so --force may replace it). */
-export async function isEarlierOutput(path: string, kind: Target["kind"], source?: string | ((fileName: unknown) => boolean)): Promise<boolean> {
+export async function isEarlierOutput(path: string, kind: "card" | "report", source?: string | ((fileName: unknown) => boolean)): Promise<boolean> {
   try {
     if (!(await stat(path)).isFile()) return false;
     const bytes = new Uint8Array(await readFile(path));
     if (kind === "report") {
       const text = decoder.decode(bytes);
-      if (/^# ccedit (?:upgrade|export) report\n/.test(text)) return true;
+      if (/^# ccedit (?:upgrade|export|unpack|pack) report\n/.test(text)) return true;
       const parsed: unknown = JSON.parse(text);
       return isObject(parsed) && parsed.tool === "ccedit" && Array.isArray(parsed.items);
     }
@@ -111,8 +115,10 @@ async function resolveTarget(p: string): Promise<string> {
 }
 
 /** Resolve every output path and check it against the inputs. Writes and creates nothing (directories are made at
- * write time). Throws SafetyError listing every problem that refuses the whole run. Two targets that resolve to
- * one path don't refuse the run: each of them is blocked, naming what would have been written there. */
+ * write time). Throws SafetyError listing every problem that refuses the whole run: an output that is an input, links
+ * to one or holds one, or that lies inside a folder being packed or a folder this run writes. Two targets that
+ * resolve to one path don't refuse the run: each of them is blocked, naming what would have been written there.
+ * A folder target that is a link, not a folder, or a folder that isn't empty is blocked (--force never applies). */
 export async function planOutputs(guard: Guard, targets: readonly (Target | string)[], force: boolean): Promise<Planned[]> {
   const problems: string[] = [];
   const planned: Planned[] = [];
@@ -138,8 +144,26 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       problems.push(`${full}: is an input (${asInput.path})`);
       continue;
     }
+    const packed = guard.folders?.find((f) => full === f.real || full.startsWith(f.real + sep));
+    if (packed) {
+      problems.push(`${full}: is inside a folder being packed (${packed.path})`);
+      continue;
+    }
+    if (kind === "folder") {
+      const held = guard.inputs.find((i) => i.real.startsWith(full + sep));
+      if (held) {
+        problems.push(`${full}: holds an input (${held.path})`);
+        continue;
+      }
+    }
     const entry = await lstat(full).catch(() => undefined);
     if (!entry) continue;
+    if (kind === "folder") {
+      if (entry.isSymbolicLink()) plan.blocked = `${full}: is a link; a folder is never written through a link`;
+      else if (!entry.isDirectory()) plan.blocked = `${full}: exists and is not a folder; not replaced`;
+      else if ((await readdir(full)).length) plan.blocked = `${full}: exists and is not empty; a folder is never replaced (--force does not apply)`;
+      continue;
+    }
     if (entry.isSymbolicLink()) {
       const target = await realpath(full).catch(() => undefined);
       const hit = guard.inputs.find((i) => i.real === target) ?? sameFile(guard, await stat(full).catch(() => undefined));
@@ -157,8 +181,13 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       problems.push(`${full}: exists (use --force to replace an earlier output)`);
       continue;
     }
-    if (await isEarlierOutput(full, kind, source)) plan.replaces = { dev: entry.dev, ino: entry.ino };
+    if (await isEarlierOutput(full, kind as "card" | "report", source)) plan.replaces = { dev: entry.dev, ino: entry.ino };
     else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}`}; not replaced`;
+  }
+  const folders = targets.flatMap((t, n) => (typeof t !== "string" && t.kind === "folder" ? [planned[n]!.path] : []));
+  for (const p of planned) {
+    const outer = folders.find((f) => p.path.startsWith(f + sep));
+    if (outer) problems.push(`${p.path}: is inside the folder ${outer} that this run writes`);
   }
   if (problems.length) throw new SafetyError(problems.join("\n"));
   for (const [full, sharing] of seen) {
@@ -233,5 +262,45 @@ export async function writeOutput(guard: Guard, plan: Planned, bytes: Uint8Array
     await rename(tmp, full);
   } finally {
     await unlink(tmp).catch(() => undefined);
+  }
+}
+
+/** Folder-file paths writeFolder accepts: relative POSIX, no empty, "." or ".." segment, no backslash. */
+const plainRelative = (p: string) => !p.includes("\\") && p.split("/").every((s) => s !== "" && s !== "." && s !== "..");
+
+/**
+ * Write a card folder at a planned path (phase 5 §4). Every file goes into a new temporary folder beside the target
+ * (exclusive creation throughout); the folder is renamed into place only when complete, and only while the target is
+ * still absent or an empty folder (rename fails on a folder that isn't empty, and on a link or file). The temporary
+ * folder is removed when anything fails.
+ */
+export async function writeFolder(plan: Planned, files: FolderFiles): Promise<void> {
+  if (plan.blocked) throw new SafetyError(plan.blocked);
+  const full = plan.path;
+  const dir = dirname(full);
+  await mkdir(dir, { recursive: true });
+  const tmp = join(dir, `.${basename(full)}.${randomBytes(6).toString("hex")}.tmp`);
+  await mkdir(tmp);
+  let placed = false;
+  const appeared = () => new SafetyError(`${full}: appeared after the run was checked; not replaced`);
+  try {
+    for (const path of [...files.keys()].sort()) {
+      if (!plainRelative(path)) throw new SafetyError(`${full}: ${path} is not a plain relative path; nothing was written`);
+      const at = join(tmp, ...path.split("/"));
+      await mkdir(dirname(at), { recursive: true });
+      await writeFile(at, files.get(path)!, { flag: "wx" });
+    }
+    const entry = await lstat(full).catch(() => undefined);
+    if (entry && (entry.isSymbolicLink() || !entry.isDirectory() || (await readdir(full)).length)) throw appeared();
+    try {
+      await rename(tmp, full);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "ENOTEMPTY" || code === "EEXIST" || code === "ENOTDIR" || code === "EISDIR") throw appeared();
+      throw e;
+    }
+    placed = true;
+  } finally {
+    if (!placed) await rm(tmp, { recursive: true, force: true });
   }
 }

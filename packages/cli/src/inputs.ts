@@ -1,6 +1,6 @@
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, join, relative } from "node:path";
-import { ReadError } from "@ccedit/core";
+import { FOLDER_META, ReadError } from "@ccedit/core";
 import type { Io } from "./io.ts";
 
 export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx"]);
@@ -17,6 +17,9 @@ export interface InputFile {
   under?: string;
 }
 
+/** Whether `dir` is a card folder (phase 5 §2): it holds a ccedit-folder.json (any kind of entry). */
+export const isCardFolder = (dir: string): Promise<boolean> => lstat(join(dir, FOLDER_META)).then(() => true, () => false);
+
 /** Why a per-file read or lift failed, or null for a programmer error (which must propagate). */
 export function readFailure(e: unknown): string | null {
   if (e instanceof ReadError) return e.message;
@@ -26,8 +29,8 @@ export function readFailure(e: unknown): string | null {
 }
 
 /**
- * Files as given; a directory's card files (sorted; subdirectories only when recursive; symlinked files followed,
- * symlinked directories not); each real file once. An operand or entry that can't be examined goes to `problems`
+ * Files as given; a directory's card files (sorted; subdirectories only when recursive, and never a card folder's,
+ * whose files are a folder's parts, not cards; symlinked files followed, symlinked directories not); each real file once. An operand or entry that can't be examined goes to `problems`
  * and the rest carry on.
  */
 export async function expandInputs(paths: readonly string[], recursive: boolean, problems?: ExpandProblem[]): Promise<string[]> {
@@ -62,7 +65,7 @@ export async function expandInputFiles(paths: readonly string[], recursive: bool
       const p = join(dir, e.name);
       try {
         if (e.isDirectory()) {
-          if (recursive) await walk(p, operand);
+          if (recursive && !(await isCardFolder(p))) await walk(p, operand);
         } else if (CARD_EXTENSIONS.has(extname(e.name).toLowerCase()) && (e.isFile() || (e.isSymbolicLink() && (await stat(p)).isFile()))) await add(p, operand);
       } catch (err) {
         fail(p, err);

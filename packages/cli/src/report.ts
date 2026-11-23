@@ -1,10 +1,16 @@
-import { CORE_VERSION, type Change, type Diagnostic, type SourceForm } from "@ccedit/core";
+import { CORE_VERSION, type Change, type Diagnostic, type FolderProblem, type SourceForm } from "@ccedit/core";
+
+/** The commands that write a report. */
+export type ReportCommand = "upgrade" | "export" | "unpack" | "pack";
+const DONE: Record<ReportCommand, string> = { upgrade: "upgraded", export: "exported", unpack: "unpacked", pack: "packed" };
 
 export interface ReportItem {
   input: string;
   status: "written" | "skipped" | "failed";
   output?: string;
   error?: string;
+  /** A card folder that can't be packed, or a card that can't be written as a folder: every problem (phase 5 §3). */
+  problems?: FolderProblem[];
   /** --decisions: keys of decisions that matched no judgement of this card (main §10.1). */
   notApplied?: string[];
   form?: SourceForm;
@@ -21,9 +27,9 @@ export function reportJson(items: readonly ReportItem[], earlierOutputs: readonl
 
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
-export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = [], command: "upgrade" | "export" = "upgrade", notV4: readonly string[] = []): string {
+export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = [], command: ReportCommand = "upgrade", notV4: readonly string[] = []): string {
   const parts = [`# ccedit ${command} report\n\nccedit ${CORE_VERSION}\n`];
-  if (!items.length) parts.push(`Nothing was ${command === "upgrade" ? "upgraded" : "exported"}.\n`);
+  if (!items.length) parts.push(`Nothing was ${DONE[command]}.\n`);
   if (earlierOutputs.length) {
     parts.push("## Skipped: earlier ccedit outputs\n", ...earlierOutputs.map((p) => `- ${p}`), "");
   }
@@ -34,6 +40,7 @@ export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: rea
     parts.push(`## ${item.input}\n`);
     parts.push(`- status: ${item.status}${item.output ? ` → ${item.output}` : ""}${item.error ? ` (${item.error})` : ""}`);
     if (item.form) parts.push(`- source form: ${item.form}`);
+    for (const p of item.problems ?? []) parts.push(`- problem ${p.path}: ${p.message} [${p.code}]`);
     if (item.notApplied?.length) parts.push(`- decisions not applied: ${item.notApplied.map((k) => `\`${k}\``).join(", ")}`);
     parts.push("");
     if (item.changes.length) {

@@ -36,17 +36,16 @@ export interface ConvertArgs {
   positionals: string[];
 }
 
-/** upgrade's and export's options; export doesn't take --guesses or --decisions (an unknown option there).
+/** upgrade's, export's and unpack's options; export and unpack don't take --guesses or --decisions, and unpack (always
+ * `--format folder`, V4) doesn't take --format, --target or --v4-only (unknown options there).
  * Value checks live in the command, which words each refusal. */
-export function parseConvertArgs(args: readonly string[], command: "upgrade" | "export"): ConvertArgs {
+export function parseConvertArgs(args: readonly string[], command: "upgrade" | "export" | "unpack"): ConvertArgs {
   const { values, positionals } = parseArgs({
     args: [...args],
     allowPositionals: true,
     options: {
       out: { type: "string", short: "o" },
-      target: { type: "string" },
-      format: { type: "string", default: "same" },
-      "v4-only": { type: "string", default: "keep" },
+      ...(command === "unpack" ? {} : { target: { type: "string" }, format: { type: "string", default: "same" }, "v4-only": { type: "string", default: "keep" } } as const),
       ...(command === "upgrade" ? { guesses: { type: "string", default: "fail" }, decisions: { type: "string" } } as const : {}),
       image: { type: "string" },
       report: { type: "string" },
@@ -56,9 +55,9 @@ export function parseConvertArgs(args: readonly string[], command: "upgrade" | "
       help: { type: "boolean", short: "h" },
     },
   });
-  const v = values as typeof values & { guesses?: string; decisions?: string };
+  const v = values as typeof values & { target?: string; format?: string; "v4-only"?: string; guesses?: string; decisions?: string };
   return {
-    out: v.out, target: v.target, format: v.format, v4Only: v["v4-only"], guesses: v.guesses ?? "accept", decisions: v.decisions, image: v.image,
+    out: v.out, target: v.target, format: v.format ?? "folder", v4Only: v["v4-only"] ?? "keep", guesses: v.guesses ?? "accept", decisions: v.decisions, image: v.image,
     report: v.report, provenance: !v["no-provenance"], recursive: v.recursive ?? false, force: v.force ?? false,
     help: v.help ?? false, positionals,
   };

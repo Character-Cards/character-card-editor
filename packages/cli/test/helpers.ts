@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { expect } from "vitest";
 import { liftJson, writeV4 } from "@ccedit/core";
 import { cardChunk, makePng } from "../../core/test/helpers/png.ts";
@@ -52,4 +52,17 @@ export async function cliKeeping(inputs: string[], ...argv: string[]) {
   const result = await cli(...argv);
   await expectUnchanged(before);
   return result;
+}
+
+/** Every regular file under `dir` (recursively), as paths: a folder's files, for cliKeeping. */
+export async function treeFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true });
+  return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort();
+}
+
+/** A folder as FolderFiles (relative POSIX paths to bytes), for comparing with core's packFolder/unpackCard. */
+export async function readTree(dir: string): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>();
+  for (const p of await treeFiles(dir)) files.set(relative(dir, p).split(sep).join("/"), new Uint8Array(await readFile(p)));
+  return files;
 }

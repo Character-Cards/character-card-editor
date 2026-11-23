@@ -2,11 +2,12 @@
 import type { Io } from "./io.ts";
 import { inspect } from "./commands/inspect.ts";
 import { exportCommand } from "./commands/export.ts";
+import { unpack } from "./commands/unpack.ts";
 import { upgrade } from "./commands/upgrade.ts";
 import { validate } from "./commands/validate.ts";
 import { CLI_VERSION } from "./version.ts";
 
-const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade, export: exportCommand };
+const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade, export: exportCommand, unpack };
 
 export const USAGE = `ccedit <command> [options]
 
@@ -15,6 +16,7 @@ Commands:
   validate <file…> [--json]       check V4 files against the schema and lint rules
   upgrade <in…> -o <dir>          convert cards to V4 (never touches the inputs)
   export <in…> -o <dir>           write V4 cards as V4 + V3.1 or V3.1 (never touches the inputs)
+  unpack <in…> -o <dir>           write V4 cards as card folders (export --format folder)
 
 Run "ccedit <command> --help" for a command's options.`;
 

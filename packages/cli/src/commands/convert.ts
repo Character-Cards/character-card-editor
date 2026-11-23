@@ -2,21 +2,21 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import {
-  applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, liftFile, provenanceOf, OUTPUT_TARGETS,
-  outputName, parseDecisionsFile, PatchError, validate, writeCard, WriteError,
-  type Binaries, type Decision, type LiftedFile, type OutputFormat, type Target as CardTarget,
+  applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, FolderError, liftFile, provenanceOf, OUTPUT_TARGETS,
+  outputName, parseDecisionsFile, PatchError, unpackCard, validate, writeCard, WriteError,
+  type Binaries, type Decision, type FolderMeta, type LiftedFile, type OutputFormat, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
 import { pictureRefusal, readImageOption, withImage } from "../image.ts";
 import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
-import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
+import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeFolder, writeOutput, type Planned, type Target } from "../safety.ts";
 
 /** What upgrade and export do differently; everything else (guard, two passes, expansion, collisions, report) is
  * this one pipeline. */
 export interface ConvertCommand {
-  name: "upgrade" | "export";
+  name: "upgrade" | "export" | "unpack";
   help: string;
   /** Pass-1 and pass-2 reading. Throws CardError (or ReadError) to fail that card only; a CardError for a file
    * found by expanding a directory skips it instead (one line, not a failure). */
@@ -37,7 +37,8 @@ export class CardError extends Error {
 interface Item extends ReportItem {
   under?: string;
   sha256?: string;
-  format?: OutputFormat;
+  /** "folder": written as a card folder (phase 5 §4), always V4. */
+  format?: OutputFormat | "folder";
   target?: CardTarget;
   kind?: "card" | "lorebook";
   /** Judgements the decisions file didn't decide (left to --guesses). */
@@ -62,6 +63,15 @@ export const OUTPUT_NAME = outputNamePattern(OUTPUT_TARGETS);
 const stem = (name: string) => basename(name, extname(name));
 /** An output's name without `.<target>.<ext>`: the stem of the input it was made from. */
 const stemOf = (outputFile: string) => outputFile.replace(outputNamePattern(OUTPUT_TARGETS), "");
+
+/** A card folder's name (phase 5 §4): `<base>.v4`, <base> as outputName computes it. */
+export const folderName = (fileName: string): string => outputName(fileName, "card", "json", "v4").slice(0, -".json".length);
+
+/** The container a folder records: the source's, an APNG being a PNG. */
+const folderContainer = (container: LiftedFile["source"]["container"]): FolderMeta["container"] => (container === "apng" ? "png" : container);
+
+/** The summary line of a FolderError, whose problems are listed one per line under it. */
+export const problemCount = (e: FolderError): string => `${e.problems.length} problem${e.problems.length === 1 ? "" : "s"}`;
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -89,7 +99,8 @@ function checkOptions(opts: ConvertArgs, command: ConvertCommand["name"]): strin
   if (!opts.out) return "-o <dir> is required";
   if (opts.target !== undefined && !(OUTPUT_TARGETS as readonly string[]).includes(opts.target)) return `--target ${opts.target} is not one of ${OUTPUT_TARGETS.join(", ")}`;
   if (!["keep", "drop"].includes(opts.v4Only)) return `--v4-only ${opts.v4Only} is not one of keep, drop`;
-  if (!["same", "json", "png", "charx"].includes(opts.format)) return `--format ${opts.format} is not one of same, json, png, charx`;
+  if (!["same", "json", "png", "charx", "folder"].includes(opts.format)) return `--format ${opts.format} is not one of same, json, png, charx, folder`;
+  if (opts.format === "folder" && opts.target !== undefined && opts.target !== "v4") return "a folder holds V4; pack it with --target to write V3.1";
   if (command === "upgrade" && !["fail", "accept", "reject"].includes(opts.guesses)) return `--guesses ${opts.guesses} is not one of fail, accept, reject`;
   if (opts.report && ![".json", ".md"].includes(extname(opts.report))) return "--report must end in .json or .md";
   return undefined;
@@ -135,7 +146,8 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   const earlierOutputs: string[] = [];
   const notV4: string[] = [];
   for (const entry of gathered.entries) {
-    const earlier = entry.under !== undefined && outputNamePattern(await command.earlierTargets(entry.path, opts)).test(basename(entry.path))
+    const earlierTargets = entry.under === undefined ? [] : await command.earlierTargets(entry.path, opts);
+    const earlier = earlierTargets.length > 0 && outputNamePattern(earlierTargets).test(basename(entry.path))
       && (await isEarlierOutput(entry.path, "card", (name) => typeof name === "string" && stemOf(basename(entry.path)) === stem(name)));
     if (earlier) {
       earlierOutputs.push(entry.path);
@@ -167,12 +179,15 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
         items.push({ ...base, status: "skipped", changes: lifted.report.changes, open });
         continue;
       }
-      const format = chooseFormat(opts.format, lifted.kind, lifted.source.container);
-      const target = (opts.target as CardTarget | undefined) ?? defaultTarget(format);
-      checkTarget(lifted.kind, format, target);
+      const folder = opts.format === "folder";
+      const format = folder ? "folder" : chooseFormat(opts.format, lifted.kind, lifted.source.container);
+      const target = format === "folder" ? "v4" : (opts.target as CardTarget | undefined) ?? defaultTarget(format);
+      if (format !== "folder") checkTarget(lifted.kind, format, target);
       if (image !== undefined) {
         // A failure, never "skipped": a CardError here would read as "not a V4 card" for a directory-found file.
-        const refused = pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target);
+        // A folder keeps any picture (picture.png); only a lorebook has none.
+        const refused = format !== "folder" ? pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target)
+          : lifted.kind === "lorebook" ? "--image: a lorebook has no picture" : undefined;
         if (refused) {
           items.push({ ...base, status: "failed", error: refused, changes: [] });
           continue;
@@ -195,7 +210,9 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
 
   // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
-  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: basename(i.input) }));
+  const targets: Target[] = ready.map((i) => i.format === "folder"
+    ? { path: join(opts.out!, i.under ?? "", folderName(basename(i.input))), kind: "folder", from: i.input }
+    : { path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: basename(i.input) });
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
@@ -223,15 +240,32 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       item.changes = changes;
       const replayed = replay(lifted);
       const doc = applyGuesses(replayed.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept", new Set(replayed.decided));
+      if (item.format === "folder") {
+        // The document as upgraded or read, without provenance in it: ccedit-folder.json's source records the input.
+        const meta: FolderMeta = {
+          container: folderContainer(lifted.source.container),
+          ...(opts.provenance ? { source: { fileName: lifted.source.fileName, sha256: lifted.source.sha256 } } : {}),
+        };
+        await writeFolder(plan, unpackCard(doc, lifted.kind, binaries, meta));
+        item.output = plan.path;
+        item.diagnostics = validate(doc, lifted.kind);
+        continue;
+      }
       const provenance = opts.provenance
         ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form }) }
         : {};
-      const written = writeCard(doc, binaries, item.format!, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
+      const written = writeCard(doc, binaries, item.format as OutputFormat, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
       await writeOutput(guard, plan, written.bytes);
       item.output = plan.path;
       item.changes = [...item.changes, ...written.changes];
       item.diagnostics = validate(written.doc, lifted.kind);
     } catch (e) {
+      if (e instanceof FolderError) {
+        item.status = "failed";
+        item.error = `can't be written as a folder (${problemCount(e)})`;
+        item.problems = e.problems;
+        continue;
+      }
       const message = e instanceof WriteError || e instanceof SafetyError || e instanceof CardError || e instanceof PatchError ? e.message : readFailure(e);
       if (message === null) throw e;
       item.status = "failed";
@@ -270,7 +304,10 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     } else if (item.status === "skipped") {
       lines.push(`${item.input}: skipped, ${open.length} judgement${open.length === 1 ? "" : "s"} need review${item.notApplied?.length ? `, ${item.notApplied.length} decision${item.notApplied.length === 1 ? "" : "s"} not applied` : ""} (use --guesses accept or reject):`);
       for (const j of open) lines.push(`  ${j.path}: ${j.message}`);
-    } else lines.push(`${item.input}: failed: ${item.error}`);
+    } else {
+      lines.push(`${item.input}: failed: ${item.error}`);
+      for (const p of item.problems ?? []) lines.push(`  ${p.path}: ${p.message} [${p.code}]`);
+    }
   }
   io.out(`${lines.join("\n")}\n`);
   failed ||= items.some((i) => i.status === "failed" || i.diagnostics.some((d) => d.severity === "error"));

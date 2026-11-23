@@ -16,14 +16,17 @@ written, replaced, renamed or deleted.
                                    v31 writes V3.1 only. No chara (V2) chunk is ever written
   --v4-only keep|drop              for v4+v31 and v31: what V3.1 has no place for is kept under
                                    extensions.ccedit.v4 (default) or dropped (listed as a loss)
-  --format same|json|png|charx     container to write (default same; lorebooks are always json)
+  --format same|json|png|charx|folder
+                                   container to write (default same; lorebooks are always json). folder writes
+                                   <name>.v4/, a card folder; never into a folder that exists and isn't empty,
+                                   whatever --force says; V4 only (no --target v31 or v4+v31)
   --decisions <file.json>          replay a decisions file from the web app before --guesses
   --image <file.png>               the picture of the one card written (a PNG; read only, never written).
                                    A lorebook, JSON output or a CHARX without a ccdefault: icon can't take it
   --guesses fail|accept|reject     cards with judgement changes left: skip them (default), keep the readings, or undo them
   --report <file.json|file.md>     write the report
   --no-provenance                  leave out extensions.ccedit.source
-  -r, --recursive                  read directories recursively
+  -r, --recursive                  read directories recursively (card folders found there are not read)
   --force                          replace earlier outputs (never inputs)
 `;
 
