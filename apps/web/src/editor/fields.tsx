@@ -138,6 +138,7 @@ export function SelectInput({ label, path, value, options, onChange, readOnly }:
       <label className="field-label">
         {label}
         <select value={value} disabled={readOnly} onChange={(e) => void onChange(e.target.value)}>
+          {!options.some((o) => o.value === value) && <option value={value}>{value} (not a V4 value)</option>}
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       </label>

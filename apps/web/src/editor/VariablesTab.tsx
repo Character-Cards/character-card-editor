@@ -101,7 +101,11 @@ export function VariablesTab({ id }: { id: CardId }) {
           {pairs.map(([name, value], i) => (
             <li key={i} className="field-row" data-path={pointer("data", "variables", name)}>
               <NameInput index={i} name={name} others={names.filter((_, j) => j !== i)} onRename={rename(i)} readOnly={readOnly} />
-              <TextInput label={`Value of ${name}`} path={pointer("data", "variables", name)} value={shown(value)} onCommit={setValue(i)} readOnly={readOnly} />
+              <TextInput label={`Value of ${name}`} path={pointer("data", "variables", name)} value={shown(value)} onCommit={setValue(i)}
+                readOnly={readOnly || typeof value !== "string"} />
+              {typeof value !== "string" && <span className="hint">Not text — change it in Raw JSON.</span>}
+              {(name.includes("::") || (typeof value === "string" && value.includes("::"))) &&
+                <span className="inline-warning">:: in a name or value can break {"{{setvar::…}}"} (V4 §12.1).</span>}
               <button type="button" disabled={readOnly} onClick={() => void remove(i)}>Delete {name}</button>
             </li>
           ))}

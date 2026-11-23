@@ -64,21 +64,34 @@ export function MetaTab({ id }: { id: CardId }) {
   const commit = useFreshEdit(id);
   const [removing, setRemoving] = useState<string | undefined>();
   const [customError, setCustomError] = useState<string | undefined>();
+  const [licenseNote, setLicenseNote] = useState<string | undefined>();
   if (!record) return <p role="status">Loading…</p>;
   const data = dictOf(record.card.data);
   const field = (...segs: string[]) => pointer("data", ...segs);
   /** A buffered field's commit: build from the fresh card, never flush. */
   const setText = (segs: string[], label: string) => (v: string) => commit((card) => setIn(card, ["data", ...segs], orUndefined(v)), label);
   /** A click or a select: commit pending typing first, then build from the fresh card. */
-  const act = (segs: string[], value: Json | undefined, label: string) => run(() => commit((card) => setIn(card, ["data", ...segs], value), label));
+  const act = (segs: string[], value: Json | undefined, label: string) => { setCustomError(undefined); return run(() => commit((card) => setIn(card, ["data", ...segs], value), label)); };
 
   const warnings = strings(data.content_warnings);
   const custom = warnings.filter((w) => !STANDARD.has(w));
-  const toggleWarning = (wid: string, on: boolean) => run(() => commit((card) => {
+  const toggleWarning = (wid: string, on: boolean) => { setCustomError(undefined); return run(() => commit((card) => {
     const list = strings(getAt(card, field("content_warnings")));
     const next = on ? (list.includes(wid) ? list : [...list, wid]) : list.filter((w) => w !== wid);
     return setIn(card, ["data", "content_warnings"], next.length ? next : undefined);
-  }, on ? "Add content warning" : "Remove content warning"));
+  }, on ? "Add content warning" : "Remove content warning")); };
+
+  /** A licence field's commit (buffered, so it builds from the fresh card and never flushes). A licence never
+   * has no id (V4 §5.4), and a newly typed URL must be https; a refusal commits nothing and says why. */
+  const commitLicense = (key: "id" | "url") => (v: string) => commit((card) => {
+    const lic = dictOf(getAt(card, field("license")));
+    const next: Record<string, Json> = { ...lic, [key]: v };
+    if (v === "") delete next[key];
+    if (key === "url" && v !== "" && !v.startsWith("https://")) { setLicenseNote("The licence URL must start with https://"); return []; }
+    if (Object.keys(next).length > 0 && typeof next.id !== "string") { setLicenseNote("A licence needs an id."); return []; }
+    setLicenseNote(undefined);
+    return setIn(card, ["data", "license", key], orUndefined(v));
+  }, key === "id" ? "Edit licence" : "Edit licence URL");
 
   const license = dictOf(data.license);
   const licenseUrl = text(license.url);
@@ -131,12 +144,12 @@ export function MetaTab({ id }: { id: CardId }) {
             return list.includes(v) ? [] : setIn(card, ["data", "content_warnings"], [...list, v]);
           }, "Add content warning");
         }}
-        onRemove={(i) => void run(() => commit((card) => {
+        onRemove={(i) => { setCustomError(undefined); void run(() => commit((card) => {
           const list = strings(getAt(card, field("content_warnings")));
           const target = custom[i];
           const next = list.filter((w) => w !== target);
           return setIn(card, ["data", "content_warnings"], next.length ? next : undefined);
-        }, "Remove content warning"))} />
+        }, "Remove content warning")); }} />
       {customError && <p className="inline-error" role="alert">{customError}</p>}
       <SelectInput label="Characters are adults" path={field("characters_adult")}
         value={data.characters_adult === true ? "yes" : data.characters_adult === false ? "no" : ""} options={ADULT} readOnly={readOnly}
@@ -144,10 +157,11 @@ export function MetaTab({ id }: { id: CardId }) {
       <fieldset data-path={field("license")}>
         <legend>Licence</legend>
         <TextInput label="Licence (SPDX id)" path={field("license", "id")} value={text(license.id)} readOnly={readOnly}
-          onCommit={setText(["license", "id"], "Edit licence")} />
+          onCommit={commitLicense("id")} />
         <TextInput label="Licence URL" path={field("license", "url")} value={licenseUrl} readOnly={readOnly}
-          onCommit={setText(["license", "url"], "Edit licence URL")} />
-        {licenseUrl !== "" && !licenseUrl.startsWith("https://") && <p className="inline-error">The licence URL must be an https:// URL.</p>}
+          onCommit={commitLicense("url")} />
+        {(licenseNote ?? (licenseUrl !== "" && !licenseUrl.startsWith("https://") ? "The licence URL must start with https://" : undefined)) &&
+          <p className="inline-error">{licenseNote ?? "The licence URL must start with https://"}</p>}
       </fieldset>
       <fieldset data-path={field("user_pov")}>
         <legend>Written for (user point of view)</legend>

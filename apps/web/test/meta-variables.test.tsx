@@ -88,17 +88,53 @@ describe("Meta & rating tab", () => {
     await waitFor(async () => expect(await at(workspace, id, "/data/characters_adult")).toBeUndefined());
   });
 
-  test("licence id and URL typed in one go both land in one object; a non-https URL is flagged", async () => {
+  test("licence id and an https URL typed in one go both land in one object; emptying both removes it", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.type(await screen.findByRole("textbox", { name: "Licence (SPDX id)" }), "CC-BY-4.0");
-    await user.type(screen.getByRole("textbox", { name: "Licence URL" }), "http://x.test");
+    await user.type(screen.getByRole("textbox", { name: "Licence URL" }), "https://x.test");
     await user.click(screen.getByRole("textbox", { name: "Accent" }));
-    await waitFor(async () => expect(await at(workspace, id, "/data/license")).toEqual({ id: "CC-BY-4.0", url: "http://x.test" }));
-    expect(screen.getByText("The licence URL must be an https:// URL.")).toBeTruthy();
+    await waitFor(async () => expect(await at(workspace, id, "/data/license")).toEqual({ id: "CC-BY-4.0", url: "https://x.test" }));
     await user.clear(screen.getByRole("textbox", { name: "Licence URL" }));
     await user.clear(screen.getByRole("textbox", { name: "Licence (SPDX id)" }));
     await user.click(screen.getByRole("textbox", { name: "Accent" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/license")).toBeUndefined());
+  });
+
+  test("a URL without an id is not committed", async () => {
+    const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
+    await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "https://x.test");
+    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    expect(await screen.findByText("A licence needs an id.")).toBeTruthy();
+    expect(await at(workspace, id, "/data/license")).toBeUndefined();
+    expect(workspace.canUndo(id)).toBe(false);
+  });
+
+  test("clearing the id while a URL remains is refused", async () => {
+    const { workspace, id, user } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT", url: "https://x.test" } });
+    await user.clear(await screen.findByRole("textbox", { name: "Licence (SPDX id)" }));
+    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    expect(await screen.findByText("A licence needs an id.")).toBeTruthy();
+    expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT", url: "https://x.test" });
+  });
+
+  test("a newly typed non-https URL is not committed", async () => {
+    const { workspace, id, user } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT" } });
+    await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "http://x.test");
+    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    expect(await screen.findByText("The licence URL must start with https://")).toBeTruthy();
+    expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT" });
+  });
+
+  test("a non-https URL already in the card is shown with the warning and kept", async () => {
+    const { workspace, id } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT", url: "http://old.test" } });
+    expect(await screen.findByText("The licence URL must start with https://")).toBeTruthy();
+    expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT", url: "http://old.test" });
+  });
+
+  test("a select shows a card value that is not an option", async () => {
+    await setup((id) => <MetaTab id={id} />, { rating: "weird" });
+    expect((await screen.findByLabelText<HTMLSelectElement>("Rating")).value).toBe("weird");
+    expect(screen.getByText("weird (not a V4 value)")).toBeTruthy();
   });
 
   test("narration, user point of view, voice and appearance write their V4 paths", async () => {
@@ -151,11 +187,13 @@ describe("Meta & rating tab", () => {
     const id = await importCard(workspace, v4Card({ extensions: { ccedit: { original: { "/data/foo": 1 } } } }), "vee.json");
     await renderReadOnly(workspace, <MetaTab id={id} />);
     await screen.findByLabelText("Rating");
-    for (const s of screen.getAllByRole("combobox")) expect((s as HTMLSelectElement).disabled).toBe(true);
-    for (const c of screen.getAllByRole("checkbox")) expect((c as HTMLInputElement).disabled).toBe(true);
-    for (const t of screen.getAllByRole("textbox").filter((t) => t.tagName === "INPUT")) expect((t as HTMLInputElement).readOnly).toBe(true);
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove kept original /data/foo" }).disabled).toBe(true);
-    expect(screen.getByRole("textbox", { name: "Appearance" }).getAttribute("contenteditable")).toBe("false");
+    await waitFor(() => {
+      for (const s of screen.getAllByRole("combobox")) expect((s as HTMLSelectElement).disabled).toBe(true);
+      for (const c of screen.getAllByRole("checkbox")) expect((c as HTMLInputElement).disabled).toBe(true);
+      for (const t of screen.getAllByRole("textbox").filter((t) => t.tagName === "INPUT")) expect((t as HTMLInputElement).readOnly).toBe(true);
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove kept original /data/foo" }).disabled).toBe(true);
+      expect(screen.getByRole("textbox", { name: "Appearance" }).getAttribute("contenteditable")).toBe("false");
+    });
   });
 });
 
@@ -213,5 +251,16 @@ describe("Variables tab", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Value of hp" }).readOnly).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add variable" }).disabled).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Delete hp" }).disabled).toBe(true);
+  });
+
+  test("a non-text value is read-only with a note; rename carries it unchanged; :: warns", async () => {
+    const { workspace, id, user } = await setup((id) => <VariablesTab id={id} />, { variables: { n: 5, "a::b": "x" } });
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Value of n" })).readOnly).toBe(true);
+    expect(screen.getByText("Not text — change it in Raw JSON.")).toBeTruthy();
+    expect(screen.getByText(/:: in a name or value/)).toBeTruthy();
+    const name = screen.getByRole("textbox", { name: "Name of variable 1" });
+    await user.clear(name);
+    await user.type(name, "count{Enter}");
+    await waitFor(async () => expect(await at(workspace, id, "/data/variables")).toEqual({ count: 5, "a::b": "x" }));
   });
 });
