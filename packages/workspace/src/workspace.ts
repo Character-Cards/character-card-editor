@@ -73,8 +73,8 @@ export class NotEditorError extends Error {
 export const LOCK_WAIT_MS = 30_000;
 
 export class WorkspaceError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "WorkspaceError";
   }
 }
@@ -516,6 +516,7 @@ export class Workspace {
    * nothing changes and it throws. */
   async #undoBeneath(id: CardId, w: Working, target: HistoryEntry, above: HistoryEntry[]): Promise<boolean> {
     const startRecord = w.record;
+    const generation = this.#removals.get(id) ?? 0;
     let card: JsonObject;
     let inverses: PatchOp[][];
     let undoneInverse: PatchOp[];
@@ -539,12 +540,12 @@ export class Workspace {
       await this.#store.putBinary(id, IMAGE_KEY, target.image.before);
       // Edits and decisions don't wait in the queue: re-check what the rebase was built from.
       const now = w.history.above(target);
-      const same = w.record === startRecord && now !== undefined && now.length === above.length && now.every((e, i) => e === above[i]) && !this.#replacing.has(id);
+      const same = w.record === startRecord && now !== undefined && now.length === above.length && now.every((e, i) => e === above[i]) && !this.#replacing.has(id) && this.#open.get(id) === w && (this.#removals.get(id) ?? 0) === generation;
       if (!same) {
         try {
           await this.#store.putBinary(id, IMAGE_KEY, target.image.after);
-        } catch {
-          // The picture could not be put back either; the change below is still refused.
+        } catch (e) {
+          throw new WorkspaceError(`"${target.label}" can't be undone: the card changed meanwhile, and the picture may be the earlier one now; nothing else was undone.`, { cause: e });
         }
         throw new WorkspaceError(`"${target.label}" can't be undone: the card changed meanwhile; nothing was undone.`);
       }

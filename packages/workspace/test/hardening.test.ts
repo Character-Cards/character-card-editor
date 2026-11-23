@@ -57,6 +57,8 @@ class Gated extends MemoryStore {
 class PictureGated extends Gated {
   #gate: Promise<void> | undefined;
   #reached: (() => void) | undefined;
+  /** Set to make picture writes that are not the held one fail. */
+  failPictureWrites = false;
   holdPicture(): { reached: Promise<void>; release: () => void } {
     let release!: () => void;
     this.#gate = new Promise<void>((r) => (release = r));
@@ -65,6 +67,7 @@ class PictureGated extends Gated {
   }
   override async putBinary(id: string, key: string, bytes: Uint8Array | undefined) {
     const gate = this.#gate;
+    if (key === IMAGE_KEY && !gate && this.failPictureWrites) throw new Error("disk full");
     if (key === IMAGE_KEY && gate) {
       this.#gate = undefined;
       this.#reached?.();
@@ -285,6 +288,28 @@ describe("undo beneath newer steps stays consistent (review round 1)", () => {
     expect(await store.getImage("id-1")).toEqual(picture);
     expect(ws.canUndo("id-1")).toBe(true);
     expect(await at(ws, "id-1", "/data/assets/1/name")).toBe("late");
+  });
+
+  test("a reload during the picture write: the stored picture stays the one the card has", async () => {
+    const { ws, store, picture, undoing, hold } = await undoHeldAtPictureWrite();
+    const reloading = ws.reload();
+    hold.release();
+    await reloading;
+    expect(await undoing).toBeInstanceOf(Error);
+    expect(await store.getImage("id-1")).toEqual(picture);
+    expect(ws.canUndo("id-1")).toBe(false);
+  });
+
+  test("when the write-back of the picture fails too, the refusal says the picture may be the earlier one", async () => {
+    const { ws, store, undoing, hold } = await undoHeldAtPictureWrite();
+    await ws.edit("id-1", rename("During undo"), "Rename");
+    store.failPictureWrites = true;
+    hold.release();
+    const failure = (await undoing) as Error;
+    expect(failure).toBeInstanceOf(WorkspaceError);
+    expect(failure.message).toMatch(/picture may be the earlier one/);
+    expect((failure.cause as Error).message).toBe("disk full");
+    expect(await at(ws, "id-1", "/data/name")).toBe("During undo");
   });
 
   test("the step being undone dropped from the budget meanwhile: refused, card and history agree", async () => {
