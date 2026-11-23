@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog } from "radix-ui";
 import { applyPatch, getAt, type Change, type Json } from "@ccedit/core";
 import { editPath, type CardId, type CardRecord, type Decision } from "@ccedit/workspace";
@@ -90,18 +90,23 @@ function Judgement({ id, record, change, pending, decision, readOnly, run }: {
             title={change.alternatives?.[0]?.label}>Reject</button>
           <button type="button" disabled={readOnly} aria-expanded={editing}
             onClick={() => {
-              const now = getAt(record.card, editPath(change));
-              setDraft(now === undefined ? "" : JSON.stringify(now, null, 2));
-              setError(undefined);
-              setEditing(!editing);
+              if (editing) { setEditing(false); return; }
+              // Pending typing is committed first, so the draft starts from the card as it now is.
+              void run(async () => {
+                const fresh = await workspace.card(id);
+                const now = fresh ? getAt(fresh.card, editPath(change)) : undefined;
+                setDraft(now === undefined ? "" : JSON.stringify(now, null, 2));
+                setError(undefined);
+                setEditing(true);
+              });
             }}>Edit</button>
         </div>
       )}
       {pending && editing && (
         <div className="decision-edit">
           <div className="field-row" role="group" aria-label="Presets">
-            {presets(record, change).map((p) => (
-              <button key={p.label} type="button" onClick={() => setDraft(JSON.stringify(p.value, null, 2))}>{p.label}</button>
+            {presets(record, change).map((p, i) => (
+              <button key={`${i}:${p.label}`} type="button" onClick={() => setDraft(JSON.stringify(p.value, null, 2))}>{p.label}</button>
             ))}
           </div>
           <textarea aria-label="Value (JSON)" value={draft} rows={4} onChange={(e) => setDraft(e.target.value)} />
@@ -128,8 +133,10 @@ export function ReviewPanel() {
   const workspace = useWorkspace();
   const { readOnly } = useLock();
   const [finishing, setFinishing] = useState(false);
-  const { error, run } = useRun();
+  const { error, run, clear } = useRun();
   const [exportError, setExportError] = useState<string | undefined>();
+  // Another card's failure does not stay on screen.
+  useEffect(() => { clear(); setExportError(undefined); setFinishing(false); }, [cardId, clear]);
 
   if (cardId === undefined) return <p className="empty">Select a card to review its upgrade.</p>;
   if (!record) return <p role="status">Loading…</p>;
@@ -172,7 +179,7 @@ export function ReviewPanel() {
             {judgements.length > 0 && (
               <ul className="changes">
                 {judgements.map((c) => (
-                  <Judgement key={c.id} id={cardId} record={record} change={c} pending={pending.has(c.id)}
+                  <Judgement key={`${cardId}:${c.id}`} id={cardId} record={record} change={c} pending={pending.has(c.id)}
                     decision={up.decisions[c.id]} readOnly={readOnly} run={run} />
                 ))}
               </ul>
@@ -211,7 +218,7 @@ export function ReviewPanel() {
                   <p className="kept">
                     {kept
                       ? <>Kept in <PathLink id={cardId} record={record} path={kept.holder} /> under <code>{kept.key}</code></>
-                      : "No longer on the card: it was removed from extensions.ccedit.original."}
+                      : "Not found in extensions.ccedit.original on this card."}
                   </p>
                 </li>
               );

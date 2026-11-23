@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { CardId } from "@ccedit/workspace";
 import { quickFix, validate, type Diagnostic } from "@ccedit/core";
 import { useCard, useEdit, useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { tabForPath } from "../state/selection.ts";
@@ -22,19 +23,21 @@ export function ProblemsPanel() {
   const workspace = useWorkspace();
   const edit = useEdit(cardId);
   const { readOnly } = useLock();
-  const { error, run } = useRun();
-  const [result, setResult] = useState<{ card: unknown; list: Diagnostic[] } | undefined>();
+  const { error, run, clear } = useRun();
+  const [result, setResult] = useState<{ id: CardId; card: unknown; list: Diagnostic[] } | undefined>();
   const card = record?.card;
   const kind = record?.kind;
 
   useEffect(() => {
     if (!card || !kind) return;
-    const t = setTimeout(() => setResult({ card, list: sortDiagnostics(validate(card, kind)) }), 300);
+    if (cardId === undefined) return;
+    const t = setTimeout(() => setResult({ id: cardId, card, list: sortDiagnostics(validate(card, kind)) }), 300);
     return () => clearTimeout(t);
-  }, [card, kind]);
+  }, [card, kind, cardId]);
+  useEffect(() => { clear(); }, [cardId, clear]);
 
   if (cardId === undefined) return <p className="empty">Select a card to see its problems.</p>;
-  if (!record || !result) return <p role="status">Checking…</p>;
+  if (!record || !result || result.id !== cardId) return <p role="status">Checking…</p>;
   const list = result.list;
   if (list.length === 0) return <p className="empty">No problems found.</p>;
   const by = (s: Diagnostic["severity"]) => list.filter((d) => d.severity === s).length;

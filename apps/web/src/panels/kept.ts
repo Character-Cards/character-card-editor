@@ -14,7 +14,9 @@ export function whereKept(card: JsonObject, kind: "card" | "lorebook", change: C
     const map = getAt(card, `${h}${pointer("extensions", "ccedit", "original")}`);
     if (!isObject(map)) continue;
     const keys = Object.keys(map);
-    const exact = keys.find((k) => k === change.path && deepEqual(map[k], change.before));
+    // Entry and book maps key their values relative to the holder ("/enabled"); the card's map is keyed by the source root.
+    const relative = change.path.startsWith(`${h}/`) ? change.path.slice(h.length) : undefined;
+    const exact = keys.find((k) => (k === relative || k === change.path) && deepEqual(map[k], change.before));
     const found = exact ?? keys.find((k) => deepEqual(map[k], change.before));
     if (found !== undefined) return { holder: `${h}${pointer("extensions", "ccedit", "original")}`, key: found };
   }
