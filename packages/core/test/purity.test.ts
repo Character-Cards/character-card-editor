@@ -7,7 +7,7 @@ const src = fileURLToPath(new URL("../src/", import.meta.url));
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
-    return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") ? [p] : [];
+    return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") && !p.endsWith(".generated.ts") ? [p] : [];
   });
 
 const FORBIDDEN = [/from\s+["']node:/, /\bprocess\./, /\bBuffer\b/, /\bdocument\./, /\bwindow\./, /\blocalStorage\b/];

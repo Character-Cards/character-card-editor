@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lorebook V4.0",
+  "description": "A lorebook saved on its own, as a V4.0 writer writes it (SPEC_V4.md 8). The lorebook itself is defined in card-v4.0.schema.json, which must be beside this file.",
+  "type": "object",
+  "required": ["spec", "spec_version", "data"],
+  "properties": {
+    "spec": { "const": "lorebook_v4" },
+    "spec_version": { "const": "4.0" },
+    "data": { "$ref": "card-v4.0.schema.json#/$defs/Lorebook" }
+  }
+}

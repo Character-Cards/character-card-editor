@@ -9,7 +9,7 @@
     "typecheck": "tsc -b packages/core packages/cli && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json",
     "test": "vitest run",
     "golden": "python3 -I -B tools/golden/gen_golden.py",
-    "vendor-schemas": "node tools/vendor-schemas.mjs ../chatbot"
+    "vendor-schemas": "node tools/vendor-schemas.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

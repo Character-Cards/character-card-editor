@@ -1,0 +1,760 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Character Card V4.0",
+  "description": "A card as a V4.0 writer writes it (SPEC_V4.md). Unknown fields are allowed everywhere, since applications keep what they don't know. Draft: follows the specification's first draft.",
+  "type": "object",
+  "required": [
+    "spec",
+    "spec_version",
+    "data"
+  ],
+  "properties": {
+    "spec": {
+      "const": "chara_card_v4"
+    },
+    "spec_version": {
+      "const": "4.0"
+    },
+    "data": {
+      "$ref": "#/$defs/CardData"
+    }
+  },
+  "$defs": {
+    "LanguageTag": {
+      "description": "A BCP 47 language tag. The pattern checks the general shape only.",
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "Fingerprint": {
+      "description": "The first 16 hexadecimal characters of a SHA-256 hash (SPEC_V4.md 6.5).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "Rating": {
+      "enum": [
+        "general",
+        "mature",
+        "adult"
+      ]
+    },
+    "License": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      }
+    },
+    "Extensions": {
+      "type": "object"
+    },
+    "CardData": {
+      "type": "object",
+      "required": [
+        "name",
+        "creator",
+        "character_version",
+        "tags",
+        "description",
+        "personality",
+        "scenario",
+        "mes_example",
+        "system_prompt",
+        "post_history_instructions",
+        "first_mes",
+        "alternate_greetings",
+        "group_only_greetings",
+        "creator_notes",
+        "extensions"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "creator": {
+          "type": "string"
+        },
+        "character_version": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "creation_date": {
+          "type": "number",
+          "minimum": 0
+        },
+        "modification_date": {
+          "type": "number",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "personality": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "mes_example": {
+          "type": "string"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "post_history_instructions": {
+          "type": "string"
+        },
+        "depth_prompt": {
+          "type": "object",
+          "required": [
+            "prompt"
+          ],
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "role": {
+              "enum": [
+                "system",
+                "user",
+                "assistant"
+              ]
+            }
+          }
+        },
+        "first_mes": {
+          "type": "string"
+        },
+        "alternate_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "group_only_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "creator_notes": {
+          "type": "string"
+        },
+        "rating": {
+          "$ref": "#/$defs/Rating"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "content_warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "characters_adult": {
+          "type": "boolean"
+        },
+        "narration": {
+          "type": "object",
+          "properties": {
+            "person": {
+              "enum": [
+                "first",
+                "second",
+                "third"
+              ]
+            },
+            "tense": {
+              "enum": [
+                "present",
+                "past"
+              ]
+            }
+          }
+        },
+        "user_pov": {
+          "type": "object",
+          "properties": {
+            "genders": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "female",
+                  "male",
+                  "nonbinary"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "role": {
+              "type": "string"
+            }
+          }
+        },
+        "talkativeness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "appearance": {
+          "type": "string"
+        },
+        "picture_prompt": {
+          "type": "object",
+          "properties": {
+            "positive": {
+              "type": "string"
+            },
+            "negative": {
+              "type": "string"
+            }
+          }
+        },
+        "voice": {
+          "$ref": "#/$defs/Voice"
+        },
+        "language": {
+          "$ref": "#/$defs/LanguageTag"
+        },
+        "localizations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/LanguageTag"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Localization"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Asset"
+          }
+        },
+        "character_book": {
+          "$ref": "#/$defs/Lorebook"
+        },
+        "scripts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Script"
+          }
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      },
+      "description": "Forms that V4 removed are not written.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "creator_notes_multilingual"
+            ]
+          }
+        ]
+      }
+    },
+    "Voice": {
+      "type": "object",
+      "properties": {
+        "gender": {
+          "enum": [
+            "female",
+            "male",
+            "neutral"
+          ]
+        },
+        "age": {
+          "enum": [
+            "young_adult",
+            "adult",
+            "middle_aged",
+            "elderly"
+          ]
+        },
+        "pitch": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "pace": {
+          "enum": [
+            "slow",
+            "medium",
+            "fast"
+          ]
+        },
+        "accent": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "engines": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "Localization": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "personality": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "first_mes": {
+          "type": "string"
+        },
+        "alternate_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "group_only_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mes_example": {
+          "type": "string"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "post_history_instructions": {
+          "type": "string"
+        },
+        "creator_notes": {
+          "type": "string"
+        },
+        "appearance": {
+          "type": "string"
+        },
+        "user_pov": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string"
+            }
+          }
+        },
+        "depth_prompt": {
+          "type": "object",
+          "properties": {
+            "prompt": {
+              "type": "string"
+            }
+          }
+        },
+        "voice": {
+          "type": "object",
+          "properties": {
+            "accent": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        },
+        "meta": {
+          "type": "object",
+          "required": [
+            "origin"
+          ],
+          "properties": {
+            "origin": {
+              "enum": [
+                "author",
+                "machine",
+                "community"
+              ]
+            },
+            "translator": {
+              "type": "string"
+            },
+            "based_on": {
+              "type": "number",
+              "minimum": 0
+            },
+            "base_hashes": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/Fingerprint"
+                        },
+                        {
+                          "const": ""
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "Asset": {
+      "type": "object",
+      "required": [
+        "type",
+        "uri",
+        "name",
+        "ext"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "x-risu-asset"
+          },
+          "description": "x-risu-asset is a legacy name for inline and is not written."
+        },
+        "uri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "ext": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "lang": {
+          "$ref": "#/$defs/LanguageTag"
+        },
+        "variant_of": {
+          "type": "string"
+        },
+        "alt": {
+          "type": "string"
+        },
+        "rating": {
+          "$ref": "#/$defs/Rating"
+        },
+        "credit": {
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "localizations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/LanguageTag"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "alt": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "Lorebook": {
+      "type": "object",
+      "required": [
+        "extensions",
+        "entries"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scan_depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_budget": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recursive_scanning": {
+          "type": "boolean"
+        },
+        "localizations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/LanguageTag"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LorebookEntry"
+          }
+        }
+      }
+    },
+    "LorebookEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "keys",
+        "use_regex",
+        "enabled",
+        "content",
+        "insertion_order",
+        "extensions"
+      ],
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "use_regex": {
+          "type": "boolean"
+        },
+        "case_sensitive": {
+          "type": "boolean"
+        },
+        "constant": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        },
+        "insertion_order": {
+          "type": "number"
+        },
+        "priority": {
+          "type": "number"
+        },
+        "localizations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/LanguageTag"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "additional_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "content": {
+                "type": "string",
+                "not": {
+                  "pattern": "^@@"
+                }
+              },
+              "name": {
+                "type": "string"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "base_hash": {
+                "$ref": "#/$defs/Fingerprint"
+              }
+            }
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      },
+      "description": "Forms that V4 removed are not written.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "position"
+            ]
+          },
+          {
+            "required": [
+              "secondary_keys"
+            ]
+          },
+          {
+            "required": [
+              "selective"
+            ]
+          }
+        ]
+      }
+    },
+    "Script": {
+      "type": "object",
+      "required": [
+        "find",
+        "replace",
+        "targets",
+        "mode"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "find": {
+          "description": "An ECMAScript regular expression written /pattern/flags.",
+          "type": "string",
+          "pattern": "^/[\\s\\S]+/[a-z]*$"
+        },
+        "replace": {
+          "type": "string"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "user_input",
+              "ai_output",
+              "reasoning",
+              "lorebook",
+              "translation"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "mode": {
+          "enum": [
+            "save",
+            "display",
+            "prompt"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "min_depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trim": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lang": {
+          "$ref": "#/$defs/LanguageTag"
+        }
+      }
+    }
+  }
+}
