@@ -13,7 +13,7 @@ describe("golden: TS lift equals card_v4.py v3_as_v4", () => {
   for (const file of inputs) {
     test(file, () => {
       const { doc } = liftJson(read(`inputs/${file}`), { appendixF: false });
-      expect(withoutOwn(doc)).toEqual(read(`expected/${file.replace(/\.json$/, ".v4.json")}`));
+      expect(withoutOwn(doc)).toStrictEqual(read(`expected/${file.replace(/\.json$/, ".v4.json")}`));
     });
   }
 });

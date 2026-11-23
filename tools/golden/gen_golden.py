@@ -32,6 +32,7 @@ def main() -> int:
     if not (chatbot / "companion" / "card_v4.py").is_file():
         print(f"no companion/card_v4.py under {chatbot}", file=sys.stderr)
         return 1
+    sys.dont_write_bytecode = True  # never write __pycache__ into the chatbot checkout
     sys.path.insert(0, str(chatbot))
     from companion.card_v4 import fingerprint, v3_as_v4, v4_as_v3  # noqa: E402
 
