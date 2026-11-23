@@ -125,3 +125,32 @@ describe("v4+v31 reads back as V4 with no loss; the companion is v4AsV3 of the c
     });
   }
 });
+
+describe("round trips keep edits and order", () => {
+  const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: {} }, "json", { target: "v31" }).bytes) as JsonObject;
+  const variablesOf = (doc: JsonObject) => (doc.data as JsonObject).variables as JsonObject;
+  const risuOf = (doc: JsonObject) => ((doc.data as JsonObject).extensions as JsonObject).risuai as JsonObject;
+
+  test("an edited variable is not reverted by the next V3.1 export or the re-upgrade", () => {
+    const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "R", variables: { a: "1" } } }).doc;
+    const first = v31(v4);
+    expect(risuOf(first).defaultVariables).toBe("a=1");
+    const upgraded = liftJson(first).doc;
+    expect(variablesOf(upgraded)).toEqual({ a: "1" });
+    const edited = structuredClone(upgraded) as JsonObject;
+    variablesOf(edited).a = "2";
+    const second = v31(edited);
+    expect(risuOf(second).defaultVariables).toBe("a=2");
+    expect(variablesOf(liftJson(second).doc)).toEqual({ a: "2" });
+  });
+
+  test("scripts keep their order when the card has regex_scripts of its own", () => {
+    const fits = { find: "/a/g", replace: "y", targets: ["user_input"], mode: "save" };
+    const lang = { find: "/b/", replace: "z", targets: ["ai_output"], mode: "save", lang: "fr" };
+    const own = { scriptName: "theirs", findRegex: "/q/", replaceString: "w", placement: [1] };
+    const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: { name: "R", scripts: [fits, lang, { ...fits, find: "/c/g" }], extensions: { regex_scripts: [own] } } }).doc;
+    const back = liftJson(v31(v4)).doc;
+    const scripts = (back.data as JsonObject).scripts as JsonObject[];
+    expect(scripts.slice(0, 3).map((s) => s.find)).toEqual(["/a/g", "/b/", "/c/g"]);
+  });
+});

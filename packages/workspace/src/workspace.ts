@@ -371,10 +371,15 @@ export class Workspace {
 
   /** Run `fn` after the card's earlier asset operations: they go one at a time, so two never choose the same key. */
   async #exclusive<T>(id: CardId, fn: (w: Working) => Promise<T>): Promise<T> {
+    return this.#queued(id, async () => fn(await this.#require(id)));
+  }
+
+  /** Run `fn` through the card's queue without needing the card to exist (restore and remove take the turn too). */
+  #queued<T>(id: CardId, fn: () => Promise<T>): Promise<T> {
     // The queue belongs to the card, not to one Working: a reset replaces the Working, and an operation queued
     // behind it must run on the card as the reset left it, so the Working is looked up when its turn comes.
     this.#busy.set(id, (this.#busy.get(id) ?? 0) + 1);
-    const run = (this.#queues.get(id) ?? Promise.resolve()).then(async () => fn(await this.#require(id)));
+    const run = (this.#queues.get(id) ?? Promise.resolve()).then(fn);
     const done: Promise<void> = run.then(() => undefined, () => undefined).finally(() => {
       const n = (this.#busy.get(id) ?? 1) - 1;
       if (n > 0) this.#busy.set(id, n);
@@ -406,6 +411,8 @@ export class Workspace {
       this.#writesOpen();
       w.record = { ...w.record, assetFiles: withAssetFiles(w.record, key) };
       const stored = await this.#store.getRecord(id);
+      // Removed or replaced meanwhile: write nothing (a stale record would come back over the new card).
+      if ((this.#removals.get(id) ?? 0) !== generation) return false;
       if (stored) await this.#store.putRecord({ ...stored, assetFiles: withAssetFiles(stored, key) });
       if ((this.#removals.get(id) ?? 0) !== generation) return false;
       this.#writesOpen();
@@ -752,25 +759,31 @@ export class Workspace {
           // The answer may have come long after the question: is this tab still the editor?
           await this.#mayWrite(stopped());
           if (replacing) {
-            // An autosave of the old working copy must land before the replacement, never after it.
-            await this.#autosave.flush(id);
-            await this.#mayWrite(stopped());
-            this.#autosave.forget(id);
-            // New binaries under the same id: the thumbnail must load them.
-            card = { ...card, record: { ...card.record, summary: { ...card.record.summary, imageRev: this.#nextImageRev(id) } } };
+            // After the card's running asset operations and picture undo/redo (their writes must land before the
+            // replacement, never after it).
+            const replacement = card;
+            await this.#queued(id, async () => {
+              await this.#mayWrite(stopped());
+              // An autosave of the old working copy must land before the replacement, never after it.
+              await this.#autosave.flush(id);
+              await this.#mayWrite(stopped());
+              this.#autosave.forget(id);
+              // New binaries under the same id: the thumbnail must load them.
+              card = { ...replacement, record: { ...replacement.record, summary: { ...replacement.record.summary, imageRev: this.#nextImageRev(id) } } };
+              await this.#store.putCard(card);
+              // The stored card is replaced: drop the working copy, its unsaved edits and its history.
+              this.#autosave.forget(id);
+              this.#open.delete(id);
+              this.#parked.delete(id);
+              this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
+            });
+          } else {
+            await this.#store.putCard(card);
           }
-          await this.#store.putCard(card);
         } catch (e) {
           if (e instanceof NotEditorError || e instanceof LockWaitError) throw e;
           result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
           continue;
-        }
-        if (replacing) {
-          // The stored card is replaced: drop the working copy, its unsaved edits and its history.
-          this.#autosave.forget(id);
-          this.#open.delete(id);
-          this.#parked.delete(id);
-          this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
         }
         this.#summaries.set(card.record.id, card.record.summary);
         result.imported.push(card.record.id);
@@ -792,6 +805,8 @@ export class Workspace {
       this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
       this.#summaries.delete(id);
     }
+    // Their running asset operations (now stopping: the generation moved) finish before the records go.
+    await Promise.all(ids.map((id) => this.#queued(id, async () => undefined)));
     await this.#store.remove(ids);
     this.#events.emit({ type: "listChanged" });
   }

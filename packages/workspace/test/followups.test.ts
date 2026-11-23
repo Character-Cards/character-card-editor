@@ -483,3 +483,96 @@ describe("round 2: queue per card, restore timeout, shared pictures", () => {
     expect(h.bytes).toBe(entryBytes(B) + entryBytes(C) - MiB); // a2 shared by B and C, a1 by B alone
   });
 });
+
+describe("restore and remove wait for the card's running writes", () => {
+  const ICON = { type: "icon", uri: "ccdefault:", name: "main", ext: "png" };
+  class Held extends MemoryStore {
+    recordGate: Promise<void> | undefined;
+    binaryGate: { hit: () => void; wait: Promise<void>; match: (key: string) => boolean } | undefined;
+    override async getRecord(id: string) {
+      const got = await super.getRecord(id);
+      if (this.recordGate) await this.recordGate;
+      return got;
+    }
+    override async putBinary(id: string, key: string, bytes: Uint8Array | undefined) {
+      const g = this.binaryGate;
+      if (g?.match(key)) {
+        this.binaryGate = undefined;
+        g.hit();
+        await g.wait;
+      }
+      return super.putBinary(id, key, bytes);
+    }
+  }
+  const png = (fill: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, fill, fill]);
+  async function start(store: Held) {
+    let n = 0;
+    const ws = await Workspace.open({ store, uuid: () => `id-${++n}`, autosaveMs: 10 });
+    await ws.importFiles([jsonFile("j.json", v3Card({ name: "BackedUp", assets: [ICON] }))]);
+    return ws;
+  }
+  const idle = () => new Promise((r) => setTimeout(r, 20));
+
+  test("restore Replace during an in-flight addAsset: the stored card is the backup's", async () => {
+    const store = new Held();
+    const ws = await start(store);
+    const { bytes } = await ws.backup();
+    await ws.edit("id-1", rename("Later"), "Rename");
+    await ws.flush();
+    let release!: () => void;
+    store.recordGate = new Promise<void>((r) => (release = r));
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1, 2]), type: "emotion" });
+    await idle();
+    const restoring = ws.restore(bytes, async () => "replace");
+    await idle();
+    store.recordGate = undefined;
+    release();
+    await Promise.all([adding, restoring]);
+    await ws.flush();
+    expect(nameOf((await store.getRecord("id-1"))?.card)).toBe("BackedUp");
+    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect((await store.getRecord("id-1"))?.assetFiles).toBeUndefined();
+  });
+
+  test("remove during an in-flight addAsset: the card is gone, nothing is left, backup still works", async () => {
+    const store = new Held();
+    const ws = await start(store);
+    let release!: () => void;
+    store.recordGate = new Promise<void>((r) => (release = r));
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1, 2]), type: "emotion" }).catch(() => undefined);
+    await idle();
+    const removing = ws.remove(["id-1"]);
+    await idle();
+    store.recordGate = undefined;
+    release();
+    await Promise.all([adding, removing]);
+    await ws.flush();
+    expect(await store.getRecord("id-1")).toBeUndefined();
+    expect(await store.getOriginal("id-1")).toBeUndefined();
+    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    await ws.reload();
+    expect(await ws.summaries()).toEqual([]);
+    expect((await ws.backup()).bytes.length).toBeGreaterThan(0);
+  });
+
+  test("a picture undo running during a restore writes before it, so the backup's picture wins", async () => {
+    const store = new Held();
+    const ws = await start(store);
+    const original = await store.getImage("id-1");
+    const { bytes } = await ws.backup();
+    await ws.replaceAssetFile("id-1", 0, png(1));
+    await ws.replaceAssetFile("id-1", 0, png(2));
+    let release!: () => void;
+    let hit!: () => void;
+    const entered = new Promise<void>((r) => (hit = r));
+    store.binaryGate = { hit, wait: new Promise<void>((r) => (release = r)), match: (k) => !k.startsWith("embeded://") };
+    const undoing = ws.undo("id-1"); // writes png(1) back, held
+    await entered;
+    const restoring = ws.restore(bytes, async () => "replace");
+    await idle();
+    release();
+    await Promise.all([undoing, restoring]);
+    await ws.flush();
+    expect(await store.getImage("id-1")).toEqual(original);
+  });
+});

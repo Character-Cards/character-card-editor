@@ -1,6 +1,6 @@
 import { zipSync, type Zippable } from "fflate";
 import { STORED } from "./backup.ts";
-import { outputName, planCard, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
+import { outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Target } from "@ccedit/core";
 import type { CardId, OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
@@ -51,7 +51,7 @@ function cardOptions(item: ExportItem, target: Target, options: ExportOptions): 
     target,
     ...(options.v4Only ? { v4Only: options.v4Only } : {}),
     ...(options.provenance
-      ? { provenance: { sha256: item.original.sha256, fileName: item.original.fileName, form: item.original.form, converter: item.original.converter } }
+      ? { provenance: provenanceOf(item.original) }
       : {}),
   };
 }

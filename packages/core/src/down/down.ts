@@ -3,6 +3,7 @@ import type { Change } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { V4_STANDARD } from "../lift/card.ts";
+import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { povTags } from "../lift/pov.ts";
 import { risuVariableFits, stForm } from "./appendix-f.ts";
 
@@ -203,7 +204,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
       else down.noPlace(pointer("data", "scripts", i), script, `Script ${i + 1}, which SillyTavern's form can't carry exactly,`);
     });
     if (forms.length) {
-      ext.regex_scripts = [...listed(ext.regex_scripts), ...forms];
+      ext.regex_scripts = [...forms, ...listed(ext.regex_scripts)]; // before the card's own, so a re-upgrade lists these first
       down.rec.add({ step: "down.scripts", kind: "info", path: "/data/scripts", before: undefined, after: undefined, specRef: "App. F.3",
         message: `${forms.length} script${forms.length === 1 ? " was" : "s were"} written in SillyTavern's form (extensions.regex_scripts).` });
     }
@@ -219,17 +220,30 @@ function card(doc: JsonObject, down: Down): JsonObject {
   } else if (data.variables !== undefined) {
     const vars = data.variables;
     const risu = ext.risuai;
-    const room = (risu === undefined || isObject(risu)) && dictOf(risu).defaultVariables === undefined;
+    const had = dictOf(risu).defaultVariables;
+    // An existing defaultVariables string (kept by the lift, or the file's own) is rewritten from the current variables;
+    // any other kind of value is taken.
+    const room = (risu === undefined || isObject(risu)) && (had === undefined || typeof had === "string");
     const lines: string[] = [];
     if (isObject(vars) && room) {
       for (const [name, value] of Object.entries(vars)) {
         if (risuVariableFits(name, value)) lines.push(`${name}=${value}`);
         else down.noPlace(pointer("data", "variables", name), value, `The variable ${JSON.stringify(name)}, which RisuAI's form can't carry,`);
       }
+      // Keys the old string had and the card's variables don't are kept as they were.
+      const extra: string[] = [];
+      let overwritten = 0;
+      if (typeof had === "string") {
+        for (const [name, value] of Object.entries(parseDefaultVariables(had))) {
+          if (Object.hasOwn(vars, name)) {
+            if (vars[name] !== value) overwritten++;
+          } else extra.push(`${name}=${String(value)}`);
+        }
+      }
       if (lines.length) {
-        ext.risuai = { ...dictOf(risu), defaultVariables: lines.join("\n") };
-        down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: undefined, after: undefined, specRef: "App. F.2",
-          message: `${lines.length} variable${lines.length === 1 ? " was" : "s were"} written as RisuAI's defaultVariables.` });
+        ext.risuai = { ...dictOf(risu), defaultVariables: [...lines, ...extra].join("\n") };
+        down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: typeof had === "string" ? had : undefined, after: undefined, specRef: "App. F.2",
+          message: `${lines.length} variable${lines.length === 1 ? " was" : "s were"} written as RisuAI's defaultVariables${typeof had === "string" ? `, replacing the ${overwritten} earlier value${overwritten === 1 ? "" : "s"} it held for them${extra.length ? ` (${extra.length} other line${extra.length === 1 ? "" : "s"} kept)` : ""}` : ""}.` });
       }
     } else {
       const why = !isObject(vars) ? "variables is not an object"

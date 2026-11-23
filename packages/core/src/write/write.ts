@@ -6,6 +6,7 @@ import { WriteError } from "../errors.ts";
 import { isPng, readChunks, readText, textChunk, writeChunks } from "../container/png.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
+import { CORE_VERSION } from "../version.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
@@ -14,6 +15,12 @@ export interface Provenance {
   fileName: string;
   form: SourceForm;
   converter: string;
+}
+
+/** The provenance an export records for a card read from `source`: the converter is the running core (CORE_VERSION),
+ * the one that wrote the file, whichever core imported the card. The CLI and the workspace both use it. */
+export function provenanceOf(source: { sha256: string; fileName: string; form: SourceForm }): Provenance {
+  return { sha256: source.sha256, fileName: source.fileName, form: source.form, converter: CORE_VERSION };
 }
 
 export interface WriteOptions {

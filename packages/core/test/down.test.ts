@@ -121,7 +121,7 @@ describe("v4AsV3: scripts and variables (Appendix F)", () => {
   test("scripts ST can't carry exactly are kept; the others are written after the card's own regex_scripts", () => {
     const own = { scriptName: "theirs", findRegex: "/q/", runOnEdit: true, placement: [1] };
     const { doc, changes } = v4AsV3(card({ scripts: [fits, lang, translation, { ...fits, replace: "$&1" }], extensions: { regex_scripts: [own] } }), "card");
-    expect(extOf(doc).regex_scripts).toEqual([own, stForm(fits)]);
+    expect(extOf(doc).regex_scripts).toEqual([stForm(fits), own]);
     expect(keptOf(doc)).toEqual({ "/data/scripts/1": lang, "/data/scripts/2": translation, "/data/scripts/3": { ...fits, replace: "$&1" } });
     expect(dataOf(doc).scripts).toBeUndefined();
     expect(changes.filter((c) => c.step === "down.scripts")).toHaveLength(1);
@@ -139,9 +139,18 @@ describe("v4AsV3: scripts and variables (Appendix F)", () => {
     expect(extOf(doc).regex_scripts).toBeUndefined();
   });
 
-  test("variables are all kept when the card already has defaultVariables of its own", () => {
-    const { doc } = v4AsV3(card({ variables: { hp: "10" }, extensions: { risuai: { defaultVariables: "x=1" } } }), "card");
-    expect((extOf(doc).risuai as JsonObject).defaultVariables).toBe("x=1");
+  test("an existing defaultVariables is rewritten from the variables; lines for other keys stay", () => {
+    const { doc, changes } = v4AsV3(card({ variables: { hp: "10" }, extensions: { risuai: { defaultVariables: "x=1\nhp=3" } } }), "card");
+    expect((extOf(doc).risuai as JsonObject).defaultVariables).toBe("hp=10\nx=1");
+    expect(extOf(doc).ccedit).toBeUndefined();
+    const change = changes.find((c) => c.step === "down.variables")!;
+    expect(change.kind).toBe("info");
+    expect(change.before).toBe("x=1\nhp=3");
+  });
+
+  test("a defaultVariables that isn't a string is taken: the variables are kept", () => {
+    const { doc } = v4AsV3(card({ variables: { hp: "10" }, extensions: { risuai: { defaultVariables: 5 } } }), "card");
+    expect((extOf(doc).risuai as JsonObject).defaultVariables).toBe(5);
     expect(keptOf(doc)).toEqual({ "/data/variables": { hp: "10" } });
   });
 });

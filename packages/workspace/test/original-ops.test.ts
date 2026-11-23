@@ -98,9 +98,9 @@ test("reset doesn't resurrect a card removed while it was reading the original",
   const inside = new Promise<void>((r) => (store.entered = r));
   const resetting = ws.reset("id-1");
   await inside;
-  await ws.remove(["id-1"]);
+  const removing = ws.remove(["id-1"]); // waits for the reset, which is running on the card
   release();
-  await resetting;
+  await Promise.all([resetting, removing]);
   expect(await store.getRecord("id-1")).toBeUndefined();
   expect(await ws.card("id-1")).toBeUndefined();
 });

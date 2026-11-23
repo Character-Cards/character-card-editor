@@ -22,7 +22,7 @@ export * from "./decisions.ts";
 export { freshEntryId } from "./lift/entry.ts";
 export { v4AsV3, type DownOptions, type DownResult } from "./down/down.ts";
 export {
-  checkTarget, defaultTarget, planCard, writeCard, writeV4,
+  checkTarget, defaultTarget, planCard, provenanceOf, writeCard, writeV4,
   type CardPlan, type OutputFormat, type Provenance, type Target, type WriteCardOptions, type Written, type WriteOptions,
 } from "./write/write.ts";
 export { splitPattern, patternProblem } from "./validate/pattern.ts";

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import {
-  applyDecisions, applyGuesses, checkTarget, CORE_VERSION, DecisionsFileError, defaultTarget, liftFile, OUTPUT_TARGETS,
+  applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, liftFile, provenanceOf, OUTPUT_TARGETS,
   outputName, parseDecisionsFile, PatchError, validate, writeCard, WriteError,
   type Decision, type LiftedFile, type OutputFormat, type Target as CardTarget,
 } from "@ccedit/core";
@@ -196,7 +196,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       const replayed = replay(lifted);
       const doc = applyGuesses(replayed.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept", new Set(replayed.decided));
       const provenance = opts.provenance
-        ? { provenance: { sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form, converter: CORE_VERSION } }
+        ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form }) }
         : {};
       const written = writeCard(doc, lifted.binaries, item.format!, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
       await writeOutput(guard, plan, written.bytes);
