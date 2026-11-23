@@ -34,6 +34,11 @@ function hasLangMacro(value: Json, key = ""): boolean {
   return false;
 }
 
+/** Writes a key as an own property, so a tag like `__proto__` is kept and not taken for the prototype. */
+function put(obj: JsonObject, key: string, value: Json): void {
+  Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 class Down {
   readonly rec = new Recorder();
   readonly kept: JsonObject = {};
@@ -87,7 +92,7 @@ class Down {
           this.fingerprint(`${where}/base_hash`, loc.base_hash!);
           delete loc.base_hash;
         }
-        out[tag] = loc;
+        put(out, tag, loc);
       }
       delete entry.localizations;
       ext.localizations = out;
@@ -102,17 +107,23 @@ class Down {
         const { base_hashes: hashes, ...meta } = found.meta;
         this.fingerprint(pointer("data", "localizations", tag, "meta", "base_hashes"), hashes!);
         const { meta: _m, ...rest } = found;
-        out[tag] = Object.keys(meta).length ? { ...rest, meta } : rest;
-      } else out[tag] = found;
+        put(out, tag, Object.keys(meta).length ? { ...rest, meta } : rest);
+      } else put(out, tag, found);
     }
     return out;
   }
 
-  /** extensions.ccedit.v4 on the holder, when anything was kept. */
+  /** An extensions.ccedit.v4 already on the input is not this conversion's: it is kept like any value V3 can't hold. */
+  priorKept(ext: JsonObject): void {
+    if (!isObject(ext.ccedit) || !Object.hasOwn(ext.ccedit, "v4")) return;
+    this.noPlace("/data/extensions/ccedit/v4", ext.ccedit.v4!, "An existing extensions.ccedit.v4");
+    delete ext.ccedit.v4;
+  }
+
+  /** extensions.ccedit.v4 on the holder: only what this conversion kept. */
   place(holder: JsonObject): void {
     if (!Object.keys(this.kept).length) return;
-    const own = ownNamespace(holder);
-    own.v4 = { ...dictOf(own.v4), ...this.kept };
+    ownNamespace(holder).v4 = this.kept;
   }
 }
 
@@ -120,6 +131,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
   const data = clone(dictOf(doc.data));
   const ext: JsonObject = (data.extensions = dictOf(data.extensions));
   const lang = hasLangMacro(data);
+  down.priorKept(ext);
 
   // card_v4.py:366-369: on a V4 card these are an application's own data, not the fields of that name.
   for (const k of STANDARD_EXT) {
@@ -236,7 +248,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
 
 function lorebook(doc: JsonObject, down: Down): JsonObject {
   const data = clone(dictOf(doc.data));
-  data.extensions = dictOf(data.extensions);
+  down.priorKept((data.extensions = dictOf(data.extensions)));
   down.book(data, "/data");
   down.place(data);
   return { spec: "lorebook_v3", data };

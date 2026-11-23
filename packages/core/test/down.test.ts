@@ -171,6 +171,32 @@ describe("v4AsV3: label, provenance, lorebooks", () => {
     expect(changes.map((c) => c.path)).toEqual(["/data/localizations"]);
   });
 
+  test("a locale tagged __proto__ survives, on the card and on an entry", () => {
+    const loc = JSON.parse('{"__proto__": {"description": "d"}}') as JsonObject;
+    const entryLoc = JSON.parse('{"__proto__": {"content": "c", "base_hash": "0123456789abcdef"}}') as JsonObject;
+    const { doc } = v4AsV3(card({ localizations: loc, character_book: { entries: [
+      { id: "e", keys: [], content: "c", enabled: true, insertion_order: 0, use_regex: false, extensions: {}, localizations: entryLoc },
+    ], extensions: {} } }), "card");
+    const locales = (extOf(doc).localizations as JsonObject).locales as JsonObject;
+    expect(Object.keys(locales)).toEqual(["__proto__"]);
+    expect(Object.getOwnPropertyDescriptor(locales, "__proto__")!.value).toEqual({ description: "d" });
+    const entry = ((dataOf(doc).character_book as JsonObject).entries as JsonObject[])[0]!;
+    const el = (entry.extensions as JsonObject).localizations as JsonObject;
+    expect(Object.getOwnPropertyDescriptor(el, "__proto__")!.value).toEqual({ content: "c" });
+  });
+
+  test("an existing extensions.ccedit.v4 is replaced, itself kept under its pointer", () => {
+    const prior = { "/data/x": 1 };
+    const { doc, changes } = v4AsV3(card({ appearance: "tall", extensions: { ccedit: { v4: prior } } }), "card");
+    expect(keptOf(doc)).toEqual({ "/data/extensions/ccedit/v4": prior, "/data/appearance": "tall" });
+    expect(changes.map((c) => [c.step, c.kind, c.path]).sort()).toEqual([
+      ["down.kept", "info", "/data/appearance"], ["down.kept", "info", "/data/extensions/ccedit/v4"],
+    ]);
+    const bare = v4AsV3(card({ extensions: { ccedit: { v4: prior } } }), "card", { v4Only: "drop" });
+    expect(extOf(bare.doc).ccedit).toEqual({});
+    expect(bare.changes.map((c) => [c.kind, c.path])).toEqual([["loss", "/data/extensions/ccedit/v4"]]);
+  });
+
   test("never throws, whatever the document holds", () => {
     fc.assert(fc.property(fc.jsonValue(), fc.jsonValue(), fc.constantFrom("card" as const, "lorebook" as const), (data, extra, kind) => {
       const doc = { spec: "chara_card_v4", data, extra } as JsonObject;
