@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { isObject } from "@ccedit/core";
 import { binariesFrom, binaryEntries } from "./store.ts";
+import { summarize } from "./summary.ts";
 import type { CardId, CardRecord, OriginalRecord, StoredCard, UpgradeSidecar } from "./types.ts";
 
 export const BACKUP_FORMAT = 1;
@@ -90,6 +91,43 @@ const parse = (bytes: Uint8Array | undefined, what: string): unknown => {
   }
 };
 
+const CHANGE_KINDS = new Set(["mechanical", "judgement", "loss", "info"]);
+const DECISION_KINDS = new Set(["accept", "reject", "edit"]);
+const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/**
+ * The shape the review needs from a sidecar, checked instead of trusted: a report whose changes each have an id,
+ * step, kind, path and message (alternatives, when present, an array); pending ids naming judgements of that report,
+ * each once; decisions keyed by change ids, each accept, reject or edit-with-a-value. Throws with what is wrong.
+ */
+export function checkSidecar(value: unknown): UpgradeSidecar {
+  const wrong = (what: string): never => {
+    throw new Error(`sidecar.json has the wrong shape: ${what}.`);
+  };
+  if (!isObject(value) || !isObject(value.report) || !Array.isArray(value.report.changes)) return wrong("no report with a list of changes");
+  const kinds = new Map<string, string>();
+  for (const c of value.report.changes) {
+    if (!isObject(c) || typeof c.id !== "string" || typeof c.step !== "string" || typeof c.path !== "string" || typeof c.message !== "string") {
+      return wrong("a change without its id, step, path or message");
+    }
+    if (typeof c.kind !== "string" || !CHANGE_KINDS.has(c.kind)) return wrong(`change ${c.id} has no known kind`);
+    if (c.alternatives !== undefined && !Array.isArray(c.alternatives)) return wrong(`change ${c.id} has alternatives that aren't a list`);
+    if (kinds.has(c.id)) return wrong(`change ${c.id} appears twice`);
+    kinds.set(c.id, c.kind);
+  }
+  if (!isStringArray(value.pending)) return wrong("pending is not a list of change ids");
+  if (new Set(value.pending).size !== value.pending.length) return wrong("pending names a change twice");
+  for (const id of value.pending) if (kinds.get(id) !== "judgement") return wrong(`pending ${id} is not a judgement of the report`);
+  if (!isObject(value.decisions)) return wrong("decisions is not an object");
+  for (const [id, d] of Object.entries(value.decisions)) {
+    if (!kinds.has(id)) return wrong(`decision ${id} names no change of the report`);
+    if (!isObject(d) || typeof d.kind !== "string" || !DECISION_KINDS.has(d.kind) || (d.kind === "edit" && !Object.hasOwn(d, "value"))) {
+      return wrong(`decision ${id} is not accept, reject or edit with a value`);
+    }
+  }
+  return value as unknown as UpgradeSidecar;
+}
+
 function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
   if (!ID.test(id)) throw new Error("The card id is not a plain id.");
   const dir = `cards/${id}/`;
@@ -101,11 +139,16 @@ function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
     throw new Error("card.json has the wrong shape.");
   }
   if (typeof meta.fileName !== "string" || typeof meta.sha256 !== "string") throw new Error("card.json has no original file name or fingerprint.");
+  if (typeof meta.form !== "string") throw new Error("card.json has no source form for the original.");
+  // The Assets tab's file keys (kept: backups keep removed asset files, so undo and a later export still know them).
+  if (record.assetFiles !== undefined && (!isStringArray(record.assetFiles) || new Set(record.assetFiles).size !== record.assetFiles.length)) {
+    throw new Error("card.json has assetFiles that aren't a list of distinct file keys.");
+  }
   const bytes = files[`${dir}original/${originalName(meta.fileName)}`];
   if (!bytes) throw new Error("The original file is missing.");
   if (bytesToHex(sha256(bytes)) !== meta.sha256) throw new Error("The original file doesn't match its fingerprint.");
   const sidecarBytes = files[`${dir}sidecar.json`];
-  const upgrade = sidecarBytes ? (parse(sidecarBytes, "sidecar.json") as UpgradeSidecar) : undefined;
+  const upgrade = sidecarBytes ? checkSidecar(parse(sidecarBytes, "sidecar.json")) : undefined;
   const entries: [string, Uint8Array][] = [];
   for (const [path, data] of Object.entries(files)) {
     if (!path.startsWith(`${dir}binaries/`)) continue;
@@ -113,11 +156,19 @@ function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
     if (key === undefined) throw new Error(`${path} is not a binaries file this editor writes.`);
     entries.push([key, data]);
   }
-  return {
-    record: { ...record, ...(upgrade ? { upgrade } : {}) },
-    original: { ...meta, bytes },
-    binaries: binariesFrom(entries),
-  };
+  const binaries = binariesFrom(entries);
+  // The list row is recomputed from what was read (name, errors, pending, picture), never taken from the backup.
+  const { summary: old, ...rest } = record;
+  const plain = { ...rest, ...(upgrade ? { upgrade } : {}) };
+  const updatedAt = typeof old.updatedAt === "string" ? old.updatedAt : typeof meta.importedAt === "string" ? meta.importedAt : "";
+  const rev = old.imageRev;
+  const summary = summarize(plain, {
+    form: meta.form,
+    hasImage: binaries.image !== undefined,
+    updatedAt,
+    ...(typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? { imageRev: rev } : {}),
+  });
+  return { record: { ...plain, summary }, original: { ...meta, bytes }, binaries };
 }
 
 /** Read a backup zip. Throws BackupError when the file as a whole can't be used; a bad card fails only itself. */

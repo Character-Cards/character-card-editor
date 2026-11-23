@@ -1,6 +1,6 @@
-import { IdbStore, type IdbStoreOptions } from "./idb-store.ts";
+import { IdbStore, MigrationError, type IdbStoreOptions } from "./idb-store.ts";
 import { MemoryStore } from "./memory-store.ts";
-import type { Store } from "./store.ts";
+import type { Store, StoreFallback } from "./store.ts";
 
 export const PROBE_DB = "ccedit-probe";
 
@@ -21,10 +21,11 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   });
 }
 
-/** Open a throwaway database and write one record; true if the browser lets the page keep data. */
-async function probe(name: string): Promise<boolean> {
-  const factory = globalThis.indexedDB as IDBFactory | undefined;
-  if (!factory) return false;
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Open a throwaway database and write one record; resolves when the browser lets the page keep data, rejects
+ * with the browser's reason when it doesn't. */
+async function probe(factory: IDBFactory, name: string): Promise<true> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = factory.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore("probe");
@@ -53,21 +54,38 @@ export interface OpenStoreOptions extends IdbStoreOptions {
   timeoutMs?: number;
 }
 
-/** The IndexedDB store when the probe (open a test database, one write) succeeds; otherwise a MemoryStore. */
+/** A MemoryStore that says why IndexedDB isn't used. */
+const fallBack = (fallback: StoreFallback): MemoryStore => new MemoryStore({ fallback });
+
+/**
+ * The IndexedDB store when the probe (open a test database, one write) succeeds; otherwise a MemoryStore whose
+ * `fallback` says why: no IndexedDB at all, the probe failed (or didn't answer within timeoutMs), opening the
+ * editor's database failed (or didn't answer), or upgrading it to this version's schema failed (the database is
+ * left as it was).
+ */
 export async function openStore(options: OpenStoreOptions = {}): Promise<Store> {
   const ms = options.timeoutMs ?? 5000;
+  const factory = globalThis.indexedDB as IDBFactory | undefined;
+  if (!factory) return fallBack({ reason: "no-indexeddb", detail: "This browser offers no IndexedDB here." });
   try {
-    if (!(await within(probe(options.probeName ?? PROBE_DB), ms))) return new MemoryStore();
-    const opening = IdbStore.open(options);
+    if (!(await within(probe(factory, options.probeName ?? PROBE_DB), ms))) {
+      return fallBack({ reason: "probe-failed", detail: `IndexedDB didn't answer a test write within ${ms} ms.` });
+    }
+  } catch (e) {
+    return fallBack({ reason: "probe-failed", detail: message(e) });
+  }
+  const opening = IdbStore.open(options);
+  try {
     const store = await within(opening, ms);
     if (!store) {
       // Too late: if the open succeeds after all, don't leave its connection open.
       opening.then((s) => s.close(), () => undefined);
-      return new MemoryStore();
+      return fallBack({ reason: "open-failed", detail: `The editor's database didn't open within ${ms} ms.` });
     }
     return store;
-  } catch {
-    return new MemoryStore();
+  } catch (e) {
+    if (e instanceof MigrationError) return fallBack({ reason: "migration-failed", detail: e.message });
+    return fallBack({ reason: "open-failed", detail: message(e) });
   }
 }
 

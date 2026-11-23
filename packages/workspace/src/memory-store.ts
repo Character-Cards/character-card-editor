@@ -1,14 +1,20 @@
 import type { Binaries } from "@ccedit/core";
-import { binariesFrom, binaryEntries, IMAGE_KEY, type Store } from "./store.ts";
+import { binariesFrom, binaryEntries, IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StoredCard } from "./types.ts";
 
 /** A Store in memory: for tests, and when the browser won't keep data. Values are cloned in and out, as IndexedDB does. */
 export class MemoryStore implements Store {
   readonly mode = "memory" as const;
   readonly readOnly: boolean = false;
+  /** Why openStore chose memory; undefined for a MemoryStore made on purpose (tests). */
+  readonly fallback: StoreFallback | undefined;
   readonly #records = new Map<CardId, CardRecord>();
   readonly #originals = new Map<CardId, OriginalRecord>();
   readonly #binaries = new Map<CardId, Map<string, Uint8Array>>();
+
+  constructor(options: { fallback?: StoreFallback } = {}) {
+    this.fallback = options.fallback;
+  }
 
   async listSummaries(): Promise<CardSummary[]> {
     return [...this.#records.values()].map((r) => structuredClone(r.summary));

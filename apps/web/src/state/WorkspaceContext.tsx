@@ -72,6 +72,11 @@ interface ContextValue {
   flushError: string | undefined;
   reportFlushError(e: unknown): void;
   dismissFlushError(): void;
+  /** A stall check ended read-only while this tab had unsaved edits or drafts: they were dropped. */
+  lostUnsaved: boolean;
+  dismissLostUnsaved(): void;
+  /** The lock's state once it is not "checking" (resolves at once otherwise); "editor" without a lock. */
+  settled(): Promise<LockState>;
 }
 
 const Ctx = createContext<ContextValue | null>(null);
@@ -105,6 +110,7 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
   const [sel, setSel] = useState<Selection>({ current: initialSelection?.current, tab: "character", path: undefined, nonce: 0 });
   const [selected, setSelectedState] = useState<CardId[]>(initialSelection?.selected ?? []);
   const [flushError, setFlushError] = useState<string | undefined>();
+  const [lostUnsaved, setLostUnsaved] = useState(false);
   const flushers = useRef(new Set<() => Promise<void> | void>());
   const discarders = useRef(new Set<() => void>());
   const pendings = useRef(new Set<() => boolean>());
@@ -125,6 +131,7 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
   const flushEdits = useCallback(async () => { await Promise.all([...flushers.current].map((fn) => fn())); }, []);
   const reportFlushError = useCallback((e: unknown) => setFlushError(`An edit couldn't be committed: ${messageOf(e)}`), []);
   const dismissFlushError = useCallback(() => setFlushError(undefined), []);
+  const dismissLostUnsaved = useCallback(() => setLostUnsaved(false), []);
   /** Commit every draft, then write every pending autosave (page hidden or closing); a failure is shown. */
   const saveAll = useCallback(async () => {
     try {
@@ -134,6 +141,8 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
     }
     await workspace.flush();
   }, [flushEdits, reportFlushError, workspace]);
+  const saveAllRef = useRef(saveAll);
+  saveAllRef.current = saveAll;
 
   useEffect(() => {
     if (!lock) return;
@@ -160,6 +169,8 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
         // autosaves that must not overwrite the other tab's edits. reload() drops them unwritten (at once, before
         // writes resume) and re-reads the store.
         setHandingOver(false);
+        // After a stall, say so if anything is dropped here (a hand-over saved everything first).
+        if (previous === "checking" && ([...pendings.current].some((p) => p()) || workspace.unsaved().length > 0)) setLostUnsaved(true);
         for (const d of [...discarders.current]) d(); // buffered drafts are dropped, never committed
         reload();
         workspace.resumeWrites();
@@ -169,8 +180,12 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
     };
     const off = current.onChange(apply);
     current.start().then((s) => { if (live) { apply(s); setLockReady(true); } }, () => { if (live) setLockReady(true); });
-    // A reloaded or closed tab says goodbye at once, so the next one can edit without waiting for the timeout.
-    const onPageHide = () => current.stop();
+    // A reloaded or closed tab saves its drafts and autosaves, then says goodbye, so the next one can edit without
+    // waiting for the timeout and reads what this tab saved. (If the page dies before the saves end, no goodbye is
+    // posted and the other tab waits for the timeout instead.)
+    const onPageHide = () => {
+      void saveAllRef.current().catch(() => undefined).finally(() => current.stop());
+    };
     const onPageShow = pageShowHandler(() => page.reload());
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
@@ -205,18 +220,21 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
     storage.persisted().then((p) => { if (!p) void storage.persist().catch(() => undefined); }, () => undefined);
   }, [workspace]);
 
-  // Switching cards writes the previous card's pending autosave at once (§4.2) ...
+  // Switching cards writes the previous card's pending autosave at once (§4.2), then drops idle working copies
+  // from memory (every saved card but the one shown; workspace.evictIdle) ...
   const previousCard = useRef<CardId | undefined>(sel.current);
   useEffect(() => {
-    if (previousCard.current !== undefined && previousCard.current !== sel.current) void workspace.flush();
-    previousCard.current = sel.current;
+    const shown = sel.current;
+    if (previousCard.current !== undefined && previousCard.current !== shown) {
+      void workspace.flush().then(() => workspace.evictIdle(shown === undefined ? [] : [shown]), () => undefined);
+    }
+    previousCard.current = shown;
   }, [sel.current, workspace]);
 
-  // ... and so does hiding or leaving the page: drafts are committed first, then written. Leaving while something
-  // isn't stored yet asks first.
+  // ... and so does hiding the page: drafts are committed first, then written (pagehide does the same, before the
+  // lock's goodbye: see the lock effect). Leaving while something isn't stored yet asks first.
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") void saveAll(); };
-    const onPageHide = () => void saveAll();
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const draft = [...pendings.current].some((p) => p());
       const unsaved = [...saveStatesRef.current.values()].some((s) => s !== "saved");
@@ -226,11 +244,9 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
       e.returnValue = ""; // older Chrome and Edge still need it set
     };
     document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [saveAll]);
@@ -246,6 +262,20 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
     return () => { flushRef.current = null; };
   }, [flushRef, flushEdits]);
   const takeOver = useCallback(() => activeLock.current?.takeOver(), []);
+  const settled = useCallback((): Promise<LockState> => {
+    const current = activeLock.current;
+    if (!current) return Promise.resolve(lock === null ? "editor" : lockState);
+    // check() first: a backup started right after a stall notices it and waits for the check.
+    const now = current.check();
+    if (now !== "checking") return Promise.resolve(now);
+    return new Promise<LockState>((resolve) => {
+      const off = current.onChange((s) => {
+        if (s === "checking") return;
+        off();
+        resolve(s);
+      });
+    });
+  }, [lock, lockState]);
 
   const selection = useMemo<SelectionApi>(() => ({
     ...sel,
@@ -264,9 +294,9 @@ export function WorkspaceProvider({ workspace, lock, children, flushRef, initial
 
   const value = useMemo<ContextValue>(() => ({
     workspace, lockState, lockReady, handingOver, takeOver, saveStates, generation, selection, registerFlush, flushEdits,
-    flushError, reportFlushError, dismissFlushError,
+    flushError, reportFlushError, dismissFlushError, lostUnsaved, dismissLostUnsaved, settled,
   }), [workspace, lockState, lockReady, handingOver, takeOver, saveStates, generation, selection, registerFlush, flushEdits,
-    flushError, reportFlushError, dismissFlushError]);
+    flushError, reportFlushError, dismissFlushError, lostUnsaved, dismissLostUnsaved, settled]);
 
   return <Ctx value={value}>{children}</Ctx>;
 }
@@ -342,16 +372,24 @@ export interface LockApi {
   /** This tab stalled and is checking whether it is still the editor. */
   checking: boolean;
   takeOver(): void;
+  /** True after a stall check ended read-only while this tab had unsaved edits or drafts (they were not kept). */
+  lostUnsaved: boolean;
+  dismissLostUnsaved(): void;
+  /** Resolves with the lock's state once it is not "checking": backup and export wait for a running check. */
+  settled(): Promise<LockState>;
 }
 
 export function useLock(): LockApi {
-  const { workspace, lockState, lockReady, handingOver, takeOver } = useCtx();
+  const { workspace, lockState, lockReady, handingOver, takeOver, lostUnsaved, dismissLostUnsaved, settled } = useCtx();
   return {
     state: lockState,
     readOnly: workspace.readOnly || !lockReady || lockState !== "editor" || handingOver,
     blocked: lockReady && lockState === "read-only",
     checking: lockState === "checking",
     takeOver,
+    lostUnsaved,
+    dismissLostUnsaved,
+    settled,
   };
 }
 

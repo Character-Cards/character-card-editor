@@ -256,7 +256,7 @@ describe("fix round 1", () => {
 
   test("picture history is bounded: past the budget the oldest steps can't be undone", async () => {
     const { History, IMAGE_HISTORY_BYTES } = await import("../src/history.ts");
-    const h = new History();
+    const h = new History(500, Number.POSITIVE_INFINITY) // the byte cap (HISTORY_BYTES) is tested in followups.test.ts;
     const big = new Uint8Array(IMAGE_HISTORY_BYTES / 4 + 1);
     for (let i = 0; i < 5; i++) h.push({ ops: [], inverse: [], label: `p${i}`, decisions: [], image: { before: undefined, after: big } });
     expect(h.size).toBe(3);

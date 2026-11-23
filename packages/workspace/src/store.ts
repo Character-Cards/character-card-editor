@@ -1,6 +1,15 @@
 import type { Binaries } from "@ccedit/core";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StorageMode, StoredCard } from "./types.ts";
 
+/** Why the workspace keeps cards in memory instead of IndexedDB (openStore's fallback). */
+export type FallbackReason = "no-indexeddb" | "probe-failed" | "open-failed" | "migration-failed";
+
+export interface StoreFallback {
+  reason: FallbackReason;
+  /** The browser's message, or what didn't answer in time. */
+  detail: string;
+}
+
 /**
  * Where cards rest. Every method resolves with copies: changing a returned object never changes what is stored.
  * - putCard writes a whole NEW card: record, original and binaries in one transaction. On an existing id it is only
@@ -18,6 +27,8 @@ export interface Store {
   readonly mode: StorageMode;
   /** True when the store can be read but not written (an IndexedDB database from a newer app version). */
   readonly readOnly: boolean;
+  /** Set on the MemoryStore openStore falls back to: why IndexedDB isn't used. */
+  readonly fallback?: StoreFallback | undefined;
   listSummaries(): Promise<CardSummary[]>;
   getRecord(id: CardId): Promise<CardRecord | undefined>;
   getOriginal(id: CardId): Promise<OriginalRecord | undefined>;

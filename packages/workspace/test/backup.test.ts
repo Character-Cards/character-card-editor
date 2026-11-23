@@ -65,6 +65,8 @@ describe("backup", () => {
   test("restore into an empty workspace gives the same cards", async () => {
     const ws = await filled();
     await ws.edit("id-1", [{ op: "replace", path: "/data/name", value: "Kay" }], "Rename");
+    // Restore recomputes each list row; the autosave makes this side's row current too.
+    await ws.flush();
     const { bytes } = await ws.backup();
     const other = await fresh();
     const result = await other.restore(bytes, async () => {

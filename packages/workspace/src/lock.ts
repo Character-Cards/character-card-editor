@@ -171,11 +171,12 @@ export class EditorLock {
     for (const l of [...this.#listeners]) l(state);
   }
 
-  /** An editor (or a checking tab) whose own timer didn't run for timeoutMs stalled: check (again) before going on. */
+  /** An editor (or a checking tab) whose own timer didn't run for timeoutMs stalled: check (again) before going on.
+   * Exactly timeoutMs counts as a gap: by then a read-only tab may already have promoted itself (its rule is >=). */
   #detectGap(): void {
     if (this.#state === "read-only") return;
     const now = this.#now();
-    if (now - this.#lastTick <= this.#timeoutMs) return;
+    if (now - this.#lastTick < this.#timeoutMs) return;
     if (this.#state === "editor") this.#claimBefore = this.#lastTick;
     this.#checkFrom = now;
     this.#lastTick = now;

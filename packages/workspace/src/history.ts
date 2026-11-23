@@ -26,6 +26,22 @@ export interface HistoryEntry {
 
 export const HISTORY_CAP = 500;
 
+/**
+ * The most undo + redo history one card keeps, by entryBytes() (16 MiB). Past it the oldest entries go, but the
+ * newest one always stays, however large, so the last change can be undone.
+ */
+export const HISTORY_BYTES = 16 * 1024 * 1024;
+
+/**
+ * An entry's estimated size in memory: 2 bytes per UTF-16 code unit of its ops, inverse and decisions as JSON, plus
+ * its label, plus the bytes of the pictures it keeps for undo (`image`). JavaScript strings are UTF-16; object
+ * overhead is ignored, so this is a floor, not exact.
+ */
+export function entryBytes(entry: HistoryEntry): number {
+  const units = JSON.stringify(entry.ops).length + JSON.stringify(entry.inverse).length + JSON.stringify(entry.decisions).length + entry.label.length;
+  return 2 * units + (entry.image?.before?.byteLength ?? 0) + (entry.image?.after?.byteLength ?? 0);
+}
+
 /** The most picture bytes (before and after of every step) the undo stack keeps. */
 export const IMAGE_HISTORY_BYTES = 64 * 1024 * 1024;
 
@@ -60,43 +76,60 @@ export function applyWithInverse<T extends Json>(doc: T, ops: readonly PatchOp[]
   return { doc: cur, inverse };
 }
 
-/** Undo and redo stacks of one card. Session memory only. */
-export class History {
-  readonly #undo: HistoryEntry[] = [];
-  readonly #redo: HistoryEntry[] = [];
-  readonly #cap: number;
+interface Sized {
+  entry: HistoryEntry;
+  bytes: number;
+}
 
-  constructor(cap = HISTORY_CAP) {
+/** Undo and redo stacks of one card, bounded by entry count, by entryBytes() and by kept picture bytes. Session memory only. */
+export class History {
+  readonly #undo: Sized[] = [];
+  readonly #redo: Sized[] = [];
+  readonly #cap: number;
+  readonly #maxBytes: number;
+  #bytes = 0;
+
+  constructor(cap = HISTORY_CAP, maxBytes = HISTORY_BYTES) {
     this.#cap = cap;
+    this.#maxBytes = maxBytes;
   }
 
-  /** Record a new edit; drops the redo stack and, past the cap, the oldest entry. */
+  /** Record a new edit; drops the redo stack and, past the count or byte cap, the oldest entries (never this one). */
   push(entry: HistoryEntry): void {
-    this.#undo.push(entry);
-    if (this.#undo.length > this.#cap) this.#undo.shift();
+    for (const r of this.#redo) this.#bytes -= r.bytes;
     this.#redo.length = 0;
+    const bytes = entryBytes(entry);
+    this.#undo.push({ entry, bytes });
+    this.#bytes += bytes;
+    while (this.#undo.length > this.#cap || (this.#bytes > this.#maxBytes && this.#undo.length > 1)) {
+      this.#bytes -= this.#undo.shift()!.bytes;
+    }
     // Past the picture budget the oldest steps go (the newest always stays).
-    let total = this.#undo.reduce((n, e) => n + imageBytes(e), 0);
-    while (total > IMAGE_HISTORY_BYTES && this.#undo.length > 1) total -= imageBytes(this.#undo.shift()!);
+    let total = this.#undo.reduce((n, e) => n + imageBytes(e.entry), 0);
+    while (total > IMAGE_HISTORY_BYTES && this.#undo.length > 1) {
+      const gone = this.#undo.shift()!;
+      total -= imageBytes(gone.entry);
+      this.#bytes -= gone.bytes;
+    }
   }
 
   /** The newest step that can be undone, without undoing it. */
   get last(): HistoryEntry | undefined {
-    return this.#undo[this.#undo.length - 1];
+    return this.#undo[this.#undo.length - 1]?.entry;
   }
 
   /** The entry to undo (moved to the redo stack), or undefined. */
   undo(): HistoryEntry | undefined {
     const e = this.#undo.pop();
     if (e) this.#redo.push(e);
-    return e;
+    return e?.entry;
   }
 
   /** The entry to redo (moved back to the undo stack), or undefined. */
   redo(): HistoryEntry | undefined {
     const e = this.#redo.pop();
     if (e) this.#undo.push(e);
-    return e;
+    return e?.entry;
   }
 
   get canUndo(): boolean {
@@ -111,9 +144,15 @@ export class History {
     return this.#undo.length;
   }
 
+  /** The estimated size of both stacks (entryBytes). */
+  get bytes(): number {
+    return this.#bytes;
+  }
+
   clear(): void {
     this.#undo.length = 0;
     this.#redo.length = 0;
+    this.#bytes = 0;
   }
 }
 

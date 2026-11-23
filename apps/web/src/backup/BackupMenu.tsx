@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
-import type { CardId, ImportResult } from "@ccedit/workspace";
-import { download } from "../download.ts";
-import { useFlushRegistry, useLock, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { NotEditorError, type CardId, type ImportResult } from "@ccedit/workspace";
+import { useLock, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { useBackUp } from "./useBackUp.ts";
 
 type Answer = "replace" | "keep-both";
-interface Conflict { name: string; answer: (a: Answer) => void; cancel: () => void }
+interface Conflict { name: string; answer: (a: Answer) => void; cancel: (reason?: string) => void }
 
 const count = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 
@@ -13,7 +13,7 @@ const count = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 export function BackupMenu() {
   const workspace = useWorkspace();
   const { readOnly, state: lockState } = useLock();
-  const { flush } = useFlushRegistry();
+  const backUpNow = useBackUp();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const names = useRef(new Map<string, string>());
@@ -26,15 +26,7 @@ export function BackupMenu() {
     setError(null);
     setResult(null);
     try {
-      if (lockState === "read-only") {
-        // Another tab edits: this tab's copies may be stale, so back up what is stored now.
-        await workspace.reload();
-      } else {
-        await flush();
-        await workspace.flush();
-      }
-      const file = await workspace.backup();
-      download(file.name, file.bytes, "application/zip");
+      await backUpNow();
     } catch (e) {
       setError(`Backup failed: ${(e as Error).message}`);
     } finally {
@@ -49,9 +41,15 @@ export function BackupMenu() {
         name,
         answer: (a) => { setConflict(null); resolve(a); },
         // Dismissing the dialog cancels this card; workspace.restore reports it as failed and moves on.
-        cancel: () => { setConflict(null); reject(new Error("dismissed")); },
+        cancel: (reason = "dismissed") => { setConflict(null); reject(new Error(reason)); },
       }));
   };
+
+  // Another tab took over: an open question can't be answered here any more (a "replace" now would overwrite
+  // that tab's edits). It closes, and the restore stops at its next write (NotEditorError).
+  useEffect(() => {
+    if (lockState === "read-only") conflict?.cancel("this tab is no longer the editor");
+  }, [lockState, conflict]);
 
   const restore = async (file: File) => {
     setBusy(true);
@@ -61,7 +59,7 @@ export function BackupMenu() {
     try {
       setResult(await workspace.restore(new Uint8Array(await file.arrayBuffer()), ask));
     } catch (e) {
-      setError(`Restore failed: ${(e as Error).message}`);
+      setError(e instanceof NotEditorError ? `Restore stopped: ${e.message}` : `Restore failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }

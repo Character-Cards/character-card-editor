@@ -284,3 +284,24 @@ describe("EditorLock safety", () => {
     expect([a.state, b.state]).toEqual(["read-only", "editor"]);
   });
 });
+
+describe("EditorLock gap rule", () => {
+  test("a stall of exactly timeoutMs counts as a gap (>=), as a read-only tab's promotion does", async () => {
+    const c = clock();
+    const h = hub();
+    let stalled = false;
+    const interval = ((fn: () => void, ms: number) =>
+      c.setInterval(() => {
+        if (!stalled) fn();
+      }, ms)) as unknown as typeof globalThis.setInterval;
+    const a = new EditorLock(h.channel(), { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: interval, clearInterval: c.clearInterval, tabId: "a" });
+    void a.start();
+    await c.advance(300);
+    expect(a.state).toBe("editor");
+    stalled = true;
+    await c.advance(299);
+    expect(a.check()).toBe("editor"); // 299 ms since the last tick: no gap
+    await c.advance(1);
+    expect(a.check()).toBe("checking"); // exactly 300 ms
+  });
+});

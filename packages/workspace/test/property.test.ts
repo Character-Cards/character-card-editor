@@ -136,6 +136,8 @@ test("backup → restore is byte-identical for originals and deep-equal for card
         if (s.decide !== "none") await (s.decide === "reject" ? ws.reject(id, RATING) : ws.accept(id, RATING));
         if (s.decide === "finish") await ws.finishReview(id);
       }
+      // Restore recomputes each list row; the autosave makes this side's rows current too.
+      await ws.flush();
       const { bytes } = await ws.backup();
       const other = await Workspace.open({ store: new MemoryStore() });
       const result = await other.restore(bytes, async () => "replace");

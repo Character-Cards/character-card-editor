@@ -151,6 +151,11 @@ export class Autosave {
     }));
   }
 
+  /** Cards with something not yet stored: a change waiting, being written, or a failed write. */
+  unsaved(): CardId[] {
+    return [...this.#slots].filter(([, slot]) => slot.dirty || slot.writing !== undefined || slot.state !== "saved").map(([id]) => id);
+  }
+
   /** Forget a card (removed, or replaced by a write that already happened). Its state becomes "saved". */
   forget(id: CardId): void {
     const slot = this.#slots.get(id);

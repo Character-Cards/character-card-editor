@@ -9,7 +9,7 @@ import { History, applyWithInverse, withDecisionStates, type DecisionStep, type 
 import { openStore } from "./open.ts";
 import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
 import { decisionStep, editOps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
-import { IMAGE_KEY, type Store } from "./store.ts";
+import { IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import { summarize } from "./summary.ts";
 import type { CardId, CardRecord, CardSummary, Decision, OriginalRecord, SaveState, StorageMode, StoredCard, UpgradeSidecar } from "./types.ts";
 
@@ -45,6 +45,19 @@ interface Working {
   queue: Promise<unknown>;
   /** Binary keys chosen this session (taken before their file is written). */
   reserved: Set<string>;
+  /** Asset operations of this card running or queued; a copy with any is not idle (evictIdle). */
+  busy: number;
+}
+
+/**
+ * This tab may no longer write: its editing lock went to another tab (the write check says no and writes are not
+ * paused for a check). Restore and reset stop with it instead of overwriting the other tab's edits.
+ */
+export class NotEditorError extends Error {
+  constructor(detail = "") {
+    super(`This tab is no longer the editor: another tab took over editing.${detail ? ` ${detail}` : ""}`);
+    this.name = "NotEditorError";
+  }
 }
 
 export class WorkspaceError extends Error {
@@ -83,6 +96,11 @@ export class Workspace {
   readonly #open = new Map<CardId, Working>();
   readonly #autosave: Autosave;
   readonly #removals = new Map<CardId, number>();
+  /** Undo histories of cards whose working copy was evicted (evictIdle), back in use when the card is read again.
+   * The History object also identifies the evicted copy: a change still running on it may take it back (#change). */
+  readonly #parked = new Map<CardId, History>();
+  /** restore / reset waiting for resumeWrites() (the lock's check after a stall). */
+  #resumed: (() => void)[] = [];
   /** The card list, read from the store once at open (and on reload), then kept current by every change here. */
   #summaries = new Map<CardId, CardSummary>();
 
@@ -109,6 +127,11 @@ export class Workspace {
 
   get mode(): StorageMode {
     return this.#store.mode;
+  }
+
+  /** Why cards are kept in memory (the store openStore fell back to), or undefined. */
+  get fallback(): StoreFallback | undefined {
+    return this.#store.fallback;
   }
 
   /** Mirrors the store: when true, every operation that would change a card rejects with ReadOnlyWorkspaceError. */
@@ -165,7 +188,8 @@ export class Workspace {
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
-    const w: Working = { record, history: new History(), queue: Promise.resolve(), reserved: new Set() };
+    const w: Working = { record, history: this.#parked.get(id) ?? new History(), queue: Promise.resolve(), reserved: new Set(), busy: 0 };
+    this.#parked.delete(id);
     this.#open.set(id, w);
     return w;
   }
@@ -199,6 +223,16 @@ export class Workspace {
 
   /** Make `card` / `sidecar` the working copy, record `entry` for undo, and schedule the autosave. */
   #change(id: CardId, w: Working, card: JsonObject, sidecar: UpgradeSidecar | undefined, entry?: HistoryEntry): void {
+    const current = this.#open.get(id);
+    if (current === undefined) {
+      // Evicted while this change was being made: `w` is still what is stored (only saved copies are evicted),
+      // so it becomes the working copy again, with its history.
+      if (this.#parked.get(id) !== w.history) throw new Error(`The card ${id} was removed or replaced meanwhile; nothing was changed.`);
+      this.#parked.delete(id);
+      this.#open.set(id, w);
+    } else if (current !== w) {
+      throw new Error(`The card ${id} was re-read meanwhile; nothing was changed. Try again.`);
+    }
     const record = withUpgrade({ ...w.record, card }, sidecar);
     w.record = { ...record, summary: { ...record.summary, updatedAt: this.#now() } };
     this.#summaries.set(id, w.record.summary);
@@ -249,7 +283,7 @@ export class Workspace {
 
   async undo(id: CardId): Promise<boolean> {
     this.#writable();
-    if (!this.#open.has(id)) return false;
+    if (!this.#open.has(id) && !this.#parked.has(id)) return false;
     // After the card's asset operations (an in-flight picture replace), so the steps are undone in order.
     return this.#exclusive(id, (w) => this.#undoNow(id, w));
   }
@@ -275,7 +309,7 @@ export class Workspace {
 
   async redo(id: CardId): Promise<boolean> {
     this.#writable();
-    if (!this.#open.has(id)) return false;
+    if (!this.#open.has(id) && !this.#parked.has(id)) return false;
     return this.#exclusive(id, (w) => this.#redoNow(id, w));
   }
 
@@ -327,8 +361,9 @@ export class Workspace {
   /** Run `fn` after the card's earlier asset operations: they go one at a time, so two never choose the same key. */
   async #exclusive<T>(id: CardId, fn: (w: Working) => Promise<T>): Promise<T> {
     const w = await this.#require(id);
+    w.busy++;
     const run = w.queue.then(() => fn(w));
-    w.queue = run.then(() => undefined, () => undefined);
+    w.queue = run.then(() => undefined, () => undefined).finally(() => { w.busy--; });
     return run;
   }
 
@@ -463,11 +498,11 @@ export class Workspace {
   }
 
   canUndo(id: CardId): boolean {
-    return this.#open.get(id)?.history.canUndo ?? false;
+    return (this.#open.get(id)?.history ?? this.#parked.get(id))?.canUndo ?? false;
   }
 
   canRedo(id: CardId): boolean {
-    return this.#open.get(id)?.history.canRedo ?? false;
+    return (this.#open.get(id)?.history ?? this.#parked.get(id))?.canRedo ?? false;
   }
 
   /** Record decisions (and apply `ops`) as one undoable step. */
@@ -557,15 +592,21 @@ export class Workspace {
     const fresh = recordOf(id, lifted, this.#now());
     const binaries = fresh.binaries;
     const record = { ...fresh.record, summary: { ...fresh.record.summary, imageRev: this.#nextImageRev(id) } };
+    const lost = "The card was not reset.";
+    await this.#mayWrite(lost);
     await this.#autosave.flush(id);
     // Removed while we waited: don't write or resurrect it.
+    if (removed()) return;
+    // The lifting and the flush take time: the lock may have moved on meanwhile.
+    await this.#mayWrite(lost);
     if (removed()) return;
     // No autosave of the old copy may land over the replacement while it is written.
     this.#autosave.forget(id);
     await this.#store.replaceCard(record, binaries);
     if (removed()) return;
     this.#autosave.forget(id);
-    this.#open.set(id, { record, history: new History(), queue: Promise.resolve(), reserved: new Set() });
+    this.#parked.delete(id);
+    this.#open.set(id, { record, history: new History(), queue: Promise.resolve(), reserved: new Set(), busy: 0 });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
@@ -660,49 +701,61 @@ export class Workspace {
    */
   async restore(bytes: Uint8Array, onConflict: (id: CardId, name: string) => Promise<"replace" | "keep-both">): Promise<ImportResult> {
     this.#writable();
+    await this.#mayWrite("Nothing was restored.");
     const backup = readBackup(bytes);
     const result: ImportResult = { imported: [], duplicates: [], failed: [] };
-    for (const entry of backup.cards) {
-      if (!entry.ok) {
-        result.failed.push({ fileName: entry.fileName, reason: entry.reason });
-        continue;
-      }
-      let card = entry.card;
-      const id = card.record.id;
-      let replacing = false;
-      try {
-        if (this.#open.has(id) || (await this.#store.getRecord(id))) {
-          try {
-            if ((await onConflict(id, card.record.summary.name)) === "keep-both") card = withId(card, this.#uuid());
-            else replacing = true;
-          } catch (e) {
-            result.failed.push({ fileName: `cards/${id}`, reason: `Restore of this card was cancelled: ${message(e)}` });
-            continue;
+    const stopped = () => `The restore stopped after ${result.imported.length} of ${backup.cards.length} cards; restore the rest in the tab that edits now.`;
+    try {
+      for (const entry of backup.cards) {
+        if (!entry.ok) {
+          result.failed.push({ fileName: entry.fileName, reason: entry.reason });
+          continue;
+        }
+        let card = entry.card;
+        const id = card.record.id;
+        let replacing = false;
+        try {
+          // A tab that lost the lock asks nothing more: the next card waits here or stops the restore.
+          await this.#mayWrite(stopped());
+          if (this.#open.has(id) || (await this.#store.getRecord(id))) {
+            try {
+              if ((await onConflict(id, card.record.summary.name)) === "keep-both") card = withId(card, this.#uuid());
+              else replacing = true;
+            } catch (e) {
+              result.failed.push({ fileName: `cards/${id}`, reason: `Restore of this card was cancelled: ${message(e)}` });
+              continue;
+            }
           }
+          // The answer may have come long after the question: is this tab still the editor?
+          await this.#mayWrite(stopped());
+          if (replacing) {
+            // An autosave of the old working copy must land before the replacement, never after it.
+            await this.#autosave.flush(id);
+            await this.#mayWrite(stopped());
+            this.#autosave.forget(id);
+            // New binaries under the same id: the thumbnail must load them.
+            card = { ...card, record: { ...card.record, summary: { ...card.record.summary, imageRev: this.#nextImageRev(id) } } };
+          }
+          await this.#store.putCard(card);
+        } catch (e) {
+          if (e instanceof NotEditorError) throw e;
+          result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
+          continue;
         }
         if (replacing) {
-          // An autosave of the old working copy must land before the replacement, never after it.
-          await this.#autosave.flush(id);
+          // The stored card is replaced: drop the working copy, its unsaved edits and its history.
           this.#autosave.forget(id);
-          // New binaries under the same id: the thumbnail must load them.
-          card = { ...card, record: { ...card.record, summary: { ...card.record.summary, imageRev: this.#nextImageRev(id) } } };
+          this.#open.delete(id);
+          this.#parked.delete(id);
+          this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
         }
-        await this.#store.putCard(card);
-      } catch (e) {
-        result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });
-        continue;
+        this.#summaries.set(card.record.id, card.record.summary);
+        result.imported.push(card.record.id);
+        this.#events.emit({ type: "cardChanged", id: card.record.id });
       }
-      if (replacing) {
-        // The stored card is replaced: drop the working copy, its unsaved edits and its history.
-        this.#autosave.forget(id);
-        this.#open.delete(id);
-        this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
-      }
-      this.#summaries.set(card.record.id, card.record.summary);
-      result.imported.push(card.record.id);
-      this.#events.emit({ type: "cardChanged", id: card.record.id });
+    } finally {
+      if (result.imported.length) this.#events.emit({ type: "listChanged" });
     }
-    if (result.imported.length) this.#events.emit({ type: "listChanged" });
     return result;
   }
 
@@ -712,6 +765,7 @@ export class Workspace {
     for (const id of ids) {
       this.#autosave.forget(id);
       this.#open.delete(id);
+      this.#parked.delete(id);
       this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
       this.#summaries.delete(id);
     }
@@ -729,6 +783,7 @@ export class Workspace {
     const ids = [...this.#open.keys()];
     for (const id of ids) this.#autosave.forget(id);
     this.#open.clear();
+    this.#parked.clear();
     await this.#loadSummaries();
     this.#events.emit({ type: "listChanged" });
     for (const id of ids) this.#events.emit({ type: "cardChanged", id });
@@ -749,11 +804,55 @@ export class Workspace {
 
   resumeWrites(): void {
     this.#autosave.resume();
+    for (const wake of this.#resumed.splice(0)) wake();
   }
 
   /** Asked right before each autosave write; returning false holds it back like pauseWrites() (the web app passes
-   * a check of its editor lock, so a write due right after a stall waits for the lock's check). */
+   * a check of its editor lock, so a write due right after a stall waits for the lock's check). Binary writes, restore
+   * and reset ask the same check (#writesOpen, #mayWrite). */
   setWriteCheck(check: (() => boolean) | undefined): void {
     this.#autosave.setCheck(check);
+  }
+
+  /**
+   * Resolves when this tab may write now; throws NotEditorError (with `detail`) when it may not. It asks the same
+   * check as autosave and the binary writes (#writesOpen). While writes are paused (the lock is checking after a
+   * stall) it waits for resumeWrites(), then asks again: back as the editor it goes on; read-only it throws.
+   */
+  async #mayWrite(detail: string): Promise<void> {
+    for (;;) {
+      // held() runs the check first: it may notice a stall and pause writes.
+      if (!this.#autosave.held()) return;
+      if (!this.#autosave.paused) throw new NotEditorError(detail);
+      await new Promise<void>((resolve) => this.#resumed.push(resolve));
+    }
+  }
+
+  /** Cards with changes not yet stored (waiting, being written, or failed). */
+  unsaved(): CardId[] {
+    return this.#autosave.unsaved();
+  }
+
+  /**
+   * Drop idle working copies from memory: every open card that is not in `keep` (the web app passes the shown
+   * card), has nothing waiting to be stored (unsaved() doesn't list it) and no asset operation running. Their undo
+   * histories stay (bounded by History's caps), so undo still works when the card is shown again; card() then reads
+   * it back from the store. Returns the evicted ids.
+   */
+  evictIdle(keep: readonly CardId[]): CardId[] {
+    const kept = new Set([...keep, ...this.#autosave.unsaved()]);
+    const evicted: CardId[] = [];
+    for (const [id, w] of this.#open) {
+      if (kept.has(id) || w.busy > 0) continue;
+      this.#open.delete(id);
+      this.#parked.set(id, w.history);
+      evicted.push(id);
+    }
+    return evicted;
+  }
+
+  /** How many working copies are in memory (tests and diagnostics). */
+  get openCount(): number {
+    return this.#open.size;
   }
 }

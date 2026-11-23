@@ -63,6 +63,14 @@ export async function copyForward(tx: UpgradeTx, from: string, to: string, trans
   await source.clear();
 }
 
+/** A migration threw: the upgrade was aborted and the database is still at its old version with its old records. */
+export class MigrationError extends Error {
+  constructor(cause: unknown) {
+    super(`The workspace database couldn't be upgraded to this version of the editor (it was left as it was): ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = "MigrationError";
+  }
+}
+
 export class ReadOnlyStoreError extends Error {
   constructor() {
     super("This workspace was saved by a newer version of the editor, so it is open read-only here.");
@@ -116,7 +124,8 @@ async function openUpgraded(name: string, version: number, migrations: Readonly<
       },
     });
   } catch (e) {
-    throw failure ?? e;
+    if (failure !== undefined) throw new MigrationError(failure);
+    throw e;
   }
 }
 

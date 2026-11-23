@@ -26,7 +26,7 @@ type Preview = { id: CardId; name: string; changes: Change[] } | { id: CardId; n
 export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const workspace = useWorkspace();
   const { flush } = useFlushRegistry();
-  const { state: lockState } = useLock();
+  const { state: lockState, settled } = useLock();
   const summaries = useSummaries() ?? [];
   const [format, setFormat] = useState<OutputFormat>("json");
   const [target, setTarget] = useState<Target>(defaultTarget("json"));
@@ -95,7 +95,8 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     setError(null);
     setResult(null);
     try {
-      if (lockState === "read-only") {
+      // A running lock check (after a stall) ends first: it decides whether this tab's copies are current.
+      if ((await settled()) === "read-only") {
         // Another tab edits: this tab's copies may be stale, so export what is stored now.
         await workspace.reload();
       } else {
