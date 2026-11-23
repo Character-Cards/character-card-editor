@@ -14,6 +14,8 @@ import { inlineMissingAlt } from "./rules/inline-missing-alt.ts";
 import { legacyPlaceholder } from "./rules/legacy-placeholder.ts";
 import { mainIconCount } from "./rules/main-icon-count.ts";
 import { regexKeyInvalid } from "./rules/regex-key-invalid.ts";
+import { remoteImageLink } from "./rules/remote-image-link.ts";
+import { repeatedText } from "./rules/repeated-text.ts";
 import { scriptPatternInvalid } from "./rules/script-pattern-invalid.ts";
 import { staleTranslation } from "./rules/stale-translation.ts";
 import { unresolvedJudgement } from "./rules/unresolved-judgement.ts";
@@ -36,6 +38,8 @@ export const RULES: readonly LintRule[] = [
   inlineMissingAlt,
   scriptPatternInvalid,
   regexKeyInvalid,
+  repeatedText,
+  remoteImageLink,
   unresolvedJudgement,
 ];
 

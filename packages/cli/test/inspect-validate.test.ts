@@ -56,6 +56,19 @@ describe("validate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/\/data\/rating .*\[schema\]/);
   });
+  test("repeated-text and remote-image-link are reported, as warnings (exit 0)", async () => {
+    const w = await workspace();
+    const four = join(w.inDir, "four.json");
+    const sentence = "The old lighthouse keeper counts every passing ship.";
+    await v4File(four, (d) => Object.assign(d, { description: sentence, scenario: `${sentence} ![map](https://maps.example.net/m.png?id=7)` }));
+    const r = await cliKeeping([four], "validate", four);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/\/data\/scenario .*This sentence also appears in description.*\[repeated-text\]/);
+    expect(r.out).toMatch(/\/data\/scenario .*Shows a picture from maps\.example\.net .*\[remote-image-link\]/);
+    expect(r.out).not.toContain("id=7");
+    const json = JSON.parse((await cliKeeping([four], "validate", "--json", four)).out) as { diagnostics: { rule: string; severity: string }[] }[];
+    expect(json[0]!.diagnostics.map((d) => [d.rule, d.severity])).toEqual([["repeated-text", "warning"], ["remote-image-link", "warning"]]);
+  });
   test("non-V4 and unreadable", async () => {
     const w = await workspace();
     const bad = join(w.inDir, "bad.json");
