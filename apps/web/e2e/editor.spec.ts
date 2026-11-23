@@ -168,11 +168,11 @@ test("import, review, edit and undo, export, back up, reload, restore", async ({
     expect(JSON.parse(Buffer.from(asJson.bytes).toString("utf8")).data.extensions.ccedit.source.fileName).toBe("e2e-tags.json");
 
     const asPng = await exportOne(page, "E2E PNG", "PNG");
-    expect(asPng.name).toBe("e2e-png.v4.png");
+    expect(asPng.name).toBe("e2e-png.v4+v31.png");
     expect(checkV4(asPng, "card").source.container).toBe("png");
 
     const asCharx = await exportOne(page, "E2E PNG", "CHARX");
-    expect(asCharx.name).toBe("e2e-png.v4.charx");
+    expect(asCharx.name).toBe("e2e-png.v4+v31.charx");
     expect(checkV4(asCharx, "card").source.container).toBe("charx");
 
     const book = await exportOne(page, "E2E Book", "JSON");
