@@ -256,8 +256,14 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
     let count = 2;
     while (ctx.taken.has(candidate) || ctx.spoken.has(candidate)) candidate = `${stem}-${count++}`;
     e.id = candidate;
-    rec.add({ step: "lorebook.ids", kind: "mechanical", path: `${path}/id`, before: id as Json | undefined, after: candidate,
-      specRef: "§13.4 step 2", message: id === undefined ? "The entry was given an id." : "The entry's id was missing or taken, and it was given a new one." });
+    if (id !== undefined && !isIdLike(id)) {
+      keepOriginal(e, "/id", id as Json);
+      rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/id`, before: id as Json, after: candidate, specRef: "§13.4 step 2, §2.3",
+        message: "The entry's id was neither a string nor a whole number; it was given a new one, and the old value is kept in extensions.ccedit." });
+    } else {
+      rec.add({ step: "lorebook.ids", kind: "mechanical", path: `${path}/id`, before: id as Json | undefined, after: candidate,
+        specRef: "§13.4 step 2", message: id === undefined ? "The entry was given an id." : "The entry's id was taken, and it was given a new one." });
+    }
   }
   ctx.taken.add(String(e.id));
   return e;

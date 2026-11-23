@@ -141,4 +141,20 @@ describe("convertBook", () => {
     expect(((out.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/entries/2": "junk" });
     expect(book.extensions).toBeUndefined();
   });
+  test.each([true, 1.5, { a: 1 }])("a wrong-typed id %j is a loss and kept", (id) => {
+    const rec = new Recorder();
+    const out = convertBook({ entries: [{ id, keys: ["a"], content: "A", comment: "Keep" }] } as JsonObject, rec, "/data/character_book", false);
+    const entry = (out.entries as JsonObject[])[0]!;
+    expect(entry.id).toBe("keep");
+    expect(((entry.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/id": id });
+    const change = rec.changes.find((c) => c.step === "lorebook.ids")!;
+    expect([change.kind, change.path, change.before, change.after]).toEqual(["loss", "/data/character_book/entries/0/id", id, "keep"]);
+  });
+  test("a taken or missing id is renamed mechanically, with nothing to keep", () => {
+    const rec = new Recorder();
+    const out = convertBook({ entries: [{ id: "x", keys: [], content: "A" }, { id: "x", keys: [], content: "B", comment: "B" }, { keys: [], content: "C", comment: "C" }] } as JsonObject, rec, "/b", false);
+    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual(["x", "b", "c"]);
+    expect(rec.changes.filter((c) => c.step === "lorebook.ids").map((c) => c.kind)).toEqual(["mechanical", "mechanical"]);
+    expect((out.entries as JsonObject[]).every((e) => !("ccedit" in (e.extensions as JsonObject)))).toBe(true);
+  });
 });
