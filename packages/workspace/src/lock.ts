@@ -16,6 +16,8 @@ export interface EditorLockOptions {
   tabId?: string;
   /** Runs in the editing tab when another tab takes over, before it hands over (the web app passes workspace.flush). */
   beforeHandOver?: () => Promise<void>;
+  /** How long beforeHandOver may take before the hand-over happens anyway (default 5000). */
+  handOverTimeoutMs?: number;
 }
 
 type Message =
@@ -44,10 +46,12 @@ export class EditorLock {
   readonly #now: () => number;
   readonly #setInterval: (fn: () => void, ms: number) => unknown;
   readonly #clearInterval: (handle: unknown) => void;
+  readonly #handOverTimeoutMs: number;
   readonly #beforeHandOver: (() => Promise<void>) | undefined;
   readonly #listeners = new Set<(s: LockState) => void>();
   #state: LockState = "read-only";
   #since = 0;
+  #lastTick = 0;
   #lastSeen = Number.NEGATIVE_INFINITY;
   #startedAt = 0;
   #decided = false;
@@ -67,6 +71,7 @@ export class EditorLock {
     this.#setInterval = (fn, ms) => si.call(globalThis, fn, ms);
     this.#clearInterval = (handle) => ci.call(globalThis, handle as Parameters<typeof globalThis.clearInterval>[0]);
     this.#beforeHandOver = options.beforeHandOver;
+    this.#handOverTimeoutMs = options.handOverTimeoutMs ?? 5000;
     channel.onmessage = (e) => this.#receive(e.data);
   }
 
@@ -126,13 +131,21 @@ export class EditorLock {
     this.#state = state;
     if (state === "editor") {
       this.#since = this.#now();
+      this.#lastTick = this.#since;
       this.#heartbeat();
     }
     for (const l of [...this.#listeners]) l(state);
   }
 
+  /** An editor whose own timer didn't run for timeoutMs was frozen: assume another tab replaced it. */
+  #dropIfStale(): void {
+    if (this.#state === "editor" && this.#now() - this.#lastTick > this.#timeoutMs) this.#become("read-only");
+  }
+
   #tick(): void {
+    this.#dropIfStale();
     if (this.#state === "editor") {
+      this.#lastTick = this.#now();
       this.#heartbeat();
       return;
     }
@@ -143,6 +156,7 @@ export class EditorLock {
 
   #receive(data: unknown): void {
     if (!isMessage(data) || data.tab === this.#tab) return;
+    this.#dropIfStale();
     switch (data.type) {
       case "hello":
         if (this.#state === "editor") this.#heartbeat();
@@ -174,10 +188,14 @@ export class EditorLock {
 
   async #handOver(to: string): Promise<void> {
     this.#handingOver = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.#beforeHandOver?.();
+      const limit = new Promise<void>((resolve) => (timer = globalThis.setTimeout(resolve, this.#handOverTimeoutMs)));
+      await Promise.race([this.#beforeHandOver?.(), limit]);
     } catch {
       // The hand-over still happens; the save state shows what didn't reach storage.
+    } finally {
+      if (timer !== undefined) globalThis.clearTimeout(timer);
     }
     this.#lastSeen = this.#now();
     this.#post({ type: "handover", tab: this.#tab, to });

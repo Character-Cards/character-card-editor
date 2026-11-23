@@ -162,3 +162,53 @@ describe("EditorLock", () => {
     expect(a.state).toBe("editor");
   });
 });
+
+describe("EditorLock safety", () => {
+  test("an editor that was frozen past the timeout drops to read-only when it wakes; the new editor stays", async () => {
+    const c = clock();
+    const h = hub();
+    let frozen = false;
+    const held: (() => void)[] = [];
+    const chA = h.channel();
+    // A: timers and incoming messages are held while frozen.
+    const aInterval = ((fn: () => void, ms: number) =>
+      c.setInterval(() => {
+        if (!frozen) fn();
+      }, ms)) as unknown as typeof globalThis.setInterval;
+    const a = new EditorLock(chA, { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: aInterval, clearInterval: c.clearInterval, tabId: "a" });
+    const inner = chA.onmessage!;
+    chA.onmessage = (e) => (frozen ? held.push(() => inner(e)) : inner(e));
+    void a.start();
+    await c.advance(300);
+    expect(a.state).toBe("editor");
+    const b = new EditorLock(h.channel(), { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: c.setInterval, clearInterval: c.clearInterval, tabId: "b" });
+    void b.start();
+    await c.advance(100);
+    frozen = true;
+    await c.advance(500);
+    expect(b.state).toBe("editor");
+    frozen = false;
+    for (const f of held.splice(0)) f();
+    await c.advance(1000);
+    expect(a.state).toBe("read-only");
+    expect(b.state).toBe("editor");
+  });
+
+  test("a hanging beforeHandOver does not block the hand-over forever", async () => {
+    const c = clock();
+    const h = hub();
+    const mk = (tabId: string, extra = {}) =>
+      new EditorLock(h.channel(), { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: c.setInterval, clearInterval: c.clearInterval, tabId, ...extra });
+    const a = mk("a", { beforeHandOver: () => new Promise<void>(() => {}), handOverTimeoutMs: 20 });
+    void a.start();
+    await c.advance(300);
+    const b = mk("b");
+    void b.start();
+    await c.advance(100);
+    b.takeOver();
+    await c.settle();
+    await new Promise((r) => setTimeout(r, 60));
+    await c.advance(100);
+    expect([a.state, b.state]).toEqual(["read-only", "editor"]);
+  });
+});

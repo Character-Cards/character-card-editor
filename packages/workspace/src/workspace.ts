@@ -409,9 +409,16 @@ export class Workspace {
       let replacing = false;
       try {
         if (this.#open.has(id) || (await this.#store.getRecord(id))) {
-          if ((await onConflict(id, card.record.summary.name)) === "keep-both") card = withId(card, this.#uuid());
-          else replacing = true;
+          try {
+            if ((await onConflict(id, card.record.summary.name)) === "keep-both") card = withId(card, this.#uuid());
+            else replacing = true;
+          } catch (e) {
+            result.failed.push({ fileName: `cards/${id}`, reason: `Restore of this card was cancelled: ${message(e)}` });
+            continue;
+          }
         }
+        // An autosave of the old working copy must land before the replacement, not after it.
+        if (replacing) await this.#autosave.flush(id);
         await this.#store.putCard(card);
       } catch (e) {
         result.failed.push({ fileName: card.original.fileName, reason: `The workspace couldn't store it: ${message(e)}` });

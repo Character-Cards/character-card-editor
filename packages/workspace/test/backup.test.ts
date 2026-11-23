@@ -143,3 +143,35 @@ describe("backup", () => {
     expect(cards.every((c) => c.ok)).toBe(true);
   });
 });
+
+describe("restore replace and conflicts", () => {
+  test("an autosave of the old copy can't survive a replace, even with a slow store", async () => {
+    class SlowStore extends MemoryStore {
+      override async putCard(card: Parameters<MemoryStore["putCard"]>[0]): Promise<void> {
+        await super.putCard(card);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    const store = new SlowStore();
+    let n = 0;
+    const ws = await Workspace.open({ store, uuid: () => `id-${++n}`, autosaveMs: 10 });
+    await ws.importFiles([jsonFile("k.json", v3Card())]);
+    const { bytes } = await ws.backup();
+    await ws.edit("id-1", [{ op: "replace", path: "/data/name", value: "LocalEdit" }], "Rename");
+    await ws.restore(bytes, async () => "replace");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(((await ws.card("id-1"))!.card.data as { name: string }).name).toBe("Kaylee");
+    expect(((await store.getRecord("id-1"))!.card.data as { name: string }).name).toBe("Kaylee");
+  });
+
+  test("a throwing onConflict fails only that card", async () => {
+    const ws = await filled();
+    const { bytes } = await ws.backup();
+    const result = await ws.restore(bytes, async (id) => {
+      if (id === "id-1") throw new Error("dialog closed");
+      return "keep-both";
+    });
+    expect(result.failed).toEqual([{ fileName: "cards/id-1", reason: "Restore of this card was cancelled: dialog closed" }]);
+    expect(result.imported).toEqual(["id-3"]);
+  });
+});
