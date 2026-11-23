@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { liftFile, validate } from "@ccedit/core";
+import type { CardId } from "@ccedit/workspace";
+import { download } from "../src/download.ts";
+import { ExportDialog } from "../src/export/ExportDialog.tsx";
+import { importCard, openWorkspace, renderWithWorkspace } from "./helpers.tsx";
+
+vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
+
+beforeEach(() => vi.mocked(download).mockClear());
+
+const MINIMAL = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Minimal", description: "Plain." } };
+const TAGGED = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Tagged", tags: ["nsfw"] } };
+const BOOK = { spec: "lorebook_v3", data: { name: "Book", entries: [{ keys: ["castle"], content: "A castle.", enabled: true, insertion_order: 0, use_regex: false, extensions: {} }], extensions: {} } };
+
+async function setup(files: [string, unknown][]) {
+  const ws = await openWorkspace();
+  const ids: CardId[] = [];
+  for (const [name, value] of files) ids.push(await importCard(ws, value, name));
+  return { ws, ids };
+}
+
+describe("ExportDialog", () => {
+  test("exports one card as V4 JSON with provenance; the download lifts and validates", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    expect(within(dialog).getByLabelText("JSON")).toHaveProperty("checked", true);
+    expect(within(dialog).getByLabelText(/provenance/)).toHaveProperty("checked", true);
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const [name, bytes, type] = vi.mocked(download).mock.calls[0]!;
+    expect(name).toBe("minimal.v4.json");
+    expect(type).toBe("application/json");
+    const lifted = liftFile(bytes, name);
+    expect(lifted.report.form).toBe("v4");
+    expect(validate(lifted.doc, "card").filter((d) => d.severity === "error")).toEqual([]);
+    const written = JSON.parse(new TextDecoder().decode(bytes));
+    expect(written.data.extensions.ccedit.source.fileName).toBe("minimal.json");
+    expect(await within(dialog).findByText("Downloaded minimal.v4.json.")).toBeTruthy();
+  });
+
+  test("provenance off leaves no source record", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByLabelText(/provenance/));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const written = JSON.parse(new TextDecoder().decode(vi.mocked(download).mock.calls[0]![1]));
+    expect(written.data.extensions.ccedit?.source).toBeUndefined();
+  });
+
+  test("a card that can't be written as PNG is listed as a failure", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/Minimal/);
+    await user.click(within(dialog).getByLabelText("PNG"));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    const failures = await within(dialog).findByRole("alert", { name: "Export failures" });
+    expect(failures.textContent).toMatch(/^Minimal: .*picture/);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  test("a lorebook-only selection offers JSON only", async () => {
+    const { ws, ids } = await setup([["book.json", BOOK]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText("Lorebooks are written as JSON only.");
+    expect(within(dialog).getByLabelText("JSON")).toHaveProperty("checked", true);
+    expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", true);
+    expect(within(dialog).getByLabelText("CHARX")).toHaveProperty("disabled", true);
+  });
+
+  test("pending judgements warn but don't block; several cards give one zip", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["tagged.json", TAGGED], ["minimal.json", MINIMAL]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    expect((await within(dialog).findByText(/judgements still need review/)).textContent).toContain("Tagged");
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(download).mock.calls[0]!.slice(0, 1)).toEqual(["ccedit-export.zip"]);
+    expect(vi.mocked(download).mock.calls[0]![2]).toBe("application/zip");
+  });
+});
