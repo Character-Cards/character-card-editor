@@ -7,9 +7,23 @@ import type { JsonObject } from "../src/json.ts";
 const root = new URL("../../../fixtures/golden/inputs/", import.meta.url);
 const minimal = () => liftJson({ spec: "chara_card_v3", data: { name: "M" } }).doc;
 
-test.each(readdirSync(root).filter((f) => f.endsWith(".json")))("lifted %s is valid", (file) => {
-  const { doc, kind } = liftJson(JSON.parse(readFileSync(new URL(file, root), "utf8")));
-  expect(validate(doc, kind)).toEqual([]);
+const corpus = readdirSync(root).filter((f) => f.endsWith(".json")).sort();
+const lifted = (file: string) => liftJson(JSON.parse(readFileSync(new URL(file, root), "utf8")));
+
+test.each(corpus)("lifted %s has no errors", (file) => {
+  const { doc, kind } = lifted(file);
+  expect(validate(doc, kind).filter((d) => d.severity === "error")).toEqual([]);
+});
+
+// Warnings and notes are allowed on lifted cards: they point at what the source card itself says.
+test("the lifted corpus's warnings and notes", () => {
+  const notes = corpus.flatMap((file) => {
+    const { doc, kind } = lifted(file);
+    return validate(doc, kind).filter((d) => d.severity !== "error").map((d) => `${file} ${d.severity} ${d.rule} ${d.path}`);
+  });
+  expect(notes).toEqual([
+    "v3-lorebook-decorators.json warning decorator-after-body /data/character_book/entries/0/content",
+  ]);
 });
 
 describe("schema errors", () => {
