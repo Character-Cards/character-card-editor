@@ -105,6 +105,17 @@ describe("shell", () => {
     await waitFor(async () => expect(await name()).toBe("Changed"));
   });
 
+  test("Ctrl+Z inside the search box is left to the browser and does not undo the card", async () => {
+    const { user, workspace } = await setup();
+    const id = await importCard(workspace, v2Card());
+    await user.click(await within(await screen.findByRole("list", { name: "Cards" })).findByText("Aria"));
+    await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Changed" }], "Rename");
+    await user.click(screen.getByRole("searchbox", { name: "Search name or creator" }));
+    await user.keyboard("{Control>}z{/Control}");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(getAt((await workspace.card(id))!.card, "/data/name")).toBe("Changed");
+  });
+
   test("the page is titled Character Card Editor and the status bar shows the core version", async () => {
     await setup();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Character Card Editor");

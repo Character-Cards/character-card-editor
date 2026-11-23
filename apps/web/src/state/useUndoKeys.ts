@@ -11,6 +11,9 @@ export function useUndoKeys(): void {
     if (cardId === undefined || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // Search and filter boxes (any native text control) keep their own undo.
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [contenteditable='true']"))) return;
       const key = e.key.toLowerCase();
       const redo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey);
       const undo = key === "z" && !e.shiftKey;

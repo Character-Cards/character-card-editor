@@ -8,7 +8,7 @@ import { NEWER_BANNER } from "../src/banners/StorageBanner.tsx";
 import { ErrorBoundary } from "../src/ErrorBoundary.tsx";
 import { Columns } from "../src/layout/Columns.tsx";
 import { WorkspaceProvider, broadcastLockChannel, pageLock, useFlushRegistry } from "../src/state/WorkspaceContext.tsx";
-import { importCard, openWorkspace, testLock, v2Card } from "./helpers.tsx";
+import { importCard, openWorkspace, testLock, trackChannel, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -98,6 +98,52 @@ describe("newer database", () => {
   });
 });
 
+describe("read-only tabs and failures", () => {
+  test("a read-only tab shows a notice for pasted JSON and cannot remove cards", async () => {
+    const store = new NewerStore();
+    const workspace = await Workspace.open({ store });
+    const user = userEvent.setup();
+    render(<App workspace={workspace} lock={null} />);
+    await screen.findByText(NEWER_BANNER);
+    await user.click(document.body);
+    await user.paste(JSON.stringify(v2Card()));
+    const problems = await screen.findByRole("list", { name: "Import problems" });
+    expect(problems.textContent).toContain("pasted.json couldn't be imported: this tab is read-only");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove…" }).disabled).toBe(true);
+  });
+
+  test("losing the lock closes an open Remove dialog and keeps the cards", async () => {
+    const workspace = await openWorkspace();
+    await importCard(workspace, v2Card());
+    const name = `ccedit-lock-remove-${Math.random()}`;
+    const user = userEvent.setup();
+    render(<App workspace={workspace} lock={testLock(name)} />);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Aria" }));
+    await user.click(screen.getByRole("button", { name: "Remove…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("deletes each card and its kept original from this browser's workspace");
+    const rival = testLock(name);
+    await rival.start();
+    rival.takeOver();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Aria"]);
+  });
+
+  test("a failed removal shows an error naming the cards", async () => {
+    const workspace = await openWorkspace();
+    await importCard(workspace, v2Card());
+    vi.spyOn(workspace, "remove").mockRejectedValue(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<App workspace={workspace} lock={testLock()} />);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(false));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Aria" }));
+    await user.click(screen.getByRole("button", { name: "Remove…" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't remove Aria: disk full");
+  });
+});
+
 describe("losing the lock", () => {
   test("going read-only drops a pending edit unwritten and shows the stored card", async () => {
     const store = new MemoryStore();
@@ -146,7 +192,7 @@ describe("losing the lock", () => {
     const id = await importCard(workspace, v2Card());
     const flushRef: { current: (() => Promise<void>) | null } = { current: null };
     const name = `ccedit-lock-handover-${Math.random()}`;
-    const channel = broadcastLockChannel(name);
+    const channel = trackChannel(broadcastLockChannel(name));
     const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 60 });
     const { commit, discard } = register(workspace, id);
     function Probe() {
@@ -159,32 +205,29 @@ describe("losing the lock", () => {
     const other = testLock(name);
     await other.start();
     const stored = async () => ((await store.getRecord(id))!.card as { data: { name: string } }).data.name;
-    return { workspace, id, other, stored, channel };
+    return { workspace, id, other, stored };
   }
 
   test("on a hand-over, a pending edit is written before the other tab becomes the editor", async () => {
-    const { workspace, id, other, stored, channel } = await handOverSetup(() => ({ commit: async () => undefined, discard: () => undefined }));
+    const { workspace, id, other, stored } = await handOverSetup(() => ({ commit: async () => undefined, discard: () => undefined }));
     await workspace.edit(id, [{ op: "add", path: "/data/name", value: "Pending" }], "Rename");
     expect(await stored()).toBe("Aria");
     other.takeOver();
     await waitFor(() => expect(other.state).toBe("editor"));
     expect(await stored()).toBe("Pending");
-    channel.close();
   });
 
   test("on a hand-over, a buffered draft is committed (and written) before it is discarded", async () => {
     const order: string[] = [];
-    const { id, other, stored, channel } = await handOverSetup((workspace, cardId) => ({
+    const { other, stored } = await handOverSetup((workspace, cardId) => ({
       commit: async () => { order.push("commit"); await workspace.edit(cardId, [{ op: "add", path: "/data/name", value: "Draft" }], "Rename"); },
       discard: () => { order.push("discard"); },
     }));
-    expect(id).toBeDefined();
     expect(await stored()).toBe("Aria");
     other.takeOver();
     await waitFor(() => expect(other.state).toBe("editor"));
     expect(await stored()).toBe("Draft");
     await waitFor(() => expect(order).toContain("discard"));
     expect(order).toEqual(["commit", "discard"]);
-    channel.close();
   });
 });

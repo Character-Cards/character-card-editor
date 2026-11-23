@@ -10,19 +10,27 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: tru
 Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
 
 const channels: LockChannel[] = [];
+const locks: EditorLock[] = [];
 let n = 0;
 afterEach(() => {
   cleanup(); // unmount first: the providers stop their locks before the channels close
+  for (const l of locks.splice(0)) l.stop();
   for (const c of channels.splice(0)) c.close();
 });
 
 export const openWorkspace = (): Promise<Workspace> => Workspace.open({ store: new MemoryStore() });
 
+/** Close `channel` (and stop the tracked locks first) when the test ends. */
+export function trackChannel(channel: LockChannel): LockChannel {
+  channels.push(channel);
+  return channel;
+}
+
 /** A real EditorLock over a real BroadcastChannel; a fresh channel name per call unless one is given. */
 export function testLock(name = `ccedit-lock-test-${++n}-${Math.random()}`): EditorLock {
-  const channel = broadcastLockChannel(name);
-  channels.push(channel);
-  return new EditorLock(channel, { heartbeatMs: 20, timeoutMs: 60 });
+  const lock = new EditorLock(trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 60 });
+  locks.push(lock);
+  return lock;
 }
 
 export const encode = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));

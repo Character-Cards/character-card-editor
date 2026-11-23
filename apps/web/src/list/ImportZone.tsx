@@ -19,7 +19,11 @@ export function ImportZone() {
   const seq = useRef(0);
 
   const run = async (files: { name: string; bytes: Uint8Array }[]) => {
-    if (readOnly || files.length === 0) return;
+    if (files.length === 0) return;
+    if (readOnly) {
+      setNotices((n) => [...n, ...files.map((f): Notice => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.name, text: "this tab is read-only" }))]);
+      return;
+    }
     setBusy(true);
     let result: ImportResult;
     try {

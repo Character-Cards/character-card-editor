@@ -33,6 +33,7 @@ export function CardList() {
   const selection = useSelection();
   const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
   const [confirming, setConfirming] = useState(false);
+  const [removeError, setRemoveError] = useState<string | undefined>();
 
   const all = summaries ?? [];
   const shown = useMemo(() => filterSummaries(all, filter), [all, filter]);
@@ -44,10 +45,17 @@ export function CardList() {
     selection.setSelected(on ? [...selection.selected, id] : selection.selected.filter((x) => x !== id));
 
   const remove = async () => {
+    if (readOnly) return;
     const ids = checkedCards.map((s) => s.id);
+    const names = checkedCards.map((s) => s.name || "(no name)").join(", ");
     setConfirming(false);
-    await workspace.remove(ids);
-    selection.setSelected([]);
+    setRemoveError(undefined);
+    try {
+      await workspace.remove(ids);
+      selection.setSelected([]);
+    } catch (e) {
+      setRemoveError(`Couldn't remove ${names}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   return (
@@ -105,20 +113,27 @@ export function CardList() {
           }} />
       )}
 
-      <Dialog.Root open={confirming} onOpenChange={setConfirming}>
+      {removeError !== undefined && (
+        <p role="alert" className="notice notice-failed">
+          <span aria-hidden="true">✖</span> {removeError}{" "}
+          <button type="button" className="link" onClick={() => setRemoveError(undefined)}>Dismiss</button>
+        </p>
+      )}
+
+      <Dialog.Root open={confirming && !readOnly} onOpenChange={setConfirming}>
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
           <Dialog.Content className="dialog">
             <Dialog.Title>Remove {checkedCards.length === 1 ? "this card" : `these ${checkedCards.length} cards`}?</Dialog.Title>
             <Dialog.Description>
-              They are removed from this workspace, with the copies of their original files kept here. Files on your disk are not touched.
+              Removing deletes each card and its kept original from this browser's workspace. Files on your disk are not touched.
             </Dialog.Description>
             <ul className="remove-names">
               {checkedCards.map((s) => <li key={s.id}>{s.name || "(no name)"}</li>)}
             </ul>
             <div className="dialog-buttons">
               <Dialog.Close asChild><button type="button">Cancel</button></Dialog.Close>
-              <button type="button" className="danger" onClick={() => void remove()}>Remove</button>
+              <button type="button" className="danger" disabled={readOnly} onClick={() => void remove()}>Remove</button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
