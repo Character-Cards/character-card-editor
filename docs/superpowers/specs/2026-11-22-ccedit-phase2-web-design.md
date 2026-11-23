@@ -50,22 +50,25 @@ Dependency versions are pinned exactly (no ranges), as in phase 1; the plan pick
 
 ```
 packages/core        exists; phase 2 adds:
-  src/decorators/      DecoratorLine[] parse / serialize with raw-line preservation; the known-decorator table
-  src/diff.ts          structural JSON diff (for re-upgrade)
+  src/decorator-table.ts   the known-decorator table of V4 §9.3 (argument shapes, values, order rule)
+  src/decorator-run.ts     DecoratorLine[] parse / serialize with raw-line preservation (parseRun, serializeRun)
+  src/diff.ts              structural JSON diff and takeDiff (for re-upgrade)
+  src/names.ts             output file names <base>.v4.<ext>, shared with the CLI
+  src/validate/validators.generated.ts   Ajv validators precompiled at build time
 packages/workspace   new; DOM-free and Node-free, same purity rules and purity test as core
-apps/web             new; React UI, Vite config for both builds, Playwright tests
+apps/web             new; React UI, Vite configs for both builds (dist/, dist-offline/ccedit.html), Playwright tests
 ```
 
 ### 3.1 Core additions
 
-- **Decorators.** `parseRun(content) → { lines: DecoratorLine[], body }` and `serializeRun(lines, body)` over the
+- **Decorators.** `parseRun(content) → { lines: DecoratorLine[], body }` and `serializeRun({ lines, body })` over the
   leading `@@` run (V4 §9.1). `DecoratorLine` is as in §6.1 (`known` / `unknown`, `args`, `fallbacks`, `raw`). The
   known-decorator table lists every decorator of V4 §9.3 with its argument shape (none, int, list, enum), allowed
   values and the order rule for placement and forcing decorators. A line whose parsed form is unchanged is written
   back as its `raw` text, byte for byte; only edited lines are re-emitted in canonical form. Lists use the V4 §9.1
   escapes (the existing `splitList` / `joinList`).
 - **Diff.** `diff(a, b) → DiffEntry[]` with `{ path, before, after }` at the deepest differing object key or array
-  index; arrays of lorebook entries are matched by entry `id`, other arrays by index. `takeDiff(entry) → Patch` gives
+  index; arrays of lorebook entries are matched by entry `id`, other arrays by index. `takeDiff(a, entry) → PatchOp[]` gives
   the JSON Patch that brings `a`'s value at that path to `b`'s.
 
 ### 3.2 `packages/workspace`

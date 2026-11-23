@@ -7,7 +7,7 @@ them to Card V4 with a record of every change, validates them, and writes V4 JSO
 anything, ccedit checks every output path and refuses the whole run if one would be, replace, or write through a
 link to an input. No option turns this off.
 
-Phase 1 (this repository state) is the core library and the command line.
+Phase 1 is the core library and the command line; phase 2 adds a browser editor over the same core (see Web editor).
 
 ## Build
 
@@ -100,21 +100,102 @@ converter version), unless you pass `--no-provenance`.
 - Differences between this converter and the Python reference that were accepted on purpose are listed in
   `fixtures/golden/DIFFERENCES.md`.
 
+## Web editor
+
+`apps/web` is a browser editor over the same core. Import cards (drop them anywhere, use **Import**, or paste
+JSON), review each upgrade's judgements and losses, edit the card as V4 (Character, Greetings, Lorebook with
+decorator controls, Raw JSON, Original), see validation problems as you type, and export V4 JSON, PNG or CHARX.
+
+### Build and open
+
+```sh
+pnpm install
+pnpm build:web       # static folder: apps/web/dist/
+pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.html
+```
+
+- **Static folder:** serve `apps/web/dist/` over http, for example with
+  `pnpm --filter @ccedit/web run preview` (then open http://127.0.0.1:4173/), or put it on any static host;
+  all its paths are relative. Chromium refuses to run this folder from `file://` (module scripts are blocked there),
+  so serve it.
+- **Offline file:** open `apps/web/dist-offline/ccedit.html` straight from disk (double-click it, or a `file://`
+  URL). Everything is inside that one file; copy it wherever you like. No server, no install.
+
+### Your data stays in the browser
+
+- Cards, their review state, their pictures and the exact bytes of every imported file are kept in the browser's
+  IndexedDB on your machine. Nothing is uploaded anywhere: the page's Content Security Policy lets it load only its
+  own files (the offline file needs inline scripts but blocks every network request), so even a stray request would be refused by the browser.
+- Edits save automatically (a few hundred milliseconds after you stop). Undo and redo (Ctrl/Cmd+Z,
+  Ctrl/Cmd+Shift+Z) work per card for the session.
+- **Finish review** clears that card's undo history, and asks first. **Reset** discards the edits made since import
+  and clears undo, and asks first. The imported original is kept and never changed.
+- Browsers keep one shared storage area for all pages opened from `file://`, so another local HTML file could read
+  it. If that matters, use the static folder from a server instead.
+- **Memory mode:** if the browser won't let the editor store data (some private windows, some `file://` setups), it
+  says so in a banner that stays up: "This browser won't let the editor keep data here. Nothing survives a reload —
+  use Back up workspace." Everything works, but only until the tab closes.
+- Browsers may clear stored data under storage pressure even outside memory mode. Back up.
+
+### Back up and restore
+
+- **Back up workspace** downloads `ccedit-backup-<yyyy-mm-dd>.zip`: every card, its review state, its pictures and
+  files, and the original files byte for byte.
+- **Restore…** adds the cards of such a zip to the workspace. A card whose id is already there asks: **Replace** it,
+  or **Keep both** (the restored copy gets a new id). Dismissing that question skips the card, and the result
+  reports it as cancelled. A backup from a newer version of the editor is refused with a message.
+
+### Never write-back
+
+The editor never asks for write access to any file, so it cannot change an imported original. Every export is an
+ordinary browser download under a new name: `<name>.v4.<ext>` (a lorebook is always `.v4.json`; an `.apng` becomes
+`.v4.png`), and several cards at once download as one `ccedit-export.zip`. **Download original** on the Original tab
+gives back the imported bytes unchanged. A test scans the built app and the sources for file-writing browser APIs
+(`showSaveFilePicker`, `createWritable`, `showDirectoryPicker`, `showOpenFilePicker`) and fails if any appears.
+
+PNG output carries only the V4 chunk, so apps that read only V2 or V3 cards will not read it until phase 3.
+
+### One editing tab
+
+Only one tab edits at a time. Another tab of the editor is read-only and shows a **Take over** button. A normal
+hand-over saves the first tab's pending typing before the other tab takes the lock. A tab that loses the lock
+without that (for example, it was frozen) discards its unsaved typing and reloads.
+
+### Browsers
+
+Current and previous Chrome/Edge and Firefox, desktop. The Playwright suite runs both browsers against both builds
+(`pnpm e2e`, after `pnpm exec playwright install chromium firefox` once). Safari is not
+tested, and not blocked.
+
+### Not in the editor yet (phase 3)
+
+V3.1 down-conversion and companion export, reading a decisions file back (writing one works: **Export decisions**
+in the Review panel), and the Assets, Scripts, Variables, Locales and Meta & rating tabs.
+
 ## Layout
 
 ```
 packages/core/src/
   json.ts patch.ts model.ts recorder.ts text.ts decorators.ts errors.ts detect.ts version.ts
   assets.ts                    asset helpers
+  decorator-table.ts           the known decorators of V4 §9.3 (argument shapes, values, order rule)
+  decorator-run.ts             parseRun / serializeRun: a content's leading @@ run, raw lines kept byte for byte
+  diff.ts                      diff / takeDiff (re-upgrade)
+  names.ts                     output names <base>.v4.<ext> (CLI and web)
   container/                   png.ts (tEXt, APNG-safe), unpack.ts (JSON, PNG/APNG, CHARX)
   lift/                        lift.ts runs the steps; namespace.ts, card.ts, book.ts, entry.ts, pov.ts,
                                appendix-f-card.ts, appendix-f-entries.ts; file.ts (liftFile, applyGuesses)
-  validate/                    index.ts (validate), schema.ts (Ajv), lint.ts, schemas.generated.ts (generated)
+  validate/                    index.ts (validate), schema.ts, lint.ts, schemas.generated.ts and
+                               validators.generated.ts (generated)
   write/write.ts               writeV4
   index.ts                     the public API; the core has no DOM and no Node APIs
 packages/core/test/            unit, golden and property tests; helpers/ holds shared test builders
 packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts, report.ts, commands/{inspect,validate,upgrade}.ts
 packages/cli/test/             end-to-end tests on temp directories; helpers.ts
+packages/workspace/src/        the editor's behaviour without a DOM: stores (IndexedDB, memory), import, edits and
+                               undo, review, original operations, export, backup/restore, the editing-tab lock
+apps/web/                      React UI: src/ (components), test/ (jsdom component tests, no-write-back and CSP
+                               checks), e2e/ (Playwright), vite.config.ts and vite.offline.config.ts
 fixtures/golden/               inputs/, expected/ (from the Python converter), MANIFEST.json, DIFFERENCES.md,
                                fingerprint-texts.json
 schemas/                       vendored V4 JSON Schemas
@@ -131,15 +212,14 @@ variable, else `../chatbot`. Nothing in chatbot is ever written.
 - `pnpm vendor-schemas` copies the V4 JSON Schemas from chatbot into `schemas/` and regenerates
   `packages/core/src/validate/schemas.generated.ts`.
 
-Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`.
+Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
+Playwright suite too).
 
 ## Later phases
 
-- **Phase 2, web editor:** a browser workspace with a card list, a review panel for judgements, Character,
-  Greetings and Lorebook tabs, a problems panel, and V4 export.
-- **Phase 3, completeness:** V3.1 down-conversion and companion output, `ccedit export`, `--decisions` replay,
-  the remaining editor tabs (Assets, Scripts, Variables, Locales, Meta), the full lint set, the script pattern
-  tester, and batch export.
+- **Phase 3, completeness:** V3.1 down-conversion and companion output, `ccedit export`, `--decisions` replay and
+  reading a decisions file back in the editor, the remaining editor tabs (Assets, Scripts, Variables, Locales,
+  Meta & rating), the full lint set, and the script pattern tester.
 
 ## Specs
 
