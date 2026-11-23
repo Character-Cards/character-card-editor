@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import type { Io } from "./io.ts";
+import { diffCommand } from "./commands/diff.ts";
 import { inspect } from "./commands/inspect.ts";
 import { pack } from "./commands/pack.ts";
 import { exportCommand } from "./commands/export.ts";
@@ -8,7 +9,7 @@ import { upgrade } from "./commands/upgrade.ts";
 import { validate } from "./commands/validate.ts";
 import { CLI_VERSION } from "./version.ts";
 
-const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade, export: exportCommand, unpack, pack };
+const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate, upgrade, export: exportCommand, unpack, pack, diff: diffCommand };
 
 export const USAGE = `ccedit <command> [options]
 
@@ -19,6 +20,7 @@ Commands:
   export <in…> -o <dir>           write V4 cards as V4 + V3.1 or V3.1 (never touches the inputs)
   unpack <in…> -o <dir>           write V4 cards as card folders (export --format folder)
   pack <folder…> -o <dir>         rebuild cards from card folders (never touches the folders)
+  diff <a> <b> [--json]           compare two V4 cards or card folders (exit 0 same, 1 different, 2 error)
 
 Run "ccedit <command> --help" for a command's options.`;
 
