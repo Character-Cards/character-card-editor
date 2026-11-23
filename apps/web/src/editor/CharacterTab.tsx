@@ -1,7 +1,7 @@
-import { dictOf, listed, pointer, type Json } from "@ccedit/core";
+import { dictOf, listed, pointer, type Json, type PatchOp } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { BufferedCodeField } from "../code/BufferedCodeField.tsx";
-import { useCard, useEdit, useLock } from "../state/WorkspaceContext.tsx";
+import { useCard, useEdit, useFlushRegistry, useLock, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { ChipInput, Field, TextInput } from "./fields.tsx";
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
@@ -21,7 +21,17 @@ export function CharacterTab({ id }: { id: CardId }) {
   const record = useCard(id);
   const edit = useEdit(id);
   const { readOnly } = useLock();
+  const workspace = useWorkspace();
+  const { flush } = useFlushRegistry();
   if (!record) return <p role="status">Loading…</p>;
+  // Tag edits first commit pending typing, then build their ops from the card as it now is.
+  const tagEdit = async (build: (list: Json[] | undefined) => PatchOp[], label: string) => {
+    await flush();
+    const fresh = await workspace.card(id);
+    if (!fresh) return;
+    const t = dictOf(fresh.card.data).tags;
+    await edit(build(Array.isArray(t) ? t : undefined), label);
+  };
   const data = dictOf(record.card.data);
   const tags = listed(data.tags).filter((t): t is string => typeof t === "string");
   const set = (key: string, label: string) => (v: string) => edit([{ op: "add", path: pointer("data", key), value: v }], `Edit ${label.toLowerCase()}`);
@@ -37,10 +47,10 @@ export function CharacterTab({ id }: { id: CardId }) {
         </Field>
       ))}
       <ChipInput label="Tags" path={pointer("data", "tags")} values={tags} readOnly={readOnly}
-        onAdd={(v) => edit(Array.isArray(data.tags)
-          ? [{ op: "add", path: pointer("data", "tags", data.tags.length), value: v }]
-          : [{ op: "add", path: pointer("data", "tags"), value: [v] }], "Add tag")}
-        onRemove={(i) => edit([{ op: "remove", path: pointer("data", "tags", i) }], "Remove tag")} />
+        onAdd={(v) => tagEdit((list) => (list
+          ? [{ op: "add", path: pointer("data", "tags", list.length), value: v }]
+          : [{ op: "add", path: pointer("data", "tags"), value: [v] }]), "Add tag")}
+        onRemove={(i) => tagEdit((list) => (list && i < list.length ? [{ op: "remove", path: pointer("data", "tags", i) }] : []), "Remove tag")} />
       <TextInput label="Creator" path={pointer("data", "creator")} value={text(data.creator)} onCommit={set("creator", "Creator")} readOnly={readOnly} />
       <TextInput label="Character version" path={pointer("data", "character_version")} value={text(data.character_version)}
         onCommit={set("character_version", "Character version")} readOnly={readOnly} />

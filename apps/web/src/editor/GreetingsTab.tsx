@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { dictOf, pointer, type Json, type PatchOp } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { BufferedCodeField } from "../code/BufferedCodeField.tsx";
-import { useCard, useEdit, useFlushRegistry, useLock } from "../state/WorkspaceContext.tsx";
+import { useCard, useEdit, useFlushRegistry, useLock, useWorkspace } from "../state/WorkspaceContext.tsx";
 import { Field } from "./fields.tsx";
 
 type ListKey = "alternate_greetings" | "group_only_greetings";
@@ -21,6 +21,7 @@ function GreetingList({ id, list, title, singular, items, exists, firstMes }: {
   id: CardId; list: ListKey; title: string; singular: string; items: string[]; exists: boolean; firstMes: string | undefined;
 }) {
   const edit = useEdit(id);
+  const workspace = useWorkspace();
   const { readOnly } = useLock();
   const { flush } = useFlushRegistry();
   const dragFrom = useRef<number | undefined>(undefined);
@@ -34,14 +35,22 @@ function GreetingList({ id, list, title, singular, items, exists, firstMes }: {
     setFocusIndex(undefined);
   }, [focusIndex, items]);
 
-  // Structural edits first commit any text still being typed, so each is its own undo step.
-  const run = async (ops: PatchOp[], label: string) => {
-    if (ops.length === 0) return;
+  // Structural edits first commit any text still being typed (so each is its own undo step), then build
+  // their ops from the card as it is after that commit, never from render-time values.
+  const run = async (build: (fresh: { items: string[]; exists: boolean; firstMes: string | undefined }) => PatchOp[], label: string) => {
     await flush();
-    await edit(ops, label);
+    const record = await workspace.card(id);
+    if (!record) return;
+    const data = dictOf(record.card.data);
+    const ops = build({
+      items: strings(data[list]),
+      exists: Array.isArray(data[list]),
+      firstMes: typeof data.first_mes === "string" ? data.first_mes : undefined,
+    });
+    if (ops.length > 0) await edit(ops, label);
   };
   const move = async (from: number, to: number) => {
-    await run(moveOps(list, items, from, to), `Move ${singular}`);
+    await run((f) => moveOps(list, f.items, from, to), `Move ${singular}`);
     if (to >= 0 && to < items.length) setFocusIndex(to);
   };
   const onHandleKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -49,14 +58,14 @@ function GreetingList({ id, list, title, singular, items, exists, firstMes }: {
     e.preventDefault();
     void move(i, e.key === "ArrowUp" ? i - 1 : i + 1);
   };
-  const makeFirst = (i: number) => run([
-    { op: "add", path: pointer("data", "first_mes"), value: items[i]! },
-    { op: "replace", path: pointer("data", list, i), value: firstMes ?? "" },
-  ], "Make greeting first");
-  const add = () => run([exists
-    ? { op: "add", path: pointer("data", list, items.length), value: "" }
+  const makeFirst = (i: number) => run((f) => (i >= f.items.length ? [] : [
+    { op: "add", path: pointer("data", "first_mes"), value: f.items[i]! },
+    { op: "replace", path: pointer("data", list, i), value: f.firstMes ?? "" },
+  ]), "Make greeting first");
+  const add = () => run((f) => [f.exists
+    ? { op: "add", path: pointer("data", list, f.items.length), value: "" }
     : { op: "add", path: pointer("data", list), value: [""] }], `Add ${singular}`);
-  const remove = (i: number) => run([{ op: "remove", path: pointer("data", list, i) }], `Delete ${singular}`);
+  const remove = (i: number) => run((f) => (i >= f.items.length ? [] : [{ op: "remove", path: pointer("data", list, i) }]), `Delete ${singular}`);
 
   return (
     <section className="greeting-list" aria-label={title} data-path={pointer("data", list)} ref={root}>

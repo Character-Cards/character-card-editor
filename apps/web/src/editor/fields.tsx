@@ -1,4 +1,5 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useFlushRegistry } from "../state/WorkspaceContext.tsx";
 import { useBuffered } from "./useBuffered.ts";
 
 /** A labelled block whose data-path lets the Review and Problems panels bring it into view. */
@@ -66,15 +67,25 @@ export function ChipInput({ label, values, onAdd, onRemove, readOnly, path }: {
   readOnly: boolean; path: string;
 }) {
   const [draft, setDraft] = useState("");
-  const add = () => {
-    const v = draft.trim();
+  const draftRef = useRef("");
+  const onAddRef = useRef(onAdd);
+  onAddRef.current = onAdd;
+  const change = (v: string) => { draftRef.current = v; setDraft(v); };
+  // Commits the typed chip, if any (Enter, blur, a flush or unmount).
+  const add = useCallback(async () => {
+    const v = draftRef.current.trim();
+    draftRef.current = "";
     setDraft("");
-    if (v !== "") void onAdd(v);
-  };
+    if (v !== "") await onAddRef.current(v);
+  }, []);
+  const discard = useCallback(() => { draftRef.current = ""; setDraft(""); }, []);
+  const { register } = useFlushRegistry();
+  useEffect(() => register(add, discard), [register, add, discard]);
+  useEffect(() => () => void add(), [add]);
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      add();
+      void add();
     }
   };
   return (
@@ -89,7 +100,7 @@ export function ChipInput({ label, values, onAdd, onRemove, readOnly, path }: {
         ))}
         {!readOnly && (
           <input type="text" aria-label={`Add to ${label}`} value={draft} placeholder="Add…"
-            onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={add} />
+            onChange={(e) => change(e.target.value)} onKeyDown={onKey} onBlur={() => void add()} />
         )}
       </div>
     </div>

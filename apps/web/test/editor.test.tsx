@@ -98,6 +98,74 @@ describe("Greetings tab", () => {
   });
 });
 
+describe("Greetings: structural edits keep pending typing", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const region = async () => screen.findByRole("region", { name: "Alternate greetings" });
+
+  test("move", async () => {
+    const { workspace, id, user } = await setup((id) => <GreetingsTab id={id} />);
+    await region();
+    typeCode("Alternate greetings 1", "Typed");
+    screen.getByRole("button", { name: /^Move alternate greeting 1/ }).focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(async () => expect(await at(workspace, id, "/data/alternate_greetings")).toEqual(["Alt two", "Typed"]));
+  });
+
+  test("make first with a pending burst in the chosen alternate", async () => {
+    const { workspace, id, user } = await setup((id) => <GreetingsTab id={id} />);
+    const list = await region();
+    typeCode("Alternate greetings 2", "Typed");
+    await user.click(within(list).getAllByRole("button", { name: "Make first" })[1]!);
+    await waitFor(async () => expect(await at(workspace, id, "/data/first_mes")).toBe("Typed"));
+    expect(await at(workspace, id, "/data/alternate_greetings")).toEqual(["Alt one", "Hello {{user}}"]);
+  });
+
+  test("make another first while First message has a pending burst", async () => {
+    const { workspace, id, user } = await setup((id) => <GreetingsTab id={id} />);
+    const list = await region();
+    typeCode("First message", "Typed first");
+    await user.click(within(list).getAllByRole("button", { name: "Make first" })[0]!);
+    await waitFor(async () => expect(await at(workspace, id, "/data/first_mes")).toBe("Alt one"));
+    expect(await at(workspace, id, "/data/alternate_greetings")).toEqual(["Typed first", "Alt two"]);
+  });
+
+  test("delete a different item keeps the typed text", async () => {
+    const { workspace, id, user } = await setup((id) => <GreetingsTab id={id} />);
+    await region();
+    typeCode("Alternate greetings 2", "Typed");
+    await user.click(screen.getByRole("button", { name: "Delete alternate greeting 1" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/alternate_greetings")).toEqual(["Typed"]));
+    await sleep(0);
+  });
+});
+
+describe("Read-only and pending chips", () => {
+  test("Greetings controls are disabled while another tab edits", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v2Card());
+    const name = `ccedit-lock-ro-${Math.random()}`;
+    const { testLock } = await import("./helpers.tsx");
+    const { render } = await import("@testing-library/react");
+    const { WorkspaceProvider } = await import("../src/state/WorkspaceContext.tsx");
+    const mine = testLock(name);
+    render(<WorkspaceProvider workspace={workspace} lock={mine}><GreetingsTab id={id} /></WorkspaceProvider>);
+    await waitFor(() => expect(mine.state).toBe("editor"));
+    const other = testLock(name);
+    await other.start();
+    other.takeOver();
+    await waitFor(() => expect(mine.state).toBe("read-only"));
+    for (const b of screen.getAllByRole("button", { name: /^(Move|Delete|Add|Make first)/ })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("textbox", { name: "First message" }).getAttribute("contenteditable")).toBe("false");
+  });
+
+  test("a typed, uncommitted tag is committed by a flush (card switch) and not lost", async () => {
+    const { workspace, id, user } = await setup((id) => <CharacterTab id={id} />);
+    await user.type(await screen.findByRole("textbox", { name: "Add to Tags" }), "pending");
+    await user.click(screen.getByRole("textbox", { name: "Name" }));
+    await waitFor(async () => expect(await at(workspace, id, "/data/tags")).toEqual(["nsfw", "fantasy", "pending"]));
+  });
+});
+
 describe("Editor tabs", () => {
   function OpenButton({ id, path }: { id: CardId; path: string }) {
     const selection = useSelection();
