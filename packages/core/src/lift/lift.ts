@@ -4,6 +4,7 @@ import { Recorder } from "../recorder.ts";
 import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
+import { applyAppendixFCard } from "./appendix-f-card.ts";
 import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
 
 export interface LiftOptions {
@@ -53,6 +54,9 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
     if (Array.isArray(book.entries)) {
       applySillyTavernEntries(rows, book.entries as JsonObject[], detected.kind === "lorebook" ? "/data/entries" : "/data/character_book/entries", rec);
     }
+  }
+  if (options.appendixF !== false && detected.kind === "card" && detected.form !== "v4") {
+    applyAppendixFCard(doc.data as JsonObject, rec);
   }
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
 }
