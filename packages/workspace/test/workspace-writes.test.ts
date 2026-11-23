@@ -82,14 +82,15 @@ describe("replacing a card cancels the old copy's autosave first", () => {
     }
   }
 
-  /** An edit lands while the flush before the replace is writing, so its autosave is armed when the flush ends. */
+  /** An edit tried while the flush before the replace is writing is refused (phase 4: no change lands on a card
+   * being replaced), so no autosave of the old copy is armed when the flush ends. */
   async function editDuringFlush(ws: Workspace, store: Gated, replace: () => Promise<unknown>) {
     await ws.edit("id-1", [{ op: "replace", path: NAME, value: "First" }], "Rename");
     let release!: () => void;
     store.gate = new Promise<void>((r) => (release = r));
     const done = replace();
     await tick(5);
-    await ws.edit("id-1", [{ op: "replace", path: NAME, value: "Second" }], "Rename");
+    await expect(ws.edit("id-1", [{ op: "replace", path: NAME, value: "Second" }], "Rename")).rejects.toThrow("This card is being reset or restored; your change wasn't applied. Try again.");
     store.gate = undefined;
     release();
     await done;

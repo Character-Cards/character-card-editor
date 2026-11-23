@@ -57,10 +57,41 @@ test("reset with a slow replaceCard: an edit made meanwhile never brings the pre
   };
   const resetting = ws.reset(id);
   await new Promise((r) => setTimeout(r, 10));
-  const editing = ws.edit(id, [{ op: "replace", path: pointer("data", "name"), value: "During reset" }], "Rename");
-  await Promise.all([resetting, editing]);
+  // Phase 4: an edit while the card is being replaced is refused instead of landing on the old copy.
+  const editing = ws.edit(id, [{ op: "replace", path: pointer("data", "name"), value: "During reset" }], "Rename").then(() => "applied", () => "refused");
+  const [, edited] = await Promise.all([resetting, editing]);
   await ws.flush();
   const stored = ((await store.getRecord(id))!.card.data as JsonObject).name;
-  expect(["Kaylee", "During reset"]).toContain(stored);
-  expect(stored).not.toBe("Before reset");
+  expect(edited).toBe("refused");
+  expect(stored).toBe("Kaylee");
+});
+
+test("reset: an edit after replaceCard's transaction began is refused, so no autosave of the old copy lands over the reset card", async () => {
+  const store = await IdbStore.open({ name: "ccedit-ws-reset-race-2" });
+  const ws = await Workspace.open({ store, autosaveMs: 60_000 });
+  const png = makePng([cardChunk("ccv3", v3Card())]);
+  const id = (await ws.importFiles([{ name: "k.png", bytes: png }])).imported[0]!;
+  await ws.edit(id, [{ op: "replace", path: pointer("data", "description"), value: "Before reset" }], "Describe");
+  await ws.flush();
+  const real = store.replaceCard.bind(store);
+  let began!: () => void;
+  const begun = new Promise<void>((r) => (began = r));
+  store.replaceCard = (...args) => {
+    // IdbStore opens its transaction synchronously inside the call: once real() returns, it has begun.
+    const writing = real(...args);
+    began();
+    return writing;
+  };
+  const resetting = ws.reset(id);
+  await begun;
+  // Typed during the reset's write: the old working copy is changed and its autosave is written right away.
+  const edited = await ws.edit(id, [{ op: "replace", path: pointer("data", "name"), value: "During reset" }], "Rename").then(() => "applied", () => "refused");
+  const saving = ws.flush();
+  await Promise.all([resetting, saving]);
+  await ws.flush();
+  const stored = (await store.getRecord(id))!.card.data as JsonObject;
+  expect(edited).toBe("refused");
+  expect(stored.description).not.toBe("Before reset");
+  expect(stored.description).toBe(((await ws.card(id))!.card.data as JsonObject).description);
+  store.close();
 });

@@ -1,17 +1,17 @@
-import { applyPatch, blankCard, blankLorebook, diff, isObject, isPng, liftFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
+import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFile, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
 import { decisionsFileOf, encodeDecisions } from "./decisions.ts";
 import { Emitter } from "./events.ts";
 import { exportCards, previewChanges, type ExportItem } from "./export.ts";
-import { History, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
+import { History, HISTORY_BYTES, HISTORY_CAP, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
 import { openStore } from "./open.ts";
 import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
-import { decisionStep, editOps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
+import { decisionStep, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
 import { IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import { summarize } from "./summary.ts";
-import { authoredForm, originOf, type CardId, type CardRecord, type CardSummary, type Decision, type OriginalRecord, type SaveState, type StorageMode, type StoredCard, type UpgradeSidecar } from "./types.ts";
+import { authoredForm, originOf, type CardId, type Origin, type CardRecord, type CardSummary, type Decision, type OriginalRecord, type SaveState, type StorageMode, type StoredCard, type UpgradeSidecar } from "./types.ts";
 
 export interface ImportResult {
   imported: CardId[];
@@ -35,6 +35,17 @@ export interface WorkspaceOptions {
   now?: () => string;
   uuid?: () => string;
   autosaveMs?: number;
+  /** The undo history budget of the whole workspace; default HISTORY_BYTES (tests pass a small one). */
+  historyBytes?: number;
+}
+
+/** What applyDecisionsFile did: `total` decisions in the file, `applied` of them landed on at least one card,
+ * `cards` cards changed, `unmatched` = total - applied. */
+export interface DecisionsApplied {
+  applied: number;
+  total: number;
+  cards: number;
+  unmatched: number;
 }
 
 /** A card open in this session: the working copy and its undo history. */
@@ -93,6 +104,15 @@ export class ExtractError extends WorkspaceError {
   }
 }
 
+/** A commit made before the workspace was reloaded from storage (edit's `since` is older than `reloads`): it was
+ * built from a copy that is gone, so it is refused instead of applied to the reloaded card. */
+export class CardReloadedError extends Error {
+  constructor() {
+    super("This card was reloaded; your last change wasn't applied.");
+    this.name = "CardReloadedError";
+  }
+}
+
 export class ReadOnlyWorkspaceError extends Error {
   constructor() {
     super("This workspace is read-only: it was saved by a newer version of the editor. Nothing can be changed here; back it up or use the newer version.");
@@ -133,11 +153,23 @@ export class Workspace {
   #resumed: (() => void)[] = [];
   /** The card list, read from the store once at open (and on reload), then kept current by every change here. */
   #summaries = new Map<CardId, CardSummary>();
+  /** The undo budget of all histories together (HISTORY_BYTES unless the options say otherwise). */
+  readonly #historyBytes: number;
+  /** When each history last changed (a tick of #tick), so the least recently used one is trimmed first. */
+  readonly #used = new WeakMap<History, number>();
+  #tick = 0;
+  /** How many times reload() ran: an edit passing an older `since` was made before the reload and is refused. */
+  #reloads = 0;
+  /** Undos called and not yet run, per card: each one undoes the step that was newest when it was called. */
+  readonly #pendingUndos = new Map<CardId, number>();
+  /** Cards whose stored copy reset or restore "replace" is writing: no change may land on the old working copy. */
+  readonly #replacing = new Set<CardId>();
 
   private constructor(store: Store, options: WorkspaceOptions) {
     this.#store = store;
     this.#now = options.now ?? (() => new Date().toISOString());
     this.#uuid = options.uuid ?? (() => globalThis.crypto.randomUUID());
+    this.#historyBytes = options.historyBytes ?? HISTORY_BYTES;
     this.#autosave = new Autosave((id) => this.#persist(id), (id, state) => this.#events.emit({ type: "saveState", id, state }), {
       delayMs: options.autosaveMs ?? 400,
     });
@@ -194,8 +226,14 @@ export class Workspace {
 
   /** Throws NoOriginalError when card `id` was made in the editor (its open record or list row says so). */
   #hasOriginal(id: CardId): void {
+    const origin = this.#originOfId(id);
+    if (origin !== undefined && origin !== "imported") throw new NoOriginalError();
+  }
+
+  /** The origin of card `id` from its open record or list row; undefined for an id the workspace doesn't list. */
+  #originOfId(id: CardId): Origin | undefined {
     const known = this.#open.get(id)?.record ?? this.#summaries.get(id);
-    if (known && originOf(known) !== "imported") throw new NoOriginalError();
+    return known && originOf(known);
   }
 
   async binaries(id: CardId): Promise<Binaries> {
@@ -226,10 +264,52 @@ export class Workspace {
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
-    const w: Working = { record, history: this.#parked.get(id) ?? new History(), reserved: new Set() };
+    const w: Working = { record, history: this.#parked.get(id) ?? this.#newHistory(), reserved: new Set() };
     this.#parked.delete(id);
     this.#open.set(id, w);
     return w;
+  }
+
+  #newHistory(): History {
+    return new History(HISTORY_CAP, this.#historyBytes);
+  }
+
+  /** Every undo history held: open cards' and parked ones. */
+  #histories(): Set<History> {
+    return new Set([...[...this.#open.values()].map((w) => w.history), ...this.#parked.values()]);
+  }
+
+  /** The estimated size of every undo history together (entryBytes), parked ones included (tests and diagnostics). */
+  get historyBytes(): number {
+    let total = 0;
+    for (const h of this.#histories()) total += h.bytes;
+    return total;
+  }
+
+  /**
+   * `current` just changed: mark it most recently used, then, while the histories together are over the budget,
+   * drop the oldest steps of the least recently used ones first; `current`'s newest step always stays.
+   */
+  #trimHistories(current: History): void {
+    this.#used.set(current, ++this.#tick);
+    let total = this.historyBytes;
+    if (total <= this.#historyBytes) return;
+    const others = [...this.#histories()].filter((h) => h !== current).sort((a, b) => (this.#used.get(a) ?? 0) - (this.#used.get(b) ?? 0));
+    for (const h of others) {
+      while (total > this.#historyBytes && h.bytes > 0) total -= h.dropOldest();
+      if (total <= this.#historyBytes) return;
+    }
+    while (total > this.#historyBytes) {
+      const freed = current.dropOldest(true);
+      if (freed === 0) return;
+      total -= freed;
+    }
+  }
+
+  /** How many times reload() has run; pass it as edit's `since` when an edit is queued, so a reload before it runs
+   * refuses it (CardReloadedError). */
+  get reloads(): number {
+    return this.#reloads;
   }
 
   async #require(id: CardId): Promise<Working> {
@@ -261,6 +341,7 @@ export class Workspace {
 
   /** Make `card` / `sidecar` the working copy, record `entry` for undo, and schedule the autosave. */
   #change(id: CardId, w: Working, card: JsonObject, sidecar: UpgradeSidecar | undefined, entry?: HistoryEntry): void {
+    if (this.#replacing.has(id)) throw new WorkspaceError("This card is being reset or restored; your change wasn't applied. Try again.");
     const current = this.#open.get(id);
     if (current === undefined) {
       // Evicted while this change was being made: `w` is still what is stored (only saved copies are evicted),
@@ -274,7 +355,10 @@ export class Workspace {
     const record = withUpgrade({ ...w.record, card }, sidecar);
     w.record = { ...record, summary: { ...record.summary, updatedAt: this.#now() } };
     this.#summaries.set(id, w.record.summary);
-    if (entry) w.history.push(entry);
+    if (entry) {
+      w.history.push(entry);
+      this.#trimHistories(w.history);
+    }
     this.#events.emit({ type: "cardChanged", id });
     this.#autosave.schedule(id);
   }
@@ -355,23 +439,49 @@ export class Workspace {
     return record.id;
   }
 
-  /** Apply `ops` to the working copy as one undoable step. A bad op throws and changes nothing. */
-  async edit(id: CardId, ops: PatchOp[], label: string): Promise<void> {
+  /**
+   * Apply `ops` to the working copy as one undoable step. A bad op throws and changes nothing. `since`: the value of
+   * `reloads` when the edit was queued; if reload() ran since, the edit throws CardReloadedError and changes nothing.
+   */
+  async edit(id: CardId, ops: PatchOp[], label: string, options: { since?: number } = {}): Promise<void> {
     this.#writable();
+    const stale = (): boolean => options.since !== undefined && options.since !== this.#reloads;
+    if (stale()) throw new CardReloadedError();
     const mine = structuredClone(ops);
     const w = await this.#require(id);
+    if (stale()) throw new CardReloadedError();
     const { doc, inverse } = applyWithInverse(w.record.card, mine);
     this.#change(id, w, doc, w.record.upgrade, { ops: mine, inverse, label, decisions: [] });
   }
 
+  /**
+   * Undo the step that is newest now. It runs after the card's queued operations (an in-flight picture replace or
+   * asset add), and still undoes the step that was newest when it was called, beneath any step those operations add
+   * (§3.1.4). Two undos called together undo the two newest steps. When both that step and a newer one replace the
+   * picture, they can't be reordered and the newest step is undone instead.
+   */
   async undo(id: CardId): Promise<boolean> {
     this.#writable();
-    if (!this.#open.has(id) && !this.#parked.has(id)) return false;
-    // After the card's asset operations (an in-flight picture replace), so the steps are undone in order.
-    return this.#exclusive(id, (w) => this.#undoNow(id, w));
+    const history = this.#open.get(id)?.history ?? this.#parked.get(id);
+    if (!history) return false;
+    const depth = this.#pendingUndos.get(id) ?? 0;
+    const target = history.peek(depth);
+    this.#pendingUndos.set(id, depth + 1);
+    try {
+      return await this.#exclusive(id, (w) => this.#undoNow(id, w, target));
+    } finally {
+      const n = (this.#pendingUndos.get(id) ?? 1) - 1;
+      if (n > 0) this.#pendingUndos.set(id, n);
+      else this.#pendingUndos.delete(id);
+    }
   }
 
-  async #undoNow(id: CardId, w: Working): Promise<boolean> {
+  async #undoNow(id: CardId, w: Working, target: HistoryEntry | undefined): Promise<boolean> {
+    if (!target) return false;
+    const above = w.history.above(target);
+    // Gone meanwhile (dropped from the budget, or the history was cleared): nothing left to undo.
+    if (!above) return false;
+    if (above.length > 0 && !(target.image && above.some((e) => e.image))) return this.#undoBeneath(id, w, target, above);
     const entry = w.history.undo();
     if (!entry) return false;
     if (entry.image) {
@@ -386,7 +496,41 @@ export class Workspace {
     }
     const sidecar = w.record.upgrade && withDecisionStates(w.record.upgrade, entry.decisions, "before");
     this.#change(id, w, applyPatch(w.record.card, entry.inverse), sidecar);
+    this.#used.set(w.history, ++this.#tick);
     if (entry.image) this.#pictureChanged(id, w, entry.image.before !== undefined);
+    return true;
+  }
+
+  /** Undo `target` beneath the newer steps `above`: they are taken back, `target` is undone, and they are applied
+   * again (their inverses recomputed). If they no longer apply, nothing changes and it throws. */
+  async #undoBeneath(id: CardId, w: Working, target: HistoryEntry, above: HistoryEntry[]): Promise<boolean> {
+    let card: JsonObject;
+    let rebased: HistoryEntry[];
+    let undone: HistoryEntry;
+    try {
+      let doc = w.record.card;
+      for (const e of [...above].reverse()) doc = applyPatch(doc, e.inverse);
+      doc = applyPatch(doc, target.inverse);
+      rebased = above.map((e) => {
+        const r = applyWithInverse(doc, e.ops);
+        doc = r.doc;
+        return { ...e, inverse: r.inverse };
+      });
+      // Redo must still apply on top of them.
+      undone = { ...target, inverse: applyWithInverse(doc, target.ops).inverse };
+      card = doc;
+    } catch {
+      throw new WorkspaceError(`"${target.label}" can't be undone under the changes made after it; nothing was undone.`);
+    }
+    if (target.image) {
+      this.#writesOpen();
+      await this.#store.putBinary(id, IMAGE_KEY, target.image.before);
+    }
+    const sidecar = w.record.upgrade && withDecisionStates(w.record.upgrade, target.decisions, "before");
+    this.#change(id, w, card, sidecar);
+    w.history.undoBeneath(target, rebased, undone);
+    this.#used.set(w.history, ++this.#tick);
+    if (target.image) this.#pictureChanged(id, w, target.image.before !== undefined);
     return true;
   }
 
@@ -410,6 +554,7 @@ export class Workspace {
     }
     const sidecar = w.record.upgrade && withDecisionStates(w.record.upgrade, entry.decisions, "after");
     this.#change(id, w, applyPatch(w.record.card, entry.ops), sidecar);
+    this.#used.set(w.history, ++this.#tick);
     if (entry.image) this.#pictureChanged(id, w, entry.image.after !== undefined);
     return true;
   }
@@ -662,7 +807,7 @@ export class Workspace {
     if (!sidecar) return;
     if (sidecar.pending.length) throw new Error(`${sidecar.pending.length} judgement(s) still need a decision.`);
     // The decisions can no longer be undone (there is no sidecar to restore), so the history goes too.
-    w.history = new History();
+    w.history = this.#newHistory();
     this.#change(id, w, w.record.card, undefined);
   }
 
@@ -670,6 +815,65 @@ export class Workspace {
   async decisionsFile(id: CardId): Promise<Uint8Array> {
     const w = await this.#require(id);
     return encodeDecisions(decisionsFileOf(w.record.upgrade));
+  }
+
+  /**
+   * Apply a decisions file (main §10.1, the CLI's --decisions format) to the cards `ids`. Only judgements still
+   * pending are touched, and only where the key matches (same step, same value, same place). Each changed card gets
+   * one undo step. Cards made in the editor, and cards no longer here, are skipped; a card that fails is left as it
+   * was and the others go on. A file that isn't JSON, isn't a decisions file or has another version throws
+   * DecisionsFileError before anything changes.
+   */
+  async applyDecisionsFile(ids: CardId[], bytes: Uint8Array): Promise<DecisionsApplied> {
+    this.#writable();
+    let json: unknown;
+    try {
+      json = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw new DecisionsFileError("the file is not JSON");
+    }
+    const { decisions } = parseDecisionsFile(json);
+    const total = Object.keys(decisions).length;
+    const landed = new Set<string>();
+    let cards = 0;
+    for (const id of ids) {
+      if (this.#originOfId(id) !== "imported") continue;
+      try {
+        const used = await this.#exclusive(id, async (w) => this.#applyDecisions(id, w, decisions));
+        if (used.length === 0) continue;
+        cards++;
+        for (const key of used) landed.add(key);
+      } catch {
+        // Removed or replaced meanwhile, or a decision that no longer applies: this card stays as it was.
+      }
+    }
+    return { applied: landed.size, total, cards, unmatched: total - landed.size };
+  }
+
+  /** Decide every pending judgement of the card whose key has a decision, as one undo step; the keys used. */
+  #applyDecisions(id: CardId, w: Working, decisions: Readonly<Record<string, Decision>>): string[] {
+    const sidecar = w.record.upgrade;
+    if (!sidecar) return [];
+    const pending = new Set(sidecar.pending);
+    const decided: { changeId: string; decision: Decision }[] = [];
+    const used: string[] = [];
+    const ops: PatchOp[] = [];
+    let doc = w.record.card;
+    for (const change of sidecar.report.changes) {
+      if (change.kind !== "judgement" || !pending.has(change.id)) continue;
+      const key = decisionKey(change);
+      if (!Object.hasOwn(decisions, key)) continue;
+      const decision = structuredClone(decisions[key]!);
+      // Built against the card as the earlier decisions leave it (core applyDecisions' rule).
+      const step = decision.kind === "reject" ? rejectOps(change) : decision.kind === "edit" ? editOps(doc, change, decision.value) : [];
+      doc = applyPatch(doc, step);
+      ops.push(...step);
+      decided.push({ changeId: change.id, decision });
+      used.push(key);
+    }
+    if (decided.length === 0) return [];
+    this.#decide(id, w, sidecar, decided, ops, "Apply decisions file");
+    return used;
   }
 
   async #original(id: CardId): Promise<OriginalRecord> {
@@ -702,19 +906,25 @@ export class Workspace {
     const record = { ...fresh.record, summary: { ...fresh.record.summary, imageRev: this.#nextImageRev(id) } };
     const lost = "The card was not reset.";
     await this.#mayWrite(lost);
-    await this.#autosave.flush(id);
-    // Removed while we waited: don't write or resurrect it.
-    if (removed()) return;
-    // The lifting and the flush take time: the lock may have moved on meanwhile.
-    await this.#mayWrite(lost);
-    if (removed()) return;
-    // No autosave of the old copy may land over the replacement while it is written.
-    this.#autosave.forget(id);
-    await this.#store.replaceCard(record, binaries);
+    // From here on no change may land on the old copy: its autosave could be written after the replacement.
+    this.#replacing.add(id);
+    try {
+      await this.#autosave.flush(id);
+      // Removed while we waited: don't write or resurrect it.
+      if (removed()) return;
+      // The lifting and the flush take time: the lock may have moved on meanwhile.
+      await this.#mayWrite(lost);
+      if (removed()) return;
+      // No autosave of the old copy may land over the replacement while it is written.
+      this.#autosave.forget(id);
+      await this.#store.replaceCard(record, binaries);
+    } finally {
+      this.#replacing.delete(id);
+    }
     if (removed()) return;
     this.#autosave.forget(id);
     this.#parked.delete(id);
-    this.#open.set(id, { record, history: new History(), reserved: new Set() });
+    this.#open.set(id, { record, history: this.#newHistory(), reserved: new Set() });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });
@@ -747,16 +957,18 @@ export class Workspace {
     this.#change(id, w, doc, w.record.upgrade, { ops, inverse, label: "Take from re-upgrade", decisions: [] });
   }
 
-  async #exportItem(id: CardId): Promise<ExportItem | undefined> {
+  /** The export item of card `id` (undefined when it or its original is gone); `stored`: its binaries, when the caller
+   * has read them already. */
+  async #exportItem(id: CardId, stored?: Binaries): Promise<ExportItem | undefined> {
     const w = await this.#working(id);
     if (!w) return undefined;
     const origin = originOf(w.record);
     if (origin !== "imported") {
-      return { id, name: w.record.summary.name || "Untitled", kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, await this.#store.getBinaries(id)), original: undefined, origin };
+      return { id, name: w.record.summary.name || "Untitled", kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, stored ?? (await this.#store.getBinaries(id))), original: undefined, origin };
     }
     const original = await this.#store.getOriginal(id);
     if (!original) return undefined;
-    return { id, name: w.record.summary.name || original.fileName, kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, await this.#store.getBinaries(id)), original };
+    return { id, name: w.record.summary.name || original.fileName, kind: w.record.kind, card: w.record.card, binaries: withoutReleased(w.record, stored ?? (await this.#store.getBinaries(id))), original };
   }
 
   /** V4 files for `ids`: exportCards with target "v4" (kept for its callers). */
@@ -789,9 +1001,11 @@ export class Workspace {
    */
   async previewExport(id: CardId, options: { format: OutputFormat; target: Target; provenance?: boolean; v4Only?: "keep" | "drop" }): Promise<Change[]> {
     const w = await this.#require(id);
-    const item = await this.#exportItem(id);
+    // Read once: the released losses and the item come from the same binaries.
+    const stored = await this.#store.getBinaries(id);
+    const item = await this.#exportItem(id, stored);
     if (!item) throw new Error(`no card ${id}`);
-    return [...releasedLosses(w.record, await this.#store.getBinaries(id)), ...previewChanges(item, { ...options, provenance: options.provenance ?? false })];
+    return [...releasedLosses(w.record, stored), ...previewChanges(item, { ...options, provenance: options.provenance ?? false })];
   }
 
   /** Every card (working copy, original, binaries) as one zip (spec §4.4). */
@@ -847,13 +1061,19 @@ export class Workspace {
             const replacement = card;
             await this.#queued(id, async () => {
               await this.#mayWrite(stopped());
-              // An autosave of the old working copy must land before the replacement, never after it.
-              await this.#autosave.flush(id);
-              await this.#mayWrite(stopped());
-              this.#autosave.forget(id);
-              // New binaries under the same id: the thumbnail must load them.
-              card = { ...replacement, record: { ...replacement.record, summary: { ...replacement.record.summary, imageRev: this.#nextImageRev(id) } } };
-              await this.#store.putCard(card);
+              // From here on no change may land on the old copy (its autosave could follow the replacement).
+              this.#replacing.add(id);
+              try {
+                // An autosave of the old working copy must land before the replacement, never after it.
+                await this.#autosave.flush(id);
+                await this.#mayWrite(stopped());
+                this.#autosave.forget(id);
+                // New binaries under the same id: the thumbnail must load them.
+                card = { ...replacement, record: { ...replacement.record, summary: { ...replacement.record.summary, imageRev: this.#nextImageRev(id) } } };
+                await this.#store.putCard(card);
+              } finally {
+                this.#replacing.delete(id);
+              }
               // The stored card is replaced: drop the working copy, its unsaved edits and its history.
               this.#autosave.forget(id);
               this.#open.delete(id);
@@ -861,8 +1081,12 @@ export class Workspace {
               this.#removals.set(id, (this.#removals.get(id) ?? 0) + 1);
             });
           } else {
+            // An operation still queued for a card that had this id (removed since) must not run on the new one.
+            this.#removals.set(card.record.id, (this.#removals.get(card.record.id) ?? 0) + 1);
             await this.#store.putCard(card);
           }
+          // A fresh queue: operations on the restored card never wait for ones queued for the old one (they stop).
+          this.#queues.delete(card.record.id);
         } catch (e) {
           if (e instanceof NotEditorError || e instanceof LockWaitError) throw e;
           result.failed.push({ fileName: card.original?.fileName ?? `cards/${id}`, reason: `The workspace couldn't store it: ${message(e)}` });
@@ -900,7 +1124,9 @@ export class Workspace {
    * Emits listChanged, and cardChanged for each card that was open.
    */
   async reload(): Promise<void> {
-    // Synchronous up to the first await: nothing stale can be written once reload() has been called.
+    // Synchronous up to the first await: nothing stale can be written once reload() has been called, and an edit
+    // queued before it (an older `since`) is refused.
+    this.#reloads++;
     const ids = [...this.#open.keys()];
     for (const id of ids) this.#autosave.forget(id);
     this.#open.clear();

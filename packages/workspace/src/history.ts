@@ -27,8 +27,10 @@ export interface HistoryEntry {
 export const HISTORY_CAP = 500;
 
 /**
- * The most undo + redo history one card keeps, by entryBytes() (64 MiB, text and pictures). Past it the oldest entries go, but the
- * newest one always stays, however large, so the last change can be undone.
+ * The most undo + redo history the workspace keeps, by entryBytes() (64 MiB, text and pictures), counting every
+ * card's history, including those of cards set aside to save memory (Workspace evictIdle). Past it the oldest steps
+ * of the least recently used card go first; the newest step always stays, however large, so the last change can be
+ * undone. One History alone is bounded by it too.
  */
 export const HISTORY_BYTES = 64 * 1024 * 1024;
 
@@ -99,17 +101,65 @@ export class History {
     const bytes = entryBytes(entry) - shared;
     this.#undo.push({ entry, bytes });
     this.#bytes += bytes;
-    while (this.#undo.length > this.#cap || (this.#bytes > this.#maxBytes && this.#undo.length > 1)) {
-      const gone = this.#undo.shift()!;
-      this.#bytes -= gone.bytes;
-      // The next step may share its `before` with the buffer that just left: it keeps it alive, so it counts it now.
-      const next = this.#undo[0];
-      const kept = gone.entry.image?.after;
-      if (next && kept !== undefined && next.entry.image?.before === kept) {
-        next.bytes += kept.byteLength;
-        this.#bytes += kept.byteLength;
-      }
+    while (this.#undo.length > this.#cap || (this.#bytes > this.#maxBytes && this.#undo.length > 1)) this.#shiftUndo();
+  }
+
+  /** Drop the oldest undo step; returns how many bytes that freed. */
+  #shiftUndo(): number {
+    const gone = this.#undo.shift()!;
+    let freed = gone.bytes;
+    // The next step may share its `before` with the buffer that just left: it keeps it alive, so it counts it now.
+    const next = this.#undo[0];
+    const kept = gone.entry.image?.after;
+    if (next && kept !== undefined && next.entry.image?.before === kept) {
+      next.bytes += kept.byteLength;
+      freed -= kept.byteLength;
     }
+    this.#bytes -= freed;
+    return freed;
+  }
+
+  /**
+   * Drop this card's oldest step (the workspace budget's trimming): its oldest undo step, or with none left, the redo
+   * step farthest from the card. With `keepNewest`, the newest undo step is never dropped. Returns the bytes freed
+   * (0 when nothing could go).
+   */
+  dropOldest(keepNewest = false): number {
+    if (this.#undo.length > (keepNewest ? 1 : 0)) return this.#shiftUndo();
+    if (this.#redo.length === 0) return 0;
+    const gone = this.#redo.shift()!;
+    this.#bytes -= gone.bytes;
+    return gone.bytes;
+  }
+
+  /** The undo step `depth` steps below the newest one (0: the newest), or undefined. */
+  peek(depth: number): HistoryEntry | undefined {
+    return this.#undo[this.#undo.length - 1 - depth]?.entry;
+  }
+
+  /** The undo steps newer than `entry`, oldest first; undefined when `entry` is not an undo step (any more). */
+  above(entry: HistoryEntry): HistoryEntry[] | undefined {
+    const i = this.#undo.findIndex((s) => s.entry === entry);
+    return i < 0 ? undefined : this.#undo.slice(i + 1).map((s) => s.entry);
+  }
+
+  /**
+   * Undo `entry` beneath newer steps (undo pressed while an operation was adding one): `entry` and every step above it
+   * leave the undo stack, `rebased` (those newer steps as they apply without `entry`) go back on it, and `undone`
+   * (`entry` as it now redoes) goes on the redo stack.
+   */
+  undoBeneath(entry: HistoryEntry, rebased: HistoryEntry[], undone: HistoryEntry): void {
+    const i = this.#undo.findIndex((s) => s.entry === entry);
+    if (i < 0) throw new Error("That step is no longer in the undo history.");
+    for (const gone of this.#undo.splice(i)) this.#bytes -= gone.bytes;
+    for (const e of rebased) {
+      const bytes = entryBytes(e);
+      this.#undo.push({ entry: e, bytes });
+      this.#bytes += bytes;
+    }
+    const bytes = entryBytes(undone);
+    this.#redo.push({ entry: undone, bytes });
+    this.#bytes += bytes;
   }
 
   /** The newest step that can be undone, without undoing it. */
