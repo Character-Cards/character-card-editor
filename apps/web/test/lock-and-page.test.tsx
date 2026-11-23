@@ -3,11 +3,13 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { pointer, textChunk, writeChunks } from "@ccedit/core";
-import { EditorLock, MemoryStore, Workspace, readBackup, type LockChannel, type LockState } from "@ccedit/workspace";
+import { EditorLock, MemoryStore, Workspace, readBackup, type CardRecord, type LockChannel, type LockState } from "@ccedit/workspace";
 import { App } from "../src/App.tsx";
 import { BackupMenu } from "../src/backup/BackupMenu.tsx";
 import { FlushErrorBanner } from "../src/banners/FlushErrorBanner.tsx";
 import { LockNotice } from "../src/banners/LockNotice.tsx";
+import { UNSAVED_UPDATE, UpdateBanner } from "../src/banners/UpdateBanner.tsx";
+import { offerUpdate, resetPwaState } from "../src/sw/updates.ts";
 import { download } from "../src/download.ts";
 import { CharacterTab } from "../src/editor/CharacterTab.tsx";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
@@ -155,6 +157,57 @@ describe("a stalled editor checks instead of giving up (I1)", () => {
     await act(async () => { await wsA.flush(); });
     expect(nameIn((await store.getRecord(id))!.card)).toBe("From B");
     expect(nameIn((await wsA.card(id))!.card)).toBe("From B"); // A re-read the store
+  });
+});
+
+describe("the update banner's Reload while the lock is checking or the store fails (final review I1)", () => {
+  afterEach(() => act(() => resetPwaState()));
+
+  test("a tab that is checking waits for the check, then saves its pending edit before it activates", async () => {
+    const store = new MemoryStore();
+    const ws = await Workspace.open({ store, autosaveMs: 60_000 });
+    const id = await importCard(ws, MINIMAL, "minimal.json");
+    const clock = { t: 1000 };
+    const { lock, tick } = manualLock(hub()(), clock, "a");
+    render(<WorkspaceProvider workspace={ws} lock={lock}><Probe /><UpdateBanner /></WorkspaceProvider>);
+    await tick(4);
+    await ws.edit(id, [{ op: "replace", path: NAME, value: "Edited" }], "Rename");
+    clock.t += 600;
+    await tick(); // stalled: checking
+    expect(screen.getByTestId("probe").textContent).toBe("checking:true");
+    let unsavedAtActivate: number | undefined;
+    const activate = vi.fn(() => { unsavedAtActivate = ws.unsaved().length; });
+    act(() => offerUpdate(activate));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Reload" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(activate).not.toHaveBeenCalled(); // nothing activates while the check runs
+    await tick(3); // the check ends: still the editor
+    await waitFor(() => expect(activate).toHaveBeenCalledTimes(1));
+    const savedName = nameIn((await store.getRecord(id))!.card);
+    expect(unsavedAtActivate).toBe(0);
+    expect(savedName).toBe("Edited");
+  });
+
+  test("when the writes fail and edits stay unsaved, Reload refuses and doesn't activate", async () => {
+    class FailingStore extends MemoryStore {
+      failing = false;
+      override async putRecord(record: CardRecord): Promise<void> {
+        if (this.failing) throw new Error("disk full");
+        return super.putRecord(record);
+      }
+    }
+    const store = new FailingStore();
+    const ws = await Workspace.open({ store, autosaveMs: 60_000 });
+    const id = await importCard(ws, MINIMAL, "minimal.json");
+    await renderWithWorkspace(ws, <UpdateBanner />);
+    await ws.edit(id, [{ op: "replace", path: NAME, value: "Edited" }], "Rename");
+    store.failing = true;
+    const activate = vi.fn();
+    act(() => offerUpdate(activate));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Reload" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(new RegExp(`${UNSAVED_UPDATE.slice(0, 20)}|disk full`));
+    expect(ws.unsaved().length).toBeGreaterThan(0);
+    expect(activate).not.toHaveBeenCalled();
   });
 });
 

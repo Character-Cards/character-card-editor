@@ -177,9 +177,9 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   that it was made in the editor instead of a source file name.
 - **Export** offers the target as well as the format. PNG and CHARX default to V4 + V3.1; JSON to V4. Before you
   confirm, the dialog lists each card's down-conversion changes (what V3.1 keeps under `extensions.ccedit.v4`, or
-  drops when you choose **Drop it**). PNG needs a main picture: a card without one (a new card, an imported JSON
-  card) has PNG disabled with "Add a main picture in Assets to export as PNG", and JSON (V4) is chosen; CHARX
-  stays available. To add one, use **Replace file…** on the main icon in Assets.
+  drops when you choose **Drop it**). PNG needs a main picture or an embedded main icon: a card with neither (a new
+  card, an imported JSON card) has PNG disabled with "Add a main picture in Assets to export as PNG", and JSON
+  (V4) is chosen; CHARX stays available. To add one, use **Replace file…** on the main icon in Assets.
 - **Apply decisions file…** (Review panel) reads a decisions file, the one **Export decisions** writes and
   `ccedit upgrade --decisions` takes, and applies it to this card or to every imported card. Only judgements still
   pending are decided, and only where the same step met the same value at the same place; each changed card gets

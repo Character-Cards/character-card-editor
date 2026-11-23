@@ -13,7 +13,7 @@ export const UNSAVED_UPDATE = "Some changes couldn't be saved, so the editor did
 export function UpdateBanner() {
   const activate = useUpdate();
   const workspace = useWorkspace();
-  const { readOnly, settled } = useLock();
+  const { settled } = useLock();
   const { flush } = useFlushRegistry();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -22,12 +22,13 @@ export function UpdateBanner() {
     setBusy(true);
     setError(undefined);
     try {
-      if (!readOnly) {
+      // Wait for the lock first: `readOnly` is also true while a stalled tab is "checking", and that tab may still
+      // be the editor with unsaved work.
+      const state = await settled();
+      if (state === "editor" && !workspace.readOnly) {
         await flush();
-        if ((await settled()) === "editor") {
-          await workspace.flush();
-          if (workspace.unsaved().length > 0) throw new Error(UNSAVED_UPDATE);
-        }
+        await workspace.flush();
+        if (workspace.unsaved().length > 0) throw new Error(UNSAVED_UPDATE);
       }
       activate();
     } catch (e) {
