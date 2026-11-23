@@ -65,8 +65,9 @@ packages/core/          pure TypeScript; no DOM, no Node APIs; runs in browser, 
   src/                  json.ts, patch.ts, model.ts, recorder.ts, text.ts, decorators.ts, errors.ts, detect.ts, assets.ts
   src/container/        png.ts (tEXt read/write, APNG-safe), unpack.ts (JSON, PNG/APNG, CHARX)
   src/lift/             lift.ts runs the steps in order (§5); card.ts, book.ts, entry.ts, pov.ts, appendix-f-*.ts; file.ts
-  src/validate/         schema.ts (Ajv), lint.ts, index.ts
-  src/write/            write.ts: serialize to each container
+  src/validate/         schema.ts (Ajv), lint.ts (RULES), rules/<rule-id>.ts (one file per lint rule), index.ts
+  src/down/             down.ts (v4AsV3, §7.2), appendix-f.ts
+  src/write/            write.ts: serialize to each container (writeV4, writeCard with targets)
 packages/cli/           Node bin `ccedit`, imports only @ccedit/core
 apps/web/               React app, imports only @ccedit/core
 fixtures/
@@ -347,7 +348,7 @@ Validation runs on the V4 card after every change (debounced 300 ms in the web a
 | `decorator-in-translation` | warning | 8.6 | remove from the translated content |
 | `stale-translation` | warning | 6.5, 8.6 | none ("mark up to date" is a separate action) |
 | `legacy-placeholder`: `<BOT>`, `<CHAR>`, `<USER>` | warning | 13.2 | rewrite |
-| `duplicate-standard-extension`: a standard value repeated in `extensions` | info | 3.2 | remove from `extensions` |
+| `duplicate-standard-extension`: a standard value repeated in `extensions` | info | 3.5 | remove from `extensions` |
 | `entry-id-missing-or-duplicate` | error | 8.2 | assign |
 | `main-icon-count` | error | 7.4 | none |
 | `asset-rating-exceeds-card` | warning | 7.8 | raise the card's rating |

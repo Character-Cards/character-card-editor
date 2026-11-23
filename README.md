@@ -1,13 +1,15 @@
 # ccedit: character card editor and upgrader
 
 Reads character cards in every form in use (V1, V2, V3, V3 with 3.1's keys, V4; JSON, PNG/APNG, CHARX), upgrades
-them to Card V4 with a record of every change, validates them, and writes V4 JSON, PNG or CHARX.
+them to Card V4 with a record of every change, validates them, and writes them as V4, as V3.1, or as V4 with a V3.1
+companion, in JSON, PNG or CHARX.
 
-**Your original files are never changed.** Every output is a new file named `<name>.v4.<ext>`. Before writing
-anything, ccedit checks every output path and refuses the whole run if one would be, replace, or write through a
-link to an input. No option turns this off.
+**Your original files are never changed.** Every output is a new file named `<name>.<target>.<ext>`
+(`kaylee.v4.json`, `kaylee.v4+v31.png`, `kaylee.v31.json`). Before writing anything, ccedit checks every output path
+and refuses the whole run if one would be, replace, or write through a link to an input. No option turns this off.
 
-Phase 1 is the core library and the command line; phase 2 adds a browser editor over the same core (see Web editor).
+Phase 1 is the core library and the command line; phase 2 adds a browser editor over the same core (see Web editor);
+phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining editor tabs and the full lint set.
 
 ## Build
 
@@ -28,8 +30,11 @@ command, define a shell alias such as `alias ccedit="node $PWD/packages/cli/dist
 ```sh
 ccedit inspect  <file|dir>… [--json] [-r]
 ccedit validate <file|dir>… [--json] [-r]
-ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--guesses fail|accept|reject]
+ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--target v4|v4+v31|v31]
+                [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject]
                 [--report out.json|out.md] [--no-provenance] [-r] [--force]
+ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx]
+                [--v4-only keep|drop] [--report out.json|out.md] [--no-provenance] [-r] [--force]
 ```
 
 - **inspect** shows each file's container, the card payloads inside (and which one is read), its form, and how
@@ -37,9 +42,33 @@ ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--guesses
 - **validate** checks V4 files, as they are, against the Card V4 schema and the lint rules.
 - **upgrade** lifts each card to V4 and writes it to `-o <dir>` (created if missing, and may be the inputs' own
   folder, since outputs never share a name with their source). `--format same` (the default) keeps the input's
-  container, except that an `.apng` input is written as `.v4.png`; lorebooks are always written as JSON.
-  `--target v4` is the only target in phase 1 (`--target` is refused for anything else), and `--decisions` is
-  refused in phase 1.
+  container, except that an `.apng` input is written as PNG; lorebooks are always written as JSON.
+- **Targets** (`--target`, for `upgrade` and `export`):
+  - `v4`: Card V4 only (a PNG gets a `ccv4` chunk; a CHARX gets `card_v4.json`).
+  - `v4+v31`: V4 with a V3.1 companion for readers that know only V3 (a PNG gets a `ccv4` and a `ccv3` chunk; a
+    CHARX gets `card_v4.json` and `card.json`). The companion is made afresh from the V4 card on every write. JSON
+    has no companion form: `v4+v31` with JSON fails that card and says to use `v4` or `v31`.
+  - `v31`: V3.1 only (a PNG gets a `ccv3` chunk; a CHARX gets `card.json`; JSON is the V3 document).
+  - The default is `v4+v31` for PNG and CHARX and `v4` for JSON, chosen per card from the format it is written in.
+    Lorebooks are written as V4 or V3.1 JSON.
+- **What V3.1 can't carry** (`--v4-only`, with `v4+v31` and `v31`): V4 fields with a 3.1 key go back to
+  `extensions`; fields with no place in V3 (`content_warnings`, `appearance`, `voice`, asset `alt` and `license`,
+  lorebook translations, scripts that SillyTavern's form can't hold exactly, …) are kept under
+  `extensions.ccedit.v4`, keyed by their V4 JSON Pointer, with `keep` (the default), and are listed as `info`
+  changes; upgrading such a file again restores them. With `drop` they are left out and listed as losses.
+- **Scripts are written in SillyTavern's form only** (`extensions.regex_scripts`), and only when reading that form
+  back gives exactly the same script; anything else (translation targets, a `lang`, replacements SillyTavern reads
+  differently, unknown keys) is kept under `extensions.ccedit.v4`. They are never written in RisuAI's form as well,
+  because reading both forms would bring each script back twice. `variables` become RisuAI `defaultVariables`.
+- **export** reads V4 cards only and writes the chosen target without lifting anything. A non-V4 file named as an
+  operand fails ("not a V4 card; run ccedit upgrade"); one found by expanding a directory is skipped with one line
+  and listed in the report. When expanding directories, export skips earlier ccedit outputs only of the target it
+  is writing (so `export lib -o lib` can turn `kaylee.v4.png` into `kaylee.v4+v31.png`). It shares `upgrade`'s
+  never-overwrite checks, collision handling and report.
+- **`--decisions <file.json>`** (`upgrade`) replays a decisions file, the one the web editor's **Export decisions**
+  writes (`{ "tool": "ccedit", "version": 1, "decisions": … }`), before `--guesses` handles whatever is left. A
+  decision that matches no change on a card is listed as "not applied" in the report. A missing or malformed file
+  fails the run before anything is written.
 - `-r` reads directories recursively; without it, only the files directly inside are read.
 - Inputs are files and directories. There is no built-in glob: patterns such as `cards/*.png` are expanded by your
   shell. On Windows `cmd`, which doesn't expand them, pass directories instead.
@@ -49,9 +78,12 @@ ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--guesses
   `Alice.png` and `Alice.json` with `--format json`), those two fail, naming both, and the rest are written.
 - Earlier ccedit outputs found in a directory are skipped, not upgraded again (one line each), so
   `upgrade lib -o lib` can be re-run with `--force` to replace its earlier outputs. A file counts as one only when
-  it is named like an output (`<name>.v4.json`, `.v4.png`, `.v4.charx`) and carries `extensions.ccedit.source`; a
-  renamed earlier output is upgraded like any other card. A file you name directly is always treated as an input,
-  and protected as one.
+  it is named like an output of any target (`<name>.v4.<ext>`, `<name>.v4+v31.<ext>`, `<name>.v31.<ext>`) and
+  carries `extensions.ccedit.source` (in its V4 payload, or its V3 payload for a pure V3.1 file); a renamed earlier
+  output is upgraded like any other card. A file you name directly is always treated as an input,
+  and protected as one. A directory scan skips a file only when its name matches the file name its provenance
+  records (a copy renamed to look like an output is upgraded). The `--decisions` file is guarded as an input too:
+  no output may be, replace or write through it.
 
 Exit codes:
 
@@ -60,6 +92,8 @@ Exit codes:
 | `0` | success |
 | `1` | an error: an unreadable file, a failed write, a schema error, a refused run, or "no card files found" |
 | `2` | `upgrade` only: one or more cards were skipped because they need review (judgements) |
+
+`export` never exits 2: it decides nothing.
 
 A problem with one file is reported and the run continues with the others; the exit code reflects the worst
 outcome.
@@ -88,13 +122,15 @@ converter version), unless you pass `--no-provenance`.
 ### Behaviours to know
 
 - `--force` replaces only earlier ccedit outputs: files carrying `extensions.ccedit.source`, and ccedit
-  reports. Outputs written with `--no-provenance` therefore can't be force-replaced later. `--force` never
-  applies to inputs.
+  reports. Outputs written with `--no-provenance` therefore can't be force-replaced later. `--force` replaces an
+  earlier output only when its provenance names the same input file as this run's; an output of another input is
+  refused. `--force` never applies to inputs.
 - Without `--force`, an existing output stops the run, and outputs are created by linking an exclusive temporary
   file into place, never by a replacing write. On a filesystem without hard links an exclusive copy is used
   instead; where neither works, that card fails with a message saying so.
-- **PNG output carries only the `ccv4` chunk.** Readers that know only V2/V3 (for example SillyTavern) will not
-  import an upgraded PNG until the V4 + V3.1 companion target ships in phase 3. Keep the originals for them.
+- **No `chara` backfill.** ccedit never writes a V2 `chara` chunk. A PNG written as `v4+v31` or `v31` carries
+  `ccv3`, which current SillyTavern and RisuAI read; SillyTavern builds that read only `chara` will not see the card
+  at all. Keep the originals for them.
 - **Most real SillyTavern regex scripts stay unconverted.** A script with `runOnEdit: true` has no V4 equivalent
   (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
 - Differences between this converter and the Python reference that were accepted on purpose are listed in
@@ -103,8 +139,31 @@ converter version), unless you pass `--no-provenance`.
 ## Web editor
 
 `apps/web` is a browser editor over the same core. Import cards (drop them anywhere, use **Import**, or paste
-JSON), review each upgrade's judgements and losses, edit the card as V4 (Character, Greetings, Lorebook with
-decorator controls, Raw JSON, Original), see validation problems as you type, and export V4 JSON, PNG or CHARX.
+JSON), review each upgrade's judgements and losses, edit the card as V4, see validation problems as you type, and
+export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
+
+The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator controls, per-entry translations),
+**Assets** (previews, add, replace, remove, reorder, main icon), **Scripts** (each with a **Test** panel),
+**Variables**, **Locales** (translations, with a marker when a translation is older than its base text, and
+**Mark as up to date**), **Meta & rating** (rating, content warnings, license, point of view, voice, appearance,
+and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**.
+
+- A newly typed licence URL must be `https` and needs an id. Variables whose value is not text are shown read-only
+  in the Variables tab (edit them in Raw JSON).
+- A translation is **stale** whenever a fingerprint that differs from its base text exists (V4 §6.5), even when the
+  translation is empty. The book-level localizations (the lorebook's own name and description) get no stale markers
+  and no lint.
+
+- **Export** offers the target as well as the format. PNG and CHARX default to V4 + V3.1; JSON to V4. Before you
+  confirm, the dialog lists each card's down-conversion changes (what V3.1 keeps under `extensions.ccedit.v4`, or
+  drops when you choose **Drop it**).
+- **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
+  icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements) in a
+  background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
+- **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
+  a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
+  characters and the whole reply at 200,000 (output, match text and groups, at most 20 groups per match). Patterns
+  are never run anywhere else: the core only compiles them to report invalid ones.
 
 ### Build and open
 
@@ -125,16 +184,21 @@ pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.htm
 
 - Cards, their review state, their pictures and the exact bytes of every imported file are kept in the browser's
   IndexedDB on your machine. Nothing is uploaded anywhere: the page's Content Security Policy lets it load only its
-  own files (the offline file needs inline scripts but blocks every network request), so even a stray request would be refused by the browser.
+  own files (the offline file needs inline scripts, and starts its Workers from `blob:` URLs, but blocks every
+  network request), so even a stray request would be refused by the browser.
 - Edits save automatically (a few hundred milliseconds after you stop). Undo and redo (Ctrl/Cmd+Z,
-  Ctrl/Cmd+Shift+Z) work per card for the session.
+  Ctrl/Cmd+Shift+Z) work per card for the session, up to 500 steps or 64 MiB of history per card (text and pictures, each picture counted once), whichever
+  comes first (the oldest steps go first). Cards you are not looking at are dropped from memory once saved and read
+  back when you open them again; their undo history stays.
 - **Finish review** clears that card's undo history, and asks first. **Reset** discards the edits made since import
   and clears undo, and asks first. The imported original is kept and never changed.
 - Browsers keep one shared storage area for all pages opened from `file://`, so another local HTML file could read
   it. If that matters, use the static folder from a server instead.
 - **Memory mode:** if the browser won't let the editor store data (some private windows, some `file://` setups), it
   says so in a banner that stays up: "This browser won't let the editor keep data here. Nothing survives a reload —
-  use Back up workspace." Everything works, but only until the tab closes.
+  use Back up workspace." The banner also says why: no IndexedDB, a refused test write, a database that wouldn't
+  open, or one that couldn't be upgraded to this version (it is left as it was). Everything works, but only until
+  the tab closes.
 - Browsers may clear stored data under storage pressure even outside memory mode. Back up.
 
 ### Back up and restore
@@ -144,16 +208,21 @@ pnpm build:offline   # one self-contained file: apps/web/dist-offline/ccedit.htm
 - **Restore…** adds the cards of such a zip to the workspace. A card whose id is already there asks: **Replace** it,
   or **Keep both** (the restored copy gets a new id). Dismissing that question skips the card, and the result
   reports it as cancelled. A backup from a newer version of the editor is refused with a message.
+- Restore checks what it reads instead of trusting it: each card's list entry (name, error and pending counts,
+  picture) is worked out again from the card, and a card whose review data has the wrong shape fails on its own
+  with the reason.
 
 ### Never write-back
 
 The editor never asks for write access to any file, so it cannot change an imported original. Every export is an
-ordinary browser download under a new name: `<name>.v4.<ext>` (a lorebook is always `.v4.json`; an `.apng` becomes
-`.v4.png`), and several cards at once download as one `ccedit-export.zip`. **Download original** on the Original tab
-gives back the imported bytes unchanged. A test scans the built app and the sources for file-writing browser APIs
+ordinary browser download under a new name: `<name>.<target>.<ext>` (`.v4.`, `.v4+v31.` or `.v31.`; a lorebook is
+always JSON; an `.apng` is written as PNG), and several cards at once download as one `ccedit-export.zip`. Removing
+an asset on the Assets tab never touches the imported file. **Download original** on the Original tab gives back the
+imported bytes unchanged. A test scans the built app and the sources for file-writing browser APIs
 (`showSaveFilePicker`, `createWritable`, `showDirectoryPicker`, `showOpenFilePicker`) and fails if any appears.
 
-PNG output carries only the V4 chunk, so apps that read only V2 or V3 cards will not read it until phase 3.
+As on the command line, no V2 `chara` chunk is written: SillyTavern builds that read only `chara` won't see an
+exported PNG.
 
 ### One editing tab
 
@@ -161,9 +230,13 @@ Only one tab edits at a time. Another tab of the editor is read-only and shows a
 hand-over blocks typing in the first tab, saves its pending typing, then gives the other tab the lock. A tab that
 was busy or suspended for a few seconds (a large backup, a sleeping laptop) does not give up at once: it blocks
 typing, writes nothing, and checks whether another tab took over meanwhile. If none did, it goes on editing with
-nothing lost; if one did, it discards its unsaved typing (the other tab's edits are newer) and reloads. A read-only
-tab exports and backs up what is stored, so it includes the editing tab's saved changes. Closing or reloading the
-page while typing or a save is still pending asks first.
+nothing lost; if one did, it discards its unsaved typing (the other tab's edits are newer), says "Unsaved changes
+from before the pause were not kept", and reloads. Backup and export started during that check wait for it to end.
+A restore or reset checks before each write that this tab is still the editor; if another tab took over meanwhile
+(a long restore can stall the tab), it stops with a message saying how far it got, and an open "This card is already
+here" question closes. A read-only tab exports and backs up what is stored, so it includes the editing tab's saved
+changes. Closing or reloading the page saves pending typing and autosaves first, then hands the lock on; leaving
+while typing or a save is still pending asks first.
 
 ### Browsers
 
@@ -171,10 +244,10 @@ Current and previous Chrome/Edge and Firefox, desktop. The Playwright suite runs
 (`pnpm e2e`, after `pnpm exec playwright install chromium firefox` once). Safari is not
 tested, and not blocked.
 
-### Not in the editor yet (phase 3)
+### Not in the editor
 
-V3.1 down-conversion and companion export, reading a decisions file back (writing one works: **Export decisions**
-in the Review panel), and the Assets, Scripts, Variables, Locales and Meta & rating tabs.
+Reading a decisions file back in: replay one with `ccedit upgrade --decisions` instead. (Writing one works:
+**Export decisions** in the Review panel.)
 
 ## Layout
 
@@ -185,21 +258,25 @@ packages/core/src/
   decorator-table.ts           the known decorators of V4 §9.3 (argument shapes, values, order rule)
   decorator-run.ts             parseRun / serializeRun: a content's leading @@ run, raw lines kept byte for byte
   diff.ts                      diff / takeDiff (re-upgrade)
-  names.ts                     output names <base>.v4.<ext> (CLI and web)
+  names.ts                     output names <base>.<target>.<ext>, OUTPUT_TARGETS (CLI and web)
+  down/                        down.ts (v4AsV3: V4 → V3.1, CHANGES_V4 §12), appendix-f.ts (scripts back to
+                               SillyTavern's form)
   container/                   png.ts (tEXt, APNG-safe), unpack.ts (JSON, PNG/APNG, CHARX)
   lift/                        lift.ts runs the steps; namespace.ts, card.ts, book.ts, entry.ts, pov.ts,
                                appendix-f-card.ts, appendix-f-entries.ts; file.ts (liftFile, applyGuesses)
-  validate/                    index.ts (validate), schema.ts, lint.ts, schemas.generated.ts and
-                               validators.generated.ts (generated)
-  write/write.ts               writeV4
+  validate/                    index.ts (validate), schema.ts, lint.ts (RULES), rules/<rule-id>.ts (one file per lint
+                               rule), schemas.generated.ts and validators.generated.ts (generated)
+  write/write.ts               writeV4, writeCard (targets v4, v4+v31, v31), defaultTarget
   index.ts                     the public API; the core has no DOM and no Node APIs
 packages/core/test/            unit, golden and property tests; helpers/ holds shared test builders
-packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts, report.ts, commands/{inspect,validate,upgrade}.ts
+packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts, report.ts,
+                               commands/{inspect,validate,upgrade,export}.ts
 packages/cli/test/             end-to-end tests on temp directories; helpers.ts
 packages/workspace/src/        the editor's behaviour without a DOM: stores (IndexedDB, memory), import, edits and
                                undo, review, original operations, export, backup/restore, the editing-tab lock
-apps/web/                      React UI: src/ (components), test/ (jsdom component tests, no-write-back and CSP
-                               checks), e2e/ (Playwright), vite.config.ts and vite.offline.config.ts
+apps/web/                      React UI: src/ (components; the validation and pattern-tester Workers), test/ (jsdom
+                               component tests, no-write-back and CSP checks), e2e/ (Playwright),
+                               vite.config.ts and vite.offline.config.ts
 fixtures/golden/               inputs/, expected/ (from the Python converter), MANIFEST.json, DIFFERENCES.md,
                                fingerprint-texts.json
 schemas/                       vendored V4 JSON Schemas
@@ -219,13 +296,9 @@ variable, else `../chatbot`. Nothing in chatbot is ever written.
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
 Playwright suite too).
 
-## Later phases
-
-- **Phase 3, completeness:** V3.1 down-conversion and companion output, `ccedit export`, `--decisions` replay and
-  reading a decisions file back in the editor, the remaining editor tabs (Assets, Scripts, Variables, Locales,
-  Meta & rating), the full lint set, and the script pattern tester.
-
 ## Specs
 
 - Design: `docs/superpowers/specs/2026-11-22-character-card-editor-design.md`
+- Web editor (phase 2): `docs/superpowers/specs/2026-11-22-ccedit-phase2-web-design.md`
+- V3.1 output and editor completeness (phase 3): `docs/superpowers/specs/2026-11-23-ccedit-phase3-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`

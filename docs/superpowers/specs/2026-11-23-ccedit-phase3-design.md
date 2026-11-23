@@ -27,7 +27,8 @@ JSON stays V4 by default.
 ## 2. Down-conversion (core)
 
 `packages/core/src/down/` ports `v4_as_v3` / `entry_as_v3` from `../chatbot/companion/card_v4.py`, following
-CHANGES_V4 §12 and main §7.2.
+CHANGES_V4 §12 and main §7.2: `down.ts` holds `v4AsV3`, `appendix-f.ts` writes scripts back in SillyTavern's
+form. Upgrading a V3.1 file again restores what `extensions.ccedit.v4` kept (`lift/kept-v4.ts`).
 
 ```ts
 export interface DownOptions { v4Only?: "keep" | "drop" }          // default "keep"
@@ -41,7 +42,8 @@ export function v4AsV3(card: JsonObject, kind: "card" | "lorebook", options?: Do
   `alt` / `rating` / `credit` / `license`, lorebook `localizations`, a locale's `additional_keys`): with
   `v4Only: "keep"` they are kept under `extensions.ccedit.v4` (keyed by their V4 JSON Pointer) and recorded as `info`;
   with `"drop"` they are removed and recorded as `loss`.
-- `scripts` are written in SillyTavern and/or RisuAI form where Appendix F allows; a script that fits neither stays
+- `scripts` are written in SillyTavern's form only, and only when the lift's Appendix F.3 reads that form back as
+  exactly the same script (writing RisuAI's form too would bring each script back twice); any other script stays
   in `extensions.ccedit.v4` (or is a `loss` with drop). `variables` become RisuAI `defaultVariables`.
 - Fingerprints are dropped (`info`). Decorators stay as they are; `position`, `secondary_keys` and `selective` are not
   restored.
@@ -54,6 +56,8 @@ removed from every `extensions` deep-equals Python `v4_as_v3(v3_as_v4(input))` �
 files phase 1 already generates. Accepted divergences go in `fixtures/golden/DIFFERENCES.md`, as in phase 1.
 
 ## 3. Writers and targets (core)
+
+In `packages/core/src/write/write.ts`, beside `writeV4`:
 
 ```ts
 export type Target = "v4" | "v4+v31" | "v31";
@@ -83,10 +87,18 @@ export function defaultTarget(format: OutputFormat): Target;       // png, charx
   [--no-provenance] [-r]`: reads V4 cards only (a non-V4 input fails that card: "not a V4 card; run ccedit upgrade"),
   applies reader duties but no lift, and writes the chosen target. It uses the same never-overwrite guard, two-pass
   read, input expansion, collision handling and report as `upgrade`.
+- The CLI's `upgrade` and `export` share one pipeline (`packages/cli/src/commands/convert.ts`; `export.ts` is the
+  V4-only reader). Decisions files are read and replayed by the core (`packages/core/src/decisions.ts`).
 - Output names stay `<base>.<target>.<ext>` (`kaylee.v4+v31.png`, `kaylee.v31.json`). The earlier-output rule widens
   from `.v4.` to any target name: a file found by expanding a directory is skipped when it is named
   `<base>.(v4|v4+v31|v31).<ext>` and carries `extensions.ccedit.source` (in its V4 payload, or its V3 payload for a
-  pure V3.1 file). `--force` replaces only such files. A file named as an operand is always an input.
+  pure V3.1 file). `--force` replaces only such files, and only when the earlier output's provenance names the same input file as the
+  run's; a directory scan skips a file only when its name matches its provenance file name. The `--decisions` file is
+  guarded as an input. A file named as an operand is always an input.
+- `export` narrows both rules for directories: it skips earlier outputs only of the target it writes for that file
+  (from `--target`, else `defaultTarget` of the format it would be written as), and a non-V4 file found in a
+  directory is skipped with one line and listed in the report (exit 0); a non-V4 operand still fails. Skipped files
+  stay inside the never-overwrite guard.
 
 ## 5. Editor completeness (web, core lint)
 
@@ -113,40 +125,71 @@ All new UI follows the phase 2 editing rules (§1).
 
 ### 5.2 Lint and validation
 
-The 14 rules of main §8 beyond `entry-id-missing-or-duplicate` are added in core, one file per rule under
-`packages/core/src/validate/rules/`, registered in `RULES`, each with an optional `fix`:
+The 14 rules of main §8 beyond `entry-id-missing-or-duplicate` are added in core, one file per rule named by its
+id, `packages/core/src/validate/rules/<rule-id>.ts` (each exporting a `LintRule`), registered in `RULES` in
+`packages/core/src/validate/lint.ts`, each with an optional `fix`. `entry-id-missing-or-duplicate` moves to
+`rules/` too, so every rule has its own file:
 `decorator-after-body`, `decorator-unescaped-comma`, `decorator-unknown-no-fallback`, `decorator-bad-value`,
 `decorator-in-translation`, `stale-translation`, `legacy-placeholder`, `duplicate-standard-extension`,
 `main-icon-count`, `asset-rating-exceeds-card`, `inline-missing-alt`, `script-pattern-invalid`, `regex-key-invalid`,
 `unresolved-judgement` (this one needs the sidecar: `validate(doc, kind, { pending })`). The CLI's `validate` and
-the web Problems panel use them unchanged. In the web app, validation runs in a Worker (main §8), debounced 300 ms.
+the web Problems panel use them unchanged. In the web app, validation runs in a Worker (main §8), debounced 300 ms:
+`apps/web/src/validate/validate.worker.ts`, driven by `client.ts` and `useValidation.ts` beside it.
 
 ### 5.3 Pattern tester
 
 User-supplied patterns run only in a dedicated Worker with a 250 ms limit; on timeout the Worker is terminated and
-the panel says "pattern too slow". Invalid patterns and runtime errors show their message. The core only compiles
+the panel says "pattern too slow". The sample is capped at 100,000 characters and the whole reply at 200,000
+(output, match text and groups; at most 20 groups per match). Invalid patterns and runtime errors show their message. The core only compiles
 patterns (for `script-pattern-invalid` / `regex-key-invalid`); it never runs one against text during conversion or
 validation. The offline build creates its Workers from inlined blobs, so its CSP adds `worker-src blob:` and nothing
-else; the static build loads them as its own files (`worker-src 'self'`). Network stays blocked (tested).
+else; the static build loads them as its own files (`worker-src 'self'`). Network stays blocked (tested). Files:
+`apps/web/src/scripts/pattern.worker.ts` and `PatternTester.tsx` (the Test panel), and the Worker factories
+`apps/web/src/workers/spawn.ts` (static) and `spawn.offline.ts` (offline build).
+
+### 5.4 Where the tabs live
+
+`apps/web/src/editor/`: `AssetsTab.tsx` (binaries through `packages/workspace/src/asset-files.ts`), `ScriptsTab.tsx`,
+`VariablesTab.tsx`, `locales/LocalesTab.tsx` (with `locales/translations.ts`; entry translations in
+`lorebook/EntryTranslations.tsx`), `MetaTab.tsx` (Meta & rating). Tab order: Character, Greetings, Lorebook, Assets,
+Scripts, Variables, Locales, Meta & rating, Raw JSON, Original.
+
+### 5.5 Decisions made in review
+
+- A newly typed licence URL must be https and needs an id; non-text variable values are read-only in the Variables
+  tab.
+- Stale translations follow V4 §6.5: stale whenever a differing fingerprint exists, even on an empty translation.
+  Book-level localizations (the lorebook's own name and description) get no stale markers and no lint.
+- The validation Worker is created once and lives for the page.
 
 ## 6. Phase 2 follow-ups
 
 - `openStore` reports why it fell back to memory (no IndexedDB, probe failed, open failed, migration failed), and the
-  storage banner shows the reason. Required before any schema v2.
-- Restore re-checks each card's summary (recomputed) and sidecar shape instead of trusting the backup.
-- Undo history is bounded by size as well as count; idle working copies are evicted from memory.
+  storage banner shows the reason. Required before any schema v2. The MemoryStore it returns carries
+  `fallback: StoreFallback` (`{ reason, detail }`, `packages/workspace/src/store.ts`), mirrored by
+  `Workspace.fallback`; a failed migration is a `MigrationError` from `IdbStore.open`.
+- Restore re-checks each card's summary (recomputed) and sidecar shape instead of trusting the backup
+  (`checkSidecar` and `readBackup` in `packages/workspace/src/backup.ts`).
+- Undo history is bounded by size as well as count (`HISTORY_BYTES`, 64 MiB per card by `entryBytes`: 2 bytes per
+  UTF-16 unit of the entry's ops, inverse, decisions and label as JSON, plus the bytes of pictures kept for undo, each picture counted once; the
+  newest entry always stays); idle working copies are evicted from memory (`Workspace.evictIdle(keep)`, called
+  after a card switch has been flushed: every open card but the shown one with nothing in `Workspace.unsaved()`;
+  their histories stay).
 - The read-only acceptance tests the phase 2 Task 13 review found missing (Original and Raw JSON controls disabled,
   Download original still enabled).
 - Playwright covers the confirm dialogs phase 2 tested only in components: Finish review, Reset, a restore conflict.
 - From the phase 2 fix-wave review:
   - Restore and reset check the editing lock before each store write and stop with a clear message if this tab is
     no longer the editor (a long restore can stall the tab so another takes over; a "replace" answered afterwards must
-    not overwrite the other tab's edits). Open conflict dialogs close when the tab goes read-only.
+    not overwrite the other tab's edits). Open conflict dialogs close when the tab goes read-only. They ask the
+    check given to `Workspace.setWriteCheck`, wait while writes are paused for a lock check, and throw
+    `NotEditorError` when the answer is no.
   - When a stall check ends in read-only and the tab had unsaved edits or drafts, say that those changes were not
     kept (today the drop is silent beyond the generic notice).
   - `#detectGap` treats exactly `timeoutMs` as a gap (`>=`), matching the read-only tab's promotion test.
   - On pagehide, save drafts and autosaves before posting the lock's goodbye.
-  - Backup and export while the lock is "checking" wait for the check to end.
+  - Backup and export while the lock is "checking" wait for the check to end (`useLock().settled()`; backups go
+    through `apps/web/src/backup/useBackUp.ts`).
 
 ## 7. Error handling
 
