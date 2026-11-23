@@ -88,13 +88,14 @@ describe("the built pages carry their policy", () => {
 });
 
 describe("the built Workers", () => {
-  test("the static folder ships the validation Worker as its own file", (ctx) => {
+  test("the static folder ships the validation and pattern Workers as their own files", (ctx) => {
     const assets = join(web, "dist", "assets");
     if (!existsSync(assets)) {
       ctx.skip(`apps/web/dist is missing: ${MISSING}`);
       return;
     }
     expect(readdirSync(assets).filter((f) => /^validate\.worker-.*\.js$/.test(f))).toHaveLength(1);
+    expect(readdirSync(assets).filter((f) => /^pattern\.worker-.*\.js$/.test(f))).toHaveLength(1);
   });
   test("the offline file is one file and starts its Workers from blob: URLs", (ctx) => {
     const dir = join(web, "dist-offline");
@@ -107,6 +108,6 @@ describe("the built Workers", () => {
     // Checked as booleans: a failure would otherwise print the whole page.
     expect(html.includes(".createObjectURL("), "creates blob: URLs").toBe(true);
     expect(html.includes("ccedit-validate"), "names the validation Worker").toBe(true);
-    expect(/validate\.worker-[\w-]+\.js/.test(html), "refers to no Worker file").toBe(false);
+    expect(/(validate|pattern)\.worker-[\w-]+\.js/.test(html), "refers to no Worker file").toBe(false);
   });
 });

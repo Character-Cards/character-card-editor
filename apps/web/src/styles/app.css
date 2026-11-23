@@ -101,3 +101,7 @@ label { display: inline-flex; gap: 4px; align-items: center; }
 .severity-warning { color: var(--warning-text); }
 .severity-info { color: var(--info-text); }
 .panel-footer { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.pattern-tester { display: flex; flex-direction: column; gap: 8px; }
+.pattern-tester textarea { font-family: var(--mono); width: 100%; }
+.pattern-output { font-family: var(--mono); white-space: pre-wrap; margin: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius); }
+.pattern-matches code + code { margin-left: 6px; }
