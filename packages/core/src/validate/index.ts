@@ -8,4 +8,4 @@ export function validate(doc: unknown, kind: "card" | "lorebook"): Diagnostic[] 
   const lint = isObject(doc) ? RULES.flatMap((r) => r.check(doc, kind)) : [];
   return [...schemaDiagnostics(doc, kind), ...lint];
 }
-export { RULES, type LintRule } from "./lint.ts";
+export { quickFix, RULES, type LintRule } from "./lint.ts";

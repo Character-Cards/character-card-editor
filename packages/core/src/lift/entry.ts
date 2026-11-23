@@ -250,11 +250,7 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
   // id (§13.4 step 2).
   const id = e.id;
   if (!(isIdLike(id) && !ctx.taken.has(String(id)))) {
-    const title = string(pyTruthy(e.comment) ? e.comment : e.name);
-    const stem = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `entry-${ctx.n}`;
-    let candidate = stem;
-    let count = 2;
-    while (ctx.taken.has(candidate) || ctx.spoken.has(candidate)) candidate = `${stem}-${count++}`;
+    const candidate = freshEntryId(e, ctx.n, (c) => ctx.taken.has(c) || ctx.spoken.has(c));
     e.id = candidate;
     if (id !== undefined && !isIdLike(id)) {
       keepOriginal(e, "/id", id as Json);
@@ -267,4 +263,15 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
   }
   ctx.taken.add(String(e.id));
   return e;
+}
+
+/** §13.4 step 2: a new id for entry `e`, the `n`th (1-based) of its book: its comment (or name) in lowercase with
+ * runs of other characters as `-`, else `entry-{n}`; then `-2`, `-3`… until `isTaken` says no. */
+export function freshEntryId(e: JsonObject, n: number, isTaken: (id: string) => boolean): string {
+  const title = string(pyTruthy(e.comment) ? e.comment : e.name);
+  const stem = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `entry-${n}`;
+  let candidate = stem;
+  let count = 2;
+  while (isTaken(candidate)) candidate = `${stem}-${count++}`;
+  return candidate;
 }

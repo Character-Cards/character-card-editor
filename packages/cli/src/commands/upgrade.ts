@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import {
-  applyGuesses, CORE_VERSION, liftFile, validate, writeV4, WriteError,
+  applyGuesses, CORE_VERSION, liftFile, outputName, validate, writeV4, WriteError,
   type LiftedFile, type OutputFormat,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseUpgradeArgs } from "../args.ts";
 import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
-import { guardInputs, isEarlierOutput, outputName, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
+import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
 
 const HELP = `ccedit upgrade <file|dir>… -o <dir> [options]
 
@@ -33,6 +33,7 @@ interface Item extends ReportItem {
   under?: string;
   sha256?: string;
   format?: OutputFormat;
+  kind?: "card" | "lorebook";
 }
 
 function chooseFormat(wanted: string, lifted: LiftedFile): OutputFormat {
@@ -97,7 +98,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
         items.push({ ...base, status: "skipped", changes: lifted.report.changes });
         continue;
       }
-      items.push({ ...base, status: "written", changes: [], format: chooseFormat(opts.format, lifted), sha256: lifted.source.sha256, ...(under === undefined ? {} : { under }) });
+      items.push({ ...base, status: "written", changes: [], format: chooseFormat(opts.format, lifted), kind: lifted.kind, sha256: lifted.source.sha256, ...(under === undefined ? {} : { under }) });
     } catch (e) {
       const message = readFailure(e);
       if (message === null) throw e;
@@ -107,7 +108,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
 
   // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
-  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(i.input, "v4", i.format!)), kind: "card", from: i.input }));
+  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!)), kind: "card", from: i.input }));
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
@@ -148,7 +149,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   }
 
   // 4. Report and summary.
-  const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, format: _f, ...rest }) => rest);
+  const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, format: _f, kind: _k, ...rest }) => rest);
   if (opts.report) {
     const text = opts.report.endsWith(".md") ? reportMarkdown(plain, earlierOutputs) : reportJson(plain, earlierOutputs);
     try {

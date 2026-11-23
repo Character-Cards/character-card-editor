@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import { constants } from "node:fs";
 import { chmod, copyFile, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { guardInputs, outputName, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
+import { outputName } from "@ccedit/core";
+import { guardInputs, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
 import { expectUnchanged, snapshot, workspace } from "./helpers.ts";
 
-test("outputName", () => {
-  expect(outputName("/a/b/kaylee.png", "v4", "png")).toBe("kaylee.v4.png");
-  expect(outputName("x.card.json", "v4", "charx")).toBe("x.card.v4.charx");
+test("outputName (core) names upgrade's outputs", () => {
+  expect(outputName("kaylee.png", "card", "png")).toBe("kaylee.v4.png");
+  expect(outputName("x.card.json", "card", "charx")).toBe("x.card.v4.charx");
+  expect(outputName("world.json", "lorebook", "json")).toBe("world.v4.json");
 });
 
 describe("planOutputs refuses", () => {

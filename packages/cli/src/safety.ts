@@ -2,7 +2,7 @@ import type { Stats } from "node:fs";
 import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isObject, unpack } from "@ccedit/core";
 
 /** Spec goal 8: no output may be, replace or write through to an input. */
@@ -43,9 +43,6 @@ export async function guardInputs(inputs: readonly string[]): Promise<Guard> {
 }
 
 const sameFile = (g: Guard, s: Stats | undefined) => (s ? g.inputs.find((i) => i.dev === s.dev && i.ino === s.ino) : undefined);
-
-export const outputName = (input: string, target: string, ext: string): string =>
-  `${basename(input, extname(input))}.${target}.${ext}`;
 
 export interface Target {
   path: string;
