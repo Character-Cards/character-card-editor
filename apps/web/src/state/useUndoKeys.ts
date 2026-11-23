@@ -17,7 +17,7 @@ export function useUndoKeys(): void {
   const workspace = useWorkspace();
   const { current: cardId } = useSelection();
   const { readOnly } = useLock();
-  const { flush } = useFlushRegistry();
+  const { flush, report } = useFlushRegistry();
   useEffect(() => {
     if (cardId === undefined || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
@@ -29,9 +29,9 @@ export function useUndoKeys(): void {
       if (!undo && !redo) return;
       e.preventDefault();
       // A burst still being typed becomes its own undo step first.
-      void flush().then(() => (redo ? workspace.redo(cardId) : workspace.undo(cardId)));
+      flush().then(() => (redo ? workspace.redo(cardId) : workspace.undo(cardId))).catch(report);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [workspace, cardId, readOnly, flush]);
+  }, [workspace, cardId, readOnly, flush, report]);
 }

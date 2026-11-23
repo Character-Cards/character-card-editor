@@ -19,8 +19,9 @@ function useNarrow(): boolean {
 
 export type Column = "list" | "editor" | "review";
 
-/** Three columns (§5); below 900 px wide they become the tabs List / Editor / Review. */
-export function Columns({ list, editor, review, show }: { list: ReactNode; editor: ReactNode; review: ReactNode; show?: { column: Column; nonce: number } }) {
+/** Three columns (§5); below 900 px wide they become the tabs List / Editor / Review. Each new `show` switches the
+ * narrow layout to its column (the app passes the Editor when a card or a field is opened). */
+export function Columns({ list, editor, review, show }: { list: ReactNode; editor: ReactNode; review: ReactNode; show?: { column: Column; nonce: number } | undefined }) {
   const narrow = useNarrow();
   const [tab, setTab] = useState<Column>("list");
   useEffect(() => { if (show) setTab(show.column); }, [show]);

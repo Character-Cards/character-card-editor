@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Tabs } from "radix-ui";
-import { EditorLock, Workspace, type LockChannel } from "@ccedit/workspace";
+import { EditorLock, Workspace } from "@ccedit/workspace";
 import { WorkspaceProvider, broadcastLockChannel, pageLock, useSelection } from "./state/WorkspaceContext.tsx";
 import { useUndoKeys } from "./state/useUndoKeys.ts";
 import { Columns } from "./layout/Columns.tsx";
@@ -10,6 +10,7 @@ import { CardList } from "./list/CardList.tsx";
 import { ImportZone } from "./list/ImportZone.tsx";
 import { StorageBanner } from "./banners/StorageBanner.tsx";
 import { LockNotice } from "./banners/LockNotice.tsx";
+import { FlushErrorBanner } from "./banners/FlushErrorBanner.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 import { EditorTabs } from "./editor/EditorTabs.tsx";
@@ -25,23 +26,19 @@ export interface AppProps {
 }
 
 export function App({ workspace: given, lock: givenLock }: AppProps) {
-  const [opened, setOpened] = useState<{ workspace: Workspace; lock: EditorLock | null } | undefined>();
+  const [opened, setOpened] = useState<{ workspace: Workspace; lock: EditorLock | (() => EditorLock) | null } | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
   const flushRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    let channel: LockChannel | undefined;
     (async () => {
       try {
         const workspace = given ?? (await Workspace.open());
         if (cancelled) return;
-        let lock: EditorLock | null;
-        if (givenLock !== undefined) lock = givenLock;
-        else {
-          channel = broadcastLockChannel("ccedit-lock");
-          lock = pageLock(workspace, flushRef, channel);
-        }
+        // The page's lock is made inside the provider's effect, with a channel of its own each time the effect
+        // starts: a channel closed by a cleanup (StrictMode runs effects twice in development) is never reused.
+        const lock = givenLock !== undefined ? givenLock : () => pageLock(workspace, flushRef, broadcastLockChannel("ccedit-lock"));
         setOpened({ workspace, lock });
       } catch (e) {
         if (!cancelled) setFailure(e instanceof Error ? e.message : String(e));
@@ -49,7 +46,6 @@ export function App({ workspace: given, lock: givenLock }: AppProps) {
     })();
     return () => {
       cancelled = true;
-      channel?.close();
     };
   }, [given, givenLock]);
 
@@ -83,6 +79,9 @@ function SidePanel() {
 
 function Shell() {
   useUndoKeys();
+  const { current, nonce } = useSelection();
+  // In the narrow layout, picking a card or following a Review / Problems link shows the Editor tab.
+  const show = useMemo(() => (current === undefined ? undefined : { column: "editor" as const, nonce }), [current, nonce]);
   return (
     <div className="app">
       <header className="app-header">
@@ -92,8 +91,10 @@ function Shell() {
       </header>
       <StorageBanner />
       <LockNotice />
+      <FlushErrorBanner />
       <main className="app-main">
         <Columns
+          show={show}
           list={<ErrorBoundary name="card list"><ImportZone /><CardList /></ErrorBoundary>}
           editor={<ErrorBoundary name="editor"><EditorArea /></ErrorBoundary>}
           review={<SidePanel />}

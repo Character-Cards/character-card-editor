@@ -4,7 +4,7 @@ import type { OutputFormat } from "@ccedit/core";
 import type { CardId, ExportResult } from "@ccedit/workspace";
 import { download } from "../download.ts";
 import { mediaType } from "../media-type.ts";
-import { useFlushRegistry, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
+import { useFlushRegistry, useLock, useSummaries, useWorkspace } from "../state/WorkspaceContext.tsx";
 
 const FORMATS: { value: OutputFormat; label: string }[] = [
   { value: "json", label: "JSON" },
@@ -16,6 +16,7 @@ const FORMATS: { value: OutputFormat; label: string }[] = [
 export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const workspace = useWorkspace();
   const { flush } = useFlushRegistry();
+  const { state: lockState } = useLock();
   const summaries = useSummaries() ?? [];
   const [format, setFormat] = useState<OutputFormat>("json");
   const [provenance, setProvenance] = useState(true);
@@ -42,8 +43,13 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     setError(null);
     setResult(null);
     try {
-      await flush();
-      await workspace.flush();
+      if (lockState === "read-only") {
+        // Another tab edits: this tab's copies may be stale, so export what is stored now.
+        await workspace.reload();
+      } else {
+        await flush();
+        await workspace.flush();
+      }
       const r = await workspace.exportV4(chosen.map((s) => s.id), { format: effective, provenance });
       for (const file of r.files) download(file.name, file.bytes, mediaType(file.name));
       setResult(r);

@@ -44,8 +44,9 @@ function CommitText({ label, value, onCommit, readOnly, multiline = false, clear
     if (clearOnCommit && textRef.current === v) { base.current = ""; textRef.current = ""; setText(""); }
   }, [clearOnCommit]);
   const discard = useCallback(() => { textRef.current = base.current; setText(base.current); }, []);
+  const pending = useCallback(() => textRef.current !== base.current, []);
   const { register } = useFlushRegistry();
-  useEffect(() => register(flush, discard), [register, flush, discard]);
+  useEffect(() => register(flush, discard, pending), [register, flush, discard, pending]);
   useEffect(() => () => void flush(), [flush]);
   const common = { "aria-label": label, value: text, readOnly, placeholder, onBlur: () => void flush() };
   return multiline

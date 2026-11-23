@@ -12,7 +12,7 @@ const count = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 /** Back up the whole workspace as a zip download, and restore one (adding cards; an id clash asks per card). */
 export function BackupMenu() {
   const workspace = useWorkspace();
-  const { readOnly } = useLock();
+  const { readOnly, state: lockState } = useLock();
   const { flush } = useFlushRegistry();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -26,8 +26,13 @@ export function BackupMenu() {
     setError(null);
     setResult(null);
     try {
-      await flush();
-      await workspace.flush();
+      if (lockState === "read-only") {
+        // Another tab edits: this tab's copies may be stale, so back up what is stored now.
+        await workspace.reload();
+      } else {
+        await flush();
+        await workspace.flush();
+      }
       const file = await workspace.backup();
       download(file.name, file.bytes, "application/zip");
     } catch (e) {

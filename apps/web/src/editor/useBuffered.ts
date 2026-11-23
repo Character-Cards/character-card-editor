@@ -11,6 +11,7 @@ export function useBuffered(value: string, commit: (v: string) => void | Promise
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  const { register, report } = useFlushRegistry();
 
   const flush = useCallback(async () => {
     if (timer.current !== undefined) {
@@ -26,8 +27,8 @@ export function useBuffered(value: string, commit: (v: string) => void | Promise
     text.current = v;
     setLocal(v);
     if (timer.current !== undefined) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), ms);
-  }, [flush, ms]);
+    timer.current = setTimeout(() => { flush().catch(report); }, ms);
+  }, [flush, ms, report]);
 
   useEffect(() => {
     if (timer.current !== undefined) return; // the user is typing; their burst wins
@@ -48,9 +49,9 @@ export function useBuffered(value: string, commit: (v: string) => void | Promise
     setLocal(committed.current);
   }, []);
 
-  const { register } = useFlushRegistry();
-  useEffect(() => register(flush, discard), [register, flush, discard]);
-  useEffect(() => () => void flush(), [flush]);
+  const pending = useCallback(() => timer.current !== undefined, []);
+  useEffect(() => register(flush, discard, pending), [register, flush, discard, pending]);
+  useEffect(() => () => { flush().catch(report); }, [flush, report]);
 
-  return { local, set, flush, pending: () => timer.current !== undefined };
+  return { local, set, flush, pending };
 }

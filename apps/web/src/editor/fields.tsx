@@ -65,9 +65,10 @@ export function NumberInput({ label, value, onCommit, readOnly, optional = false
     }
   }, []);
   const discard = useCallback(() => { change(shown(valueRef.current)); setInvalid(false); }, []);
-  const { register } = useFlushRegistry();
-  useEffect(() => register(commit, discard), [register, commit, discard]);
-  useEffect(() => () => void commit(), [commit]);
+  const pending = useCallback(() => textRef.current.trim() !== shown(valueRef.current).trim(), []);
+  const { register, report } = useFlushRegistry();
+  useEffect(() => register(commit, discard, pending), [register, commit, discard, pending]);
+  useEffect(() => () => { commit().catch(report); }, [commit, report]);
   return (
     <label>
       {label}
@@ -98,9 +99,10 @@ export function ChipInput({ label, values, onAdd, onRemove, readOnly, path }: {
     if (v !== "") await onAddRef.current(v);
   }, []);
   const discard = useCallback(() => { draftRef.current = ""; setDraft(""); }, []);
-  const { register } = useFlushRegistry();
-  useEffect(() => register(add, discard), [register, add, discard]);
-  useEffect(() => () => void add(), [add]);
+  const pending = useCallback(() => draftRef.current.trim() !== "", []);
+  const { register, report } = useFlushRegistry();
+  useEffect(() => register(add, discard, pending), [register, add, discard, pending]);
+  useEffect(() => () => { add().catch(report); }, [add, report]);
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
