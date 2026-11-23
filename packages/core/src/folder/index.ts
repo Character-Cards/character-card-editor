@@ -77,7 +77,11 @@ function entryFolders(ids: Iterable<string | number>): (id: string | number) => 
 const hidden = (p: string): boolean => p.split("/").some((s) => s.startsWith("."));
 
 /** A relative POSIX path with no empty segment, no segment starting with "." (so no "." or "..") and no backslash. */
-const safeRelative = (p: string): boolean => p !== "" && !p.includes("\\") && !hidden(p) && p.split("/").every((s) => s !== "");
+const safeRelative = (p: string): boolean =>
+  p !== "" && !p.includes("\\") && !/[\u0000-\u001f\u007f]/.test(p) && !hidden(p) && p.split("/").every((s) => s !== "");
+
+/** What a file system that ignores case and Unicode normalization (macOS, Windows) takes for the path's name. */
+const sameName = (p: string): string => p.normalize("NFC").toLowerCase().normalize("NFC");
 
 /** `obj` with `key` renamed to `as` and given `value`, every other key in place (own(): `__proto__` safe). */
 function replaceKey(obj: JsonObject, key: string, as: string, value: Json): JsonObject {
@@ -135,7 +139,6 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   /** The book with "entries" replaced in place by "order", each entry written to `<dir>entries/<folder>/`. */
   const splitBook = (book: JsonObject, dir: string, at: string): JsonObject => {
     const entries = book.entries as Json[];
-    if (Object.hasOwn(book, "order")) problem(at + pointer("order"), "bad-marker", 'The lorebook has its own "order" key; a folder uses that key for the entry order.');
     const ids: Json[] = [];
     const seenIds = new Set<string>();
     const seenFolders = new Set<string>();
@@ -166,6 +169,10 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     return replaceKey(book, "entries", "order", ids);
   };
   const splittable = (book: Json | undefined): book is JsonObject => isObject(book) && Array.isArray(book.entries);
+  /** A folder uses a book's "order" key for the entry order, split or not, so a book can't have its own. */
+  const checkOrder = (book: Json | undefined, at: string): void => {
+    if (isObject(book) && Object.hasOwn(book, "order")) problem(at + pointer("order"), "bad-marker", 'The lorebook has its own "order" key; a folder uses that key for the entry order.');
+  };
 
   const metaJson: JsonObject = { format: FORMAT, kind, container: meta.container };
   if (meta.source) metaJson.source = { fileName: meta.source.fileName, sha256: meta.source.sha256 };
@@ -173,6 +180,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
 
   if (kind === "lorebook") {
     const data = doc.data;
+    checkOrder(data, "/data");
     files.set(BOOK_FILE, jsonFile(splittable(data) ? replaceKey(doc, "data", "data", splitBook(data, "", "/data")) : doc));
   } else {
     let card = doc;
@@ -180,6 +188,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     if (isObject(data)) {
       const out: JsonObject = {};
       for (const [k, v] of Object.entries(data)) {
+        if (k === "character_book") checkOrder(v, "/data/character_book");
         if (PROSE.includes(k) && asText(v)) {
           const path = `text/${k}.md`;
           files.set(path, textFile(v));
@@ -211,12 +220,12 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     else files.set(path, bytes);
   }
   // Case-insensitive file systems: no two paths, and no file and folder, may be equal ignoring case.
-  const lower = (p: string): string => p.toLowerCase();
+  const lower = sameName;
   const dirs = new Set([...files.keys()].flatMap((p) => p.split("/").slice(0, -1).map((_, i, segs) => lower(segs.slice(0, i + 1).join("/")))));
   const seenPaths = new Map<string, string>();
   for (const path of files.keys()) {
     const earlier = seenPaths.get(lower(path));
-    if (earlier !== undefined) problem(path, "bad-marker", `${path} and ${earlier} are one file on a file system that ignores case.`);
+    if (earlier !== undefined) problem(path, "bad-marker", `${path} and ${earlier} are one file on a file system that ignores case or Unicode normalization.`);
     else seenPaths.set(lower(path), path);
     if (dirs.has(lower(path))) problem(path, "bad-marker", `${path} would be both a file and a folder.`);
   }
@@ -256,11 +265,11 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   const files: FolderFiles = new Map([...input].filter(([path]) => !hidden(path)));
   const byLowerCase = new Map<string, string>();
   for (const path of [...files.keys()].sort()) {
-    const earlier = byLowerCase.get(path.toLowerCase());
-    if (earlier === undefined) byLowerCase.set(path.toLowerCase(), path);
+    const earlier = byLowerCase.get(sameName(path));
+    if (earlier === undefined) byLowerCase.set(sameName(path), path);
     else {
       const entryFile = /(?:^|\/)entries\/[^/]+\//.test(path);
-      problem(path, entryFile ? "duplicate-id" : "stray-file", `${path} and ${earlier} are one file on a file system that ignores case.`);
+      problem(path, entryFile ? "duplicate-id" : "stray-file", `${path} and ${earlier} are one file on a file system that ignores case or Unicode normalization.`);
     }
   }
 

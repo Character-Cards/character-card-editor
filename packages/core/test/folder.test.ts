@@ -284,6 +284,18 @@ describe("fast-check: unpack → pack is exact for generated V4 cards and lorebo
       roundTrip({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "B", extensions, entries: list } }, "lorebook", { assets: {} }, { container: "json" });
     }));
   });
+
+  test("lorebooks that sometimes omit entries or carry their own order: exact or refused", () => {
+    fc.assert(fc.property(fc.option(entries, { nil: undefined }), fc.option(anyJson, { nil: undefined }), extras, (list, order, extensions) => {
+      const data: JsonObject = { name: "B", extensions };
+      if (list) data.entries = list;
+      if (order !== undefined) data.order = order;
+      const doc = { spec: "lorebook_v4", spec_version: "4.0", data };
+      if (order !== undefined) {
+        expect(() => unpackCard(doc, "lorebook", { assets: {} }, { container: "json" })).toThrow(FolderError);
+      } else roundTrip(doc, "lorebook", { assets: {} }, { container: "json" });
+    }));
+  });
 });
 
 describe("packFolder problems", () => {
@@ -413,6 +425,19 @@ describe("packFolder problems", () => {
     expect(problemsOf(text).find((p) => p.message.includes("ignores case"))).toMatchObject({ code: "stray-file", path: "text/description.md" });
   });
 
+  test("two paths equal after Unicode normalization are stray-file", () => {
+    const files = base();
+    files.set("café.txt", enc.encode("a"));
+    files.set("café.txt", enc.encode("b"));
+    let problems: FolderError["problems"] = [];
+    try {
+      packFolder(files);
+    } catch (e) {
+      problems = (e as FolderError).problems;
+    }
+    expect(problems.find((p) => p.message.includes("ignores case"))).toMatchObject({ code: "stray-file" });
+  });
+
   test("every problem is reported together, and nothing is built", () => {
     const files = withBook((b) => void (b.order = ["a", "c"]));
     files.delete("text/description.md");
@@ -490,6 +515,21 @@ describe("unpackCard refuses what a folder can't hold exactly", () => {
 
   test("an object with a $file key", () => expect(refused(card({ extensions: { x: { $file: "a" } } }))).toEqual(["bad-marker"]));
   test("a lorebook with its own order key", () => expect(refused({ ...book(entry()), data: { entries: [entry()], order: 1 } }, "lorebook")).toEqual(["bad-marker"]));
+  test("a lorebook's own order key, with or without an entries list", () => {
+    expect(refused({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "x", order: [] } }, "lorebook")).toEqual(["bad-marker"]);
+    expect(refused({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "x", order: [1] } }, "lorebook")).toEqual(["bad-marker"]);
+    expect(refused(card({ character_book: { extensions: {}, order: [] } }))).toEqual(["bad-marker"]);
+  });
+  test("a path with a control character", () => {
+    for (const key of ["embeded://a\u0000b", "embeded://a\nb.png", "embeded://a\u007f", "__asset:x\u001f"]) {
+      expect(refused(card(), "card", { assets: { [key]: new Uint8Array() } })).toEqual(["bad-marker"]);
+    }
+  });
+  test("two paths equal after Unicode normalization", () => {
+    const binaries = { assets: { "embeded://café.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) } };
+    expect(refused(card(), "card", binaries)).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: { "embeded://cafÉ.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) } })).toEqual(["bad-marker"]);
+  });
   test("an entry with no usable id", () => expect(refused(card({ character_book: { extensions: {}, entries: [entry({ id: true })] } }))).toEqual(["entry-id-mismatch"]));
   test("two entries with one id or one folder", () => {
     expect(refused(card({ character_book: { extensions: {}, entries: [entry({ id: "a" }), entry({ id: "a" })] } }))).toEqual(["duplicate-id"]);
