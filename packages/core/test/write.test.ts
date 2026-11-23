@@ -64,16 +64,28 @@ describe("charx", () => {
     const out = JSON.parse(dec(files["card_v4.json"]!)) as JsonObject;
     expect(((out.data as JsonObject).assets as JsonObject[])[0]!.uri).toBe("embeded://assets/icon/images/main.png");
   });
-  test.each(["embeded:///etc/passwd", "embeded://../evil.png", "embeded://a/../../b.png", "embeded://a//b.png", "embeded://./a.png", "embeded://a\\b.png", "embeded://"])(
+  test("missing files and a default icon without a picture are losses", () => {
+    const doc = card([{ type: "x", uri: "embeded://gone.png", name: "g", ext: "png" }, { type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
+    const w = writeV4(doc, { assets: {} }, "charx");
+    expect(w.changes.map((c) => [c.kind, c.path])).toEqual([["loss", "/data/assets/0/uri"], ["loss", "/data/assets/1/uri"]]);
+  });
+  test("change paths index the raw assets array", () => {
+    const doc = card([]);
+    (doc.data as JsonObject).assets = [null, { type: "x", uri: "embeded://gone.png", name: "g", ext: "png" }];
+    expect(writeV4(doc, { assets: {} }, "json").changes[0]!.path).toBe("/data/assets/1/uri");
+  });
+  test.each(["embeded:///etc/passwd", "embeded://../evil.png", "embeded://a/../../b.png", "embeded://a//b.png", "embeded://./a.png", "embeded://a\\b.png", "embeded://", "embeded://card.json", "embeded://CARD_V4.json"])(
     "refuses unsafe path %s",
     (uri) => {
       const doc = card([{ type: "x", uri, name: "x", ext: "png" }]);
-      expect(() => writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx")).toThrow(/path/);
+      let error: unknown;
       try {
         writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx");
       } catch (e) {
-        expect((e as WriteError).code).toBe("bad-path");
+        error = e;
       }
+      expect(error).toBeInstanceOf(WriteError);
+      expect((error as WriteError).code).toBe("bad-path");
     },
   );
 });
@@ -81,4 +93,9 @@ describe("charx", () => {
 test("lorebooks are JSON only", () => {
   const { doc } = liftJson({ entries: [] });
   expect(() => writeV4(doc, { assets: {} }, "png")).toThrow(/JSON/);
+  try {
+    writeV4(doc, { assets: {} }, "charx");
+  } catch (e) {
+    expect((e as WriteError).code).toBe("bad-format");
+  }
 });

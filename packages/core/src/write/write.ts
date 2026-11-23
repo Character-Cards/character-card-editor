@@ -30,11 +30,24 @@ const encoder = new TextEncoder();
 const CARD_CHUNKS = new Set(["ccv4", "ccv3", "chara"]);
 const ICON_PATH = "assets/icon/images/main.png";
 const EMBEDDED = "embeded://";
+/** Archive entries that belong to the writer, not to assets (a V3-only reader would load card.json). */
+const RESERVED = new Set(["card.json", "card_v4.json"]);
 
-const assetsOf = (doc: JsonObject): JsonObject[] => {
+/** The object assets with their index in the raw `data.assets` array (change paths point at that index). */
+const assetsOf = (doc: JsonObject): { asset: JsonObject; index: number }[] => {
   const data = doc.data;
-  return isObject(data) && Array.isArray(data.assets) ? (data.assets.filter(isObject) as JsonObject[]) : [];
+  if (!isObject(data) || !Array.isArray(data.assets)) return [];
+  const out: { asset: JsonObject; index: number }[] = [];
+  data.assets.forEach((asset, index) => {
+    if (isObject(asset)) out.push({ asset, index });
+  });
+  return out;
 };
+
+const missingFile = (name: unknown, uri: string, path: string): Omit<Change, "id"> => ({
+  step: "write.assets", kind: "loss", path, before: uri, after: uri, specRef: "§7.2",
+  message: `The file for asset ${JSON.stringify(name)} is missing, so its URI was left as it was.`,
+});
 
 function withProvenance(doc: JsonObject, provenance: Provenance): void {
   if (!isObject(doc.data)) doc.data = {};
@@ -43,13 +56,12 @@ function withProvenance(doc: JsonObject, provenance: Provenance): void {
 
 /** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). */
 function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void {
-  assetsOf(doc).forEach((asset, i) => {
+  assetsOf(doc).forEach(({ asset, index: i }) => {
     if (typeof asset.uri !== "string" || !asset.uri.startsWith(EMBEDDED)) return;
     const file = binaries.assets[asset.uri];
     const path = `/data/assets/${i}/uri`;
     if (!file) {
-      rec.add({ step: "write.assets", kind: "loss", path, before: asset.uri, after: asset.uri, specRef: "§7.2",
-        message: `The file for asset ${JSON.stringify(asset.name)} is missing, so its URI was left as it was.` });
+      rec.add(missingFile(asset.name, asset.uri, path));
       return;
     }
     const uri = `data:${mediaType(asset.ext)};base64,${file.toBase64()}`;
@@ -61,7 +73,7 @@ function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder): void 
 
 function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder): Uint8Array {
   if (binaries.image) return binaries.image;
-  const icon = assetsOf(doc).find((a) => a.type === "icon" && a.name === "main" && typeof a.uri === "string" && a.uri.startsWith(EMBEDDED));
+  const icon = assetsOf(doc).find(({ asset: a }) => a.type === "icon" && a.name === "main" && typeof a.uri === "string" && a.uri.startsWith(EMBEDDED))?.asset;
   const file = icon ? binaries.assets[icon.uri as string] : undefined;
   if (!icon || !file || !isPng(file)) {
     throw new WriteError("no-image", "PNG output needs a picture: the card has none, and its main icon isn't an embedded PNG.");
@@ -76,7 +88,7 @@ function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder): Uint8Arra
 function archivePath(uri: string): string {
   const path = uri.slice(EMBEDDED.length);
   const segments = path.split("/");
-  if (path.includes("\\") || segments.some((s) => s === "" || s === "." || s === "..")) {
+  if (path.includes("\\") || RESERVED.has(path.toLowerCase()) || segments.some((s) => s === "" || s === "." || s === "..")) {
     throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} has a path that is absolute or leaves the archive, so the CHARX can't hold it.`);
   }
   return path;
@@ -108,7 +120,17 @@ export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFo
   for (const [uri, file] of Object.entries(binaries.assets)) {
     if (uri.startsWith(EMBEDDED)) files[archivePath(uri)] = file;
   }
-  const icon = assetsOf(doc).find((a) => a.uri === "ccdefault:");
+  for (const { asset, index } of assetsOf(doc)) {
+    if (typeof asset.uri === "string" && asset.uri.startsWith(EMBEDDED) && !binaries.assets[asset.uri]) {
+      rec.add(missingFile(asset.name, asset.uri, `/data/assets/${index}/uri`));
+    }
+  }
+  const found = assetsOf(doc).find(({ asset }) => asset.uri === "ccdefault:");
+  const icon = found?.asset;
+  if (found && !binaries.image) {
+    rec.add({ step: "write.image", kind: "loss", path: `/data/assets/${found.index}/uri`, before: "ccdefault:", after: "ccdefault:", specRef: "§4.3",
+      message: "The default icon has no picture to take from, so its URI points at nothing." });
+  }
   if (icon && binaries.image && !files[ICON_PATH]) {
     files[ICON_PATH] = binaries.image;
     icon.uri = `${EMBEDDED}${ICON_PATH}`;

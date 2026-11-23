@@ -26,6 +26,26 @@ describe("lift(write(lift(x))) = what was written", () => {
   }
 });
 
+describe("with embedded assets", () => {
+  for (const format of FORMATS) {
+    test(format, () => {
+      const first = liftJson({
+        spec: "chara_card_v3",
+        data: { name: "A", assets: [
+          { type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" },
+          { type: "emotion", uri: "embeded://assets/emotion/images/a.png", name: "a", ext: "png" },
+        ] },
+      });
+      const icon = makePng();
+      const binaries = { assets: { "embeded://assets/icon/images/main.png": icon, "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2, 3]) } };
+      const written = writeV4(first.doc, binaries, format);
+      const again = liftFile(written.bytes, `x.${format}`);
+      expect(again.doc).toEqual(written.doc);
+      expect(again.report.changes.filter((c) => c.kind !== "info")).toEqual([]);
+    });
+  }
+});
+
 test("unknown keys survive", () => {
   const key = fc.string({ minLength: 1, maxLength: 12 }).map((s) => `x_${s}`);
   const value = fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null));
