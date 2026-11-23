@@ -1,4 +1,5 @@
-import { zipSync } from "fflate";
+import { zipSync, type Zippable } from "fflate";
+import { STORED } from "./backup.ts";
 import { outputName, writeV4, type Binaries, type JsonObject, type OutputFormat } from "@ccedit/core";
 import type { CardId, OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
@@ -49,5 +50,7 @@ export function exportCards(items: readonly ExportItem[], requested: number, opt
     }
   }
   if (requested <= 1 || written.length === 0) return { files: written, failed };
-  return { files: [{ name: EXPORT_ZIP, bytes: zipSync(Object.fromEntries(written.map((f) => [f.name, f.bytes]))) }], failed };
+  // PNG and CHARX files are compressed already: stored (level 0), JSON deflated.
+  const entries: Zippable = Object.fromEntries(written.map((f) => [f.name, f.name.endsWith(".json") ? f.bytes : [f.bytes, STORED]]));
+  return { files: [{ name: EXPORT_ZIP, bytes: zipSync(entries) }], failed };
 }

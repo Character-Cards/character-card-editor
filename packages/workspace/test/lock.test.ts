@@ -164,13 +164,13 @@ describe("EditorLock", () => {
 });
 
 describe("EditorLock safety", () => {
-  test("an editor that was frozen past the timeout drops to read-only when it wakes; the new editor stays", async () => {
+  /** Tab A (editor) freezes: its timers and incoming messages are held, so B takes over; then A wakes. */
+  async function frozenEditor(order: "messages first" | "timer first") {
     const c = clock();
     const h = hub();
     let frozen = false;
     const held: (() => void)[] = [];
     const chA = h.channel();
-    // A: timers and incoming messages are held while frozen.
     const aInterval = ((fn: () => void, ms: number) =>
       c.setInterval(() => {
         if (!frozen) fn();
@@ -187,14 +187,79 @@ describe("EditorLock safety", () => {
     frozen = true;
     await c.advance(500);
     expect(b.state).toBe("editor");
+    const seenA: LockState[] = [];
+    const seenB: LockState[] = [];
+    a.onChange((s) => seenA.push(s));
+    b.onChange((s) => seenB.push(s));
     frozen = false;
+    if (order === "messages first") for (const f of held.splice(0)) f();
+    else expect(a.check()).toBe("checking"); // a write due right after waking asks first: it must wait
+    await c.advance(1000);
+    for (const f of held.splice(0)) f();
+    await c.advance(500);
+    return { a, b, seenA, seenB };
+  }
+
+  test.each(["messages first", "timer first"] as const)(
+    "an editor frozen past the timeout checks when it wakes, then goes read-only; the new editor stays (%s)",
+    async (order) => {
+      const { a, b, seenA, seenB } = await frozenEditor(order);
+      expect(seenA).toEqual(["checking", "read-only"]);
+      expect(a.state).toBe("read-only");
+      expect(b.state).toBe("editor");
+      expect(seenB).toEqual([]);
+    },
+  );
+
+  test("a lone editor whose timer stalls for twice the timeout checks, hears nobody, and is the editor again", async () => {
+    const c = clock();
+    const h = hub();
+    let stalled = false;
+    const interval = ((fn: () => void, ms: number) =>
+      c.setInterval(() => {
+        if (!stalled) fn();
+      }, ms)) as unknown as typeof globalThis.setInterval;
+    const a = new EditorLock(h.channel(), { heartbeatMs: 100, timeoutMs: 300, now: c.now, setInterval: interval, clearInterval: c.clearInterval, tabId: "a" });
+    void a.start();
+    await c.advance(300);
     const seen: LockState[] = [];
     a.onChange((s) => seen.push(s));
-    for (const f of held.splice(0)) f();
+    stalled = true;
+    await c.advance(600);
+    stalled = false;
+    await c.advance(100);
+    expect(a.state).toBe("checking");
+    await c.advance(300);
+    expect(seen).toEqual(["checking", "editor"]);
+    expect(a.state).toBe("editor");
     await c.advance(1000);
-    expect(seen).toEqual(["read-only"]);
-    expect(a.state).toBe("read-only");
-    expect(b.state).toBe("editor");
+    expect(seen).toEqual(["checking", "editor"]);
+  });
+
+  test("a takeover asked for while the editor checks is answered once the check ends", async () => {
+    const c = clock();
+    const h = hub();
+    let stalled = false;
+    const interval = ((fn: () => void, ms: number) =>
+      c.setInterval(() => {
+        if (!stalled) fn();
+      }, ms)) as unknown as typeof globalThis.setInterval;
+    const opts = { heartbeatMs: 100, timeoutMs: 300, now: c.now, clearInterval: c.clearInterval };
+    const a = new EditorLock(h.channel(), { ...opts, setInterval: interval, tabId: "a" });
+    void a.start();
+    await c.advance(300);
+    // B waits longer before promoting itself, so only the takeover can make it the editor here.
+    const b = new EditorLock(h.channel(), { ...opts, timeoutMs: 1000, setInterval: c.setInterval, tabId: "b" });
+    void b.start();
+    await c.advance(100);
+    expect(b.state).toBe("read-only");
+    stalled = true;
+    await c.advance(350);
+    stalled = false;
+    expect(a.check()).toBe("checking");
+    b.takeOver();
+    await c.advance(500);
+    expect([a.state, b.state]).toEqual(["read-only", "editor"]);
   });
 
   test("a hanging beforeHandOver does not block the hand-over forever", async () => {

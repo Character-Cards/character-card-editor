@@ -5,7 +5,9 @@ export interface LockChannel {
   close(): void;
 }
 
-export type LockState = "editor" | "read-only";
+/** "checking": this tab was the editor, but its timer stalled past timeoutMs (a long task, a suspended tab); it is
+ * asking whether another tab took over meanwhile. It must not write while checking. */
+export type LockState = "editor" | "checking" | "read-only";
 
 export interface EditorLockOptions {
   heartbeatMs?: number;
@@ -24,7 +26,7 @@ export interface EditorLockOptions {
 
 type Message =
   | { type: "hello"; tab: string }
-  | { type: "heartbeat"; tab: string; since: number }
+  | { type: "heartbeat"; tab: string; since: number; checking?: boolean }
   | { type: "takeover"; tab: string }
   | { type: "handover"; tab: string; to: string }
   | { type: "bye"; tab: string };
@@ -39,6 +41,12 @@ const isMessage = (m: unknown): m is Message =>
  * the editor to hand over: it runs beforeHandOver (flushing its autosave), then names the new editor and turns
  * read-only. Two editors (simultaneous start) settle on the one that became editor first, then the lower tab id.
  * A tab that becomes the editor must re-read the workspace from storage: the other tab may have changed it.
+ *
+ * A gap alone is not evidence of a new editor. An editor whose own timer didn't run for timeoutMs (a long task, a
+ * suspended tab) goes "checking": it posts a checking heartbeat (an editor answers it and never yields to it) and
+ * listens for timeoutMs. Hearing an editor that claimed the role after its last tick before the gap (or one that
+ * wins the two-editor rule, or a hand-over to another tab) makes it read-only; silence makes it the editor again,
+ * unchanged.
  */
 export class EditorLock {
   readonly #channel: LockChannel;
@@ -60,6 +68,11 @@ export class EditorLock {
   #startedAt = 0;
   #decided = false;
   #handingOver = false;
+  /** While checking: when the check began, and the last tick before the gap. */
+  #checkFrom = 0;
+  #claimBefore = 0;
+  /** A takeover asked for while checking, answered once the check ends with this tab still the editor. */
+  #pendingTakeover: string | undefined;
   #timer: unknown;
   #resolveStart: ((s: LockState) => void) | undefined;
 
@@ -102,8 +115,14 @@ export class EditorLock {
 
   /** Ask the editing tab to hand over. Without an answer, the timeout makes this tab the editor anyway. */
   takeOver(): void {
-    if (this.#state === "editor") return;
+    if (this.#state !== "read-only") return;
     this.#post({ type: "takeover", tab: this.#tab });
+  }
+
+  /** The state now, after noticing a stalled timer: a write about to run after a stall waits for the check. */
+  check(): LockState {
+    this.#detectGap();
+    return this.#state;
   }
 
   onChange(listener: (s: LockState) => void): () => void {
@@ -130,35 +149,57 @@ export class EditorLock {
     this.#post({ type: "heartbeat", tab: this.#tab, since: this.#since });
   }
 
+  #probe(): void {
+    this.#post({ type: "heartbeat", tab: this.#tab, since: this.#since, checking: true });
+  }
+
   #become(state: LockState): void {
     if (!this.#decided) {
       this.#decided = true;
       this.#resolveStart?.(state);
     }
     if (state === this.#state) return;
+    const from = this.#state;
     this.#state = state;
+    if (state !== "checking") this.#pendingTakeover = undefined;
     if (state === "editor") {
-      this.#since = this.#now();
-      this.#lastTick = this.#since;
+      // Back from a check the claim is the old one: this tab never stopped being the editor.
+      if (from !== "checking") this.#since = this.#now();
+      this.#lastTick = this.#now();
       this.#heartbeat();
     }
     for (const l of [...this.#listeners]) l(state);
   }
 
-  /** An editor whose own timer didn't run for timeoutMs was frozen: assume another tab replaced it. */
-  #dropIfStale(): void {
-    if (this.#state === "editor" && this.#now() - this.#lastTick > this.#timeoutMs) {
-      // Not "silence": the tick that found us stale must not promote us straight back.
-      this.#lastSeen = this.#now();
-      this.#become("read-only");
-    }
+  /** An editor (or a checking tab) whose own timer didn't run for timeoutMs stalled: check (again) before going on. */
+  #detectGap(): void {
+    if (this.#state === "read-only") return;
+    const now = this.#now();
+    if (now - this.#lastTick <= this.#timeoutMs) return;
+    if (this.#state === "editor") this.#claimBefore = this.#lastTick;
+    this.#checkFrom = now;
+    this.#lastTick = now;
+    this.#probe();
+    this.#become("checking");
+  }
+
+  /** The check heard no other editor: editor again, as before (and answer a takeover that came meanwhile). */
+  #endCheck(): void {
+    const takeover = this.#pendingTakeover;
+    this.#become("editor");
+    if (takeover !== undefined && !this.#handingOver) void this.#handOver(takeover);
   }
 
   #tick(): void {
-    this.#dropIfStale();
+    this.#detectGap();
     if (this.#state === "editor") {
       this.#lastTick = this.#now();
       this.#heartbeat();
+      return;
+    }
+    if (this.#state === "checking") {
+      this.#lastTick = this.#now();
+      if (this.#now() - this.#checkFrom >= this.#timeoutMs) this.#endCheck();
       return;
     }
     const now = this.#now();
@@ -168,29 +209,44 @@ export class EditorLock {
 
   #receive(data: unknown): void {
     if (!isMessage(data) || data.tab === this.#tab) return;
-    this.#dropIfStale();
+    this.#detectGap();
     switch (data.type) {
       case "hello":
         if (this.#state === "editor") this.#heartbeat();
+        // Not sure yet: keep the newcomer read-only without claiming anything.
+        else if (this.#state === "checking") this.#probe();
         break;
-      case "heartbeat":
-        if (this.#state === "editor") {
-          // Two editors: the earlier one stays, ties go to the lower tab id.
-          const theyWin = data.since < this.#since || (data.since === this.#since && data.tab < this.#tab);
-          if (!theyWin) {
-            this.#heartbeat();
-            break;
-          }
+      case "heartbeat": {
+        if (data.checking) {
+          // A tab asking whether it is still the editor: an editor answers and never yields to it.
+          if (this.#state === "editor") this.#heartbeat();
+          else if (this.#state === "read-only") this.#lastSeen = this.#now();
+          break;
         }
+        // Two editors: the earlier one stays, ties go to the lower tab id.
+        const theyWin = data.since < this.#since || (data.since === this.#since && data.tab < this.#tab);
+        if (this.#state === "editor" && !theyWin) {
+          this.#heartbeat();
+          break;
+        }
+        // Checking: an editor that claimed the role during the stall replaced this tab. One that claimed it before
+        // and loses the two-editor rule yields when this tab beats again.
+        if (this.#state === "checking" && !theyWin && data.since <= this.#claimBefore) break;
         this.#lastSeen = this.#now();
         this.#become("read-only");
         break;
+      }
       case "takeover":
         if (this.#state === "editor" && !this.#handingOver) void this.#handOver(data.tab);
+        else if (this.#state === "checking") this.#pendingTakeover = data.tab;
         break;
       case "handover":
         if (data.to === this.#tab) this.#become("editor");
-        else this.#lastSeen = this.#now();
+        else {
+          this.#lastSeen = this.#now();
+          // The role went to another tab: this tab's check has its answer.
+          if (this.#state === "checking") this.#become("read-only");
+        }
         break;
       case "bye":
         this.#lastSeen = Number.NEGATIVE_INFINITY;

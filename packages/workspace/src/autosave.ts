@@ -28,6 +28,8 @@ export class Autosave {
   readonly #onState: (id: CardId, state: SaveState) => void;
   readonly #delayMs: number;
   readonly #timers: Timers;
+  #paused = false;
+  #check: (() => boolean) | undefined;
 
   constructor(write: (id: CardId) => Promise<void>, onState: (id: CardId, state: SaveState) => void, options: { delayMs?: number; timers?: Timers } = {}) {
     this.#write = write;
@@ -55,6 +57,39 @@ export class Autosave {
     this.#onState(id, state);
   }
 
+  /**
+   * Stop writing: pending cards stay dirty (state "pending"), their timers are cancelled, and flush() writes
+   * nothing. resume() schedules them again.
+   */
+  pause(): void {
+    this.#paused = true;
+    for (const slot of this.#slots.values()) {
+      if (slot.timer !== undefined) this.#timers.clearTimeout(slot.timer);
+      slot.timer = undefined;
+    }
+  }
+
+  resume(): void {
+    if (!this.#paused) return;
+    this.#paused = false;
+    for (const [id, slot] of this.#slots) if (slot.dirty) this.#arm(id, slot);
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  /** Asked right before each write; false holds the write back, dirty, as if paused (the caller resumes or forgets). */
+  setCheck(check: (() => boolean) | undefined): void {
+    this.#check = check;
+  }
+
+  #held(): boolean {
+    // The check runs first: it may pause us (the lock noticing a stall).
+    const refused = this.#check !== undefined && !this.#check();
+    return refused || this.#paused;
+  }
+
   /** The card changed: write it within delayMs. */
   schedule(id: CardId): void {
     const slot = this.#slot(id);
@@ -64,7 +99,7 @@ export class Autosave {
   }
 
   #arm(id: CardId, slot: Slot): void {
-    if (slot.timer !== undefined || slot.writing) return;
+    if (slot.timer !== undefined || slot.writing || this.#paused) return;
     slot.timer = this.#timers.setTimeout(() => {
       slot.timer = undefined;
       void this.#run(id, slot);
@@ -73,7 +108,7 @@ export class Autosave {
 
   #run(id: CardId, slot: Slot): Promise<void> {
     if (slot.writing) return slot.writing;
-    if (!slot.dirty) return Promise.resolve();
+    if (!slot.dirty || this.#held()) return Promise.resolve();
     slot.dirty = false;
     const current = (): boolean => this.#slots.get(id) === slot;
     slot.writing = this.#write(id).then(

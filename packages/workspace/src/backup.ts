@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable, type ZipOptions } from "fflate";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { isObject } from "@ccedit/core";
@@ -53,11 +53,14 @@ const SAFE_FILE = /^[^/\\\u0000-\u001f]+$/;
 const originalName = (fileName: string): string =>
   SAFE_FILE.test(fileName) && fileName !== "." && fileName !== ".." ? fileName : encodeKey(fileName);
 
+/** Zip entry options for data that is compressed already. */
+export const STORED: ZipOptions = { level: 0 };
+
 const json = (value: unknown): Uint8Array => strToU8(`${JSON.stringify(value, null, 2)}\n`);
 
 /** The backup zip of spec §4.4. Card ids must be plain ids (they name folders). */
 export function backupZip(cards: readonly StoredCard[], created: string): Uint8Array {
-  const files: Record<string, Uint8Array> = {};
+  const files: Zippable = {};
   const manifest: BackupManifest = { format: BACKUP_FORMAT, created, cards: cards.map((c) => c.record.id) };
   files[MANIFEST] = json(manifest);
   for (const { record, original, binaries } of cards) {
@@ -68,8 +71,10 @@ export function backupZip(cards: readonly StoredCard[], created: string): Uint8A
     const cardFile: CardFile = { record: plain, original: meta };
     files[`${dir}card.json`] = json(cardFile);
     if (upgrade) files[`${dir}sidecar.json`] = json(upgrade);
-    files[`${dir}original/${originalName(original.fileName)}`] = bytes;
-    for (const [key, data] of binaryEntries(binaries)) files[`${dir}binaries/${encodeKey(key)}`] = data;
+    // PNG and CHARX originals, pictures and assets are compressed already: store them (level 0), which keeps the
+    // main thread's zipping short.
+    files[`${dir}original/${originalName(original.fileName)}`] = original.container === "json" ? bytes : [bytes, STORED];
+    for (const [key, data] of binaryEntries(binaries)) files[`${dir}binaries/${encodeKey(key)}`] = [data, STORED];
   }
   return zipSync(files);
 }
