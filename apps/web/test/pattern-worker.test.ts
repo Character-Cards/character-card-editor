@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { Worker } from "node:worker_threads";
 import { runPattern } from "../src/scripts/pattern.worker.ts";
-import { MATCH_TEXT_LIMIT, MAX_MATCHES, OUTPUT_LIMIT, SAMPLE_LIMIT, SAMPLE_TOO_LONG } from "../src/scripts/pattern-protocol.ts";
+import { MATCH_TEXT_LIMIT, MAX_GROUPS, REPLY_LIMIT, MAX_MATCHES, OUTPUT_LIMIT, SAMPLE_LIMIT, SAMPLE_TOO_LONG } from "../src/scripts/pattern-protocol.ts";
 import { TOO_SLOW, workerPatternTester } from "../src/scripts/testPattern.ts";
 import type { WorkerLike } from "../src/validate/client.ts";
 
@@ -11,19 +11,19 @@ const run = (pattern: string, flags: string, replacement: string, text: string) 
 describe("runPattern (inside the Worker)", () => {
   test("g replaces every match and lists them, with their groups", () => {
     expect(run("\\[sold: (\\d+)\\]", "g", "($1 sold)", "a [sold: 3] b [sold: 12]")).toEqual({
-      ok: true, output: "a (3 sold) b (12 sold)", truncated: false, outputTruncated: false,
+      ok: true, output: "a (3 sold) b (12 sold)", truncated: false, outputTruncated: false, matchesTruncated: false,
       matches: [{ index: 2, text: "[sold: 3]", groups: ["3"], truncated: false }, { index: 14, text: "[sold: 12]", groups: ["12"], truncated: false }],
     });
   });
   test("without g only the first match is replaced (§11.3)", () => {
-    expect(run("o", "", "0", "foo boo")).toEqual({ ok: true, output: "f0o boo", truncated: false, outputTruncated: false, matches: [{ index: 1, text: "o", groups: [], truncated: false }] });
+    expect(run("o", "", "0", "foo boo")).toEqual({ ok: true, output: "f0o boo", truncated: false, outputTruncated: false, matchesTruncated: false, matches: [{ index: 1, text: "o", groups: [], truncated: false }] });
   });
   test("ECMAScript replacement forms, and a group that didn't take part", () => {
     const r = run("(?<w>\\w+)(x)?", "", "$<w>-$2-$&-$$", "hi");
-    expect(r).toEqual({ ok: true, output: "hi--hi-$", truncated: false, outputTruncated: false, matches: [{ index: 0, text: "hi", groups: ["hi", null], truncated: false }] });
+    expect(r).toEqual({ ok: true, output: "hi--hi-$", truncated: false, outputTruncated: false, matchesTruncated: false, matches: [{ index: 0, text: "hi", groups: ["hi", null], truncated: false }] });
   });
   test("no match", () => {
-    expect(run("z", "g", "y", "abc")).toEqual({ ok: true, output: "abc", matches: [], truncated: false, outputTruncated: false });
+    expect(run("z", "g", "y", "abc")).toEqual({ ok: true, output: "abc", matches: [], truncated: false, outputTruncated: false, matchesTruncated: false });
   });
   test("an invalid pattern or flag", () => {
     expect(run("a(", "", "", "a")).toMatchObject({ ok: false, reason: "invalid", message: expect.stringMatching(/Invalid regular expression/) });
@@ -43,12 +43,28 @@ describe("runPattern (inside the Worker)", () => {
     expect(r.ok && r.matches[0]!.text).toHaveLength(MATCH_TEXT_LIMIT);
     expect(r.ok && r.matches[0]!.groups[0]).toHaveLength(MATCH_TEXT_LIMIT);
   });
+  test("a pattern with a thousand groups can't make a huge reply", () => {
+    const pattern = "(?:(?=(.{200})))".repeat(1000) + ".";
+    const r = run(pattern, "g", "", "x".repeat(300));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const size = r.output.length + r.matches.reduce((n, m) => n + m.text.length + m.groups.reduce((k, g) => k + (g?.length ?? 0), 0), 0);
+    expect(size).toBeLessThanOrEqual(REPLY_LIMIT);
+    expect(r.matches[0]!.groups).toHaveLength(MAX_GROUPS);
+    expect(r.matches[0]!.truncated).toBe(true);
+    expect(JSON.stringify(r).length).toBeLessThan(REPLY_LIMIT + 20_000);
+  });
+  test("when the reply budget runs out, listing stops and says so", () => {
+    const r = run("(?:(?=(.{200})))".repeat(20) + ".", "g", "", "x".repeat(300));
+    expect(r).toMatchObject({ ok: true, matchesTruncated: true });
+    expect(r.ok && r.matches.length).toBeGreaterThan(0);
+  });
   test("a sample longer than the limit is refused", () => {
     expect(run("a", "", "", "a".repeat(SAMPLE_LIMIT + 1))).toEqual({ ok: false, reason: "error", message: SAMPLE_TOO_LONG });
   });
   test("only the first matches are listed; the output is complete", () => {
     const r = run("a", "g", "b", "a".repeat(MAX_MATCHES + 5));
-    expect(r).toMatchObject({ ok: true, output: "b".repeat(MAX_MATCHES + 5), truncated: true, outputTruncated: false });
+    expect(r).toMatchObject({ ok: true, output: "b".repeat(MAX_MATCHES + 5), truncated: true, outputTruncated: false, matchesTruncated: false });
     expect(r.ok && r.matches).toHaveLength(MAX_MATCHES);
   });
 });

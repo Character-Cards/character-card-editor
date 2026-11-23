@@ -58,7 +58,7 @@ describe("PatternTester", () => {
     await user.click(screen.getByRole("button", { name: "Run test" }));
     expect(screen.getByRole("status").textContent).toBe("Testing…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(true);
-    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false });
+    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false, matchesTruncated: false });
     await screen.findByRole("status", { name: "Test result" });
 
     rerender(<PatternTesterContext value={tester}><PatternTester pattern="c" flags="g" replacement="b" /></PatternTesterContext>);
@@ -87,15 +87,16 @@ describe("PatternTester", () => {
     rerender(<PatternTesterContext value={tester}><PatternTester pattern="c" flags="g" replacement="b" /></PatternTesterContext>);
     expect(screen.getByRole("status").textContent).toBe("Testing…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(true);
-    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false });
+    release({ ok: true, output: "b", matches: [], truncated: false, outputTruncated: false, matchesTruncated: false });
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run test" }).disabled).toBe(false));
     expect(screen.queryByRole("status", { name: "Test result" })).toBeNull();
   });
 
   test("a truncated output is said so", async () => {
-    const { tester } = fakeTester(async () => ({ ok: true, output: "x", matches: [], truncated: false, outputTruncated: true }));
+    const { tester } = fakeTester(async () => ({ ok: true, output: "x", matches: [], truncated: false, outputTruncated: true, matchesTruncated: true }));
     renderWith(tester);
     await userEvent.setup().click(screen.getByRole("button", { name: "Run test" }));
     expect(await screen.findByText("Output truncated at 100,000 characters.")).toBeTruthy();
+    expect(screen.getByText("More matches not shown.")).toBeTruthy();
   });
 });
