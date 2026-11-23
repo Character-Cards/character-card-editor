@@ -40,7 +40,6 @@ describe("planOutputs refuses", () => {
     const w = await workspace();
     const g = await guardInputs([w.files.plain]);
     const out = join(w.root, "o.json");
-    await expect(planOutputs(g, [out, out], false)).rejects.toThrow(/more than one/);
     await writeFile(out, "old");
     await expect(planOutputs(g, [out], false)).rejects.toThrow(/--force/);
     await expect(planOutputs(g, [out], true)).resolves.toHaveLength(1);
@@ -139,6 +138,25 @@ describe("writeOutput re-checks at write time", () => {
     expect(await readFile(out, "utf8")).toBe(earlier("Old"));
     expect(await temps(w.root)).toEqual([]);
   });
+});
+
+test("two targets on one path block both, naming each, without refusing the rest", async () => {
+  const w = await workspace();
+  const g = await guardInputs([w.files.plain]);
+  const out = join(w.root, "o.v4.json");
+  const other = join(w.root, "p.v4.json");
+  const plans = await planOutputs(g, [{ path: out, kind: "card", from: "a/x.json" }, { path: other, kind: "card", from: "y.json" }, { path: join(w.root, ".", "o.v4.json"), kind: "card", from: "b/x.json" }], false);
+  expect(plans[0]!.blocked).toMatch(/more than one output.*a\/x\.json, b\/x\.json/);
+  expect(plans[2]!.blocked).toBe(plans[0]!.blocked);
+  expect(plans[1]!.blocked).toBeUndefined();
+  await expect(writeOutput(g, plans[0]!, bytes("new"))).rejects.toThrow(SafetyError);
+  expect(await readdir(w.root)).toEqual(["in"]);
+});
+
+test("a collision never hides an input: it still refuses the whole run", async () => {
+  const w = await workspace();
+  const g = await guardInputs([w.files.plain]);
+  await expect(planOutputs(g, [w.files.plain, w.files.plain], true)).rejects.toThrow(/is an input/);
 });
 
 test("planning creates no directories", async () => {

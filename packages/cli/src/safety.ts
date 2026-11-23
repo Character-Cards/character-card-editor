@@ -51,6 +51,8 @@ export interface Target {
   path: string;
   /** A card or lorebook file, or the upgrade report. Decides what counts as "an earlier ccedit output". */
   kind: "card" | "report";
+  /** What would be written here (the input, or "the report"); names both sides of a collision. */
+  from?: string;
 }
 
 export interface Planned {
@@ -106,13 +108,14 @@ async function resolveTarget(p: string): Promise<string> {
 }
 
 /** Resolve every output path and check it against the inputs. Writes and creates nothing (directories are made at
- * write time). Throws SafetyError listing every problem that refuses the whole run. */
+ * write time). Throws SafetyError listing every problem that refuses the whole run. Two targets that resolve to
+ * one path don't refuse the run: each of them is blocked, naming what would have been written there. */
 export async function planOutputs(guard: Guard, targets: readonly (Target | string)[], force: boolean): Promise<Planned[]> {
   const problems: string[] = [];
   const planned: Planned[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, { plan: Planned; from: string }[]>();
   for (const t of targets) {
-    const { path: p, kind } = typeof t === "string" ? { path: t, kind: "card" as const } : t;
+    const { path: p, kind, from } = typeof t === "string" ? { path: t, kind: "card" as const, from: undefined } : t;
     let full: string;
     try {
       full = await resolveTarget(p);
@@ -124,8 +127,9 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
     }
     const plan: Planned = { path: full };
     planned.push(plan);
-    if (seen.has(full)) problems.push(`${full}: more than one output would be written here`);
-    seen.add(full);
+    const sharing = seen.get(full) ?? [];
+    sharing.push({ plan, from: from ?? p });
+    seen.set(full, sharing);
     const asInput = guard.inputs.find((i) => i.real === full);
     if (asInput) {
       problems.push(`${full}: is an input (${asInput.path})`);
@@ -154,6 +158,11 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
     else plan.blocked = `${full} exists and is not an earlier ccedit output; not replaced`;
   }
   if (problems.length) throw new SafetyError(problems.join("\n"));
+  for (const [full, sharing] of seen) {
+    if (sharing.length < 2) continue;
+    const names = sharing.map((s) => s.from).join(", ");
+    for (const { plan } of sharing) plan.blocked = `${full}: more than one output would be written here (from ${names}); none of them was written`;
+  }
   return planned;
 }
 

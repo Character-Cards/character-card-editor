@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { chmod, link, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { liftFile, type JsonObject } from "@ccedit/core";
 import { cardChunk, makePng } from "../../core/test/helpers/png.ts";
-import { cliKeeping, v3, workspace } from "./helpers.ts";
+import { cliKeeping, snapshot, v3, workspace } from "./helpers.ts";
 
 const read = async (p: string) => JSON.parse(await readFile(p, "utf8")) as JsonObject;
 const dataOf = (doc: JsonObject) => doc.data as JsonObject;
@@ -64,15 +64,67 @@ describe("upgrade", () => {
     expect(r.err).toMatch(/refusing to run/);
   });
 
-  test("two inputs mapping to one output refuse the run", async () => {
+  test("two file operands mapping to one output fail only those two cards", async () => {
     const w = await workspace();
     const other = join(w.root, "in2");
     await mkdir(other);
-    await writeFile(join(other, "plain.json"), await readFile(w.files.plain));
-    const r = await cliKeeping(all(w), "upgrade", w.files.plain, join(other, "plain.json"), "-o", w.outDir);
+    const twin = join(other, "plain.json");
+    await writeFile(twin, await readFile(w.files.plain));
+    const r = await cliKeeping([...all(w), twin], "upgrade", w.files.plain, twin, w.files.pic, "-o", w.outDir);
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/more than one output/);
-    expect(await readdir(w.root)).not.toContain("out");
+    const collided = r.out.split("\n").filter((l) => /more than one output/.test(l));
+    expect(collided).toHaveLength(2);
+    for (const line of collided) expect(line).toContain(`from ${w.files.plain}, ${twin}`);
+    expect(await readdir(w.outDir)).toEqual(["pic.v4.png"]);
+  });
+
+  test("directory operands keep their sub-folders under -o, so duplicate names don't collide", async () => {
+    const w = await workspace();
+    const lib = join(w.root, "lib");
+    const a = join(lib, "a", "Alice.json");
+    const b = join(lib, "b", "Alice.json");
+    const top = join(lib, "Top.json");
+    await mkdir(join(lib, "a"), { recursive: true });
+    await mkdir(join(lib, "b"));
+    await writeFile(a, JSON.stringify(v3({ name: "A" })));
+    await writeFile(b, JSON.stringify(v3({ name: "B" })));
+    await writeFile(top, JSON.stringify(v3({ name: "T" })));
+    const r = await cliKeeping([...all(w), a, b, top], "upgrade", "-r", lib, w.files.plain, "-o", w.outDir);
+    expect(r.code).toBe(0);
+    expect((await readdir(w.outDir, { recursive: true })).sort()).toEqual(["Top.v4.json", "a", "a/Alice.v4.json", "b", "b/Alice.v4.json", "plain.v4.json"]);
+    expect(dataOf(await read(join(w.outDir, "a", "Alice.v4.json"))).name).toBe("A");
+    expect(dataOf(await read(join(w.outDir, "b", "Alice.v4.json"))).name).toBe("B");
+  });
+
+  test("a collision left after mirroring fails only the colliding cards, naming both inputs", async () => {
+    const w = await workspace();
+    const pic = join(w.inDir, "plain.png");
+    await writeFile(pic, makePng([cardChunk("ccv3", v3({ name: "P" }))]));
+    const r = await cliKeeping([...all(w), pic], "upgrade", w.inDir, "-o", w.outDir, "--format", "json", "--guesses", "accept");
+    expect(r.code).toBe(1);
+    const lines = r.out.split("\n");
+    for (const input of [w.files.plain, pic]) {
+      const line = lines.find((l) => l.startsWith(`${input}: failed: `));
+      expect(line).toContain(`more than one output would be written here (from ${w.files.plain}, ${pic})`);
+    }
+    expect((await readdir(w.outDir)).sort()).toEqual(["adult.v4.json", "pic.v4.json"]);
+  });
+
+  test("mirrored folders are checked too, and a refused run creates none of them", async () => {
+    const w = await workspace();
+    const sub = join(w.inDir, "sub");
+    await mkdir(sub);
+    const deep = join(sub, "deep.json");
+    await writeFile(deep, JSON.stringify(v3({ name: "D" })));
+    const refused = await cliKeeping([...all(w), deep], "upgrade", "-r", w.inDir, "-o", w.outDir, "--report", deep);
+    expect(refused.code).toBe(1);
+    expect(await readdir(w.root)).toEqual(["in"]);
+    await mkdir(join(w.outDir, "sub"), { recursive: true });
+    await symlink(deep, join(w.outDir, "sub", "deep.v4.json"));
+    const trapped = await cliKeeping([...all(w), deep], "upgrade", "-r", w.inDir, "-o", w.outDir, "--force", "--guesses", "accept");
+    expect(trapped.code).toBe(1);
+    expect(trapped.err).toMatch(/refusing to run.*\n.*sub\/deep\.v4\.json: is a link to an input/);
+    expect(await readdir(w.outDir, { recursive: true })).toEqual(["sub", "sub/deep.v4.json"]);
   });
 
   test("existing outputs need --force", async () => {
@@ -202,11 +254,33 @@ describe("upgrade", () => {
     expect(r.err).toMatch(/not a directory/);
   });
 
-  test("re-running in place explains that earlier outputs are among the inputs", async () => {
+  test("re-running in place skips earlier outputs, and --force replaces only them", async () => {
     const w = await workspace();
-    await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept");
-    const r = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept", "--force");
+    expect((await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept")).code).toBe(0);
+    const outputs = ["adult.v4.json", "pic.v4.png", "plain.v4.json"].map((n) => join(w.inDir, n));
+    const inodes = async () => Promise.all(outputs.map(async (p) => (await stat(p)).ino));
+    const first = await snapshot(outputs);
+    const firstInodes = await inodes();
+    const again = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept");
+    expect(again.code).toBe(1);
+    expect(again.out).toMatch(/plain\.v4\.json: skipped, an earlier ccedit output/);
+    expect(again.err).toMatch(/refusing to run, nothing was written:[\s\S]*plain\.v4\.json: exists \(use --force/);
+    const forced = await cliKeeping(all(w), "upgrade", w.inDir, "-o", w.inDir, "--guesses", "accept", "--force");
+    expect(forced.code).toBe(0);
+    expect(forced.out.match(/skipped, an earlier ccedit output/g)).toHaveLength(3);
+    expect((await readdir(w.inDir)).sort()).toEqual(["adult.json", "adult.v4.json", "pic.png", "pic.v4.png", "plain.json", "plain.v4.json"]);
+    const second = await snapshot(outputs);
+    expect(second.map((s) => s.sha)).toEqual(first.map((s) => s.sha)); // same bytes ...
+    for (const [i, ino] of (await inodes()).entries()) expect(ino).not.toBe(firstInodes[i]); // ... in new files
+  });
+
+  test("an earlier output named as a file operand stays an input and is protected", async () => {
+    const w = await workspace();
+    await cliKeeping(all(w), "upgrade", w.files.plain, "-o", w.inDir);
+    const earlier = join(w.inDir, "plain.v4.json");
+    const r = await cliKeeping([...all(w), earlier], "upgrade", w.files.plain, earlier, "-o", w.inDir, "--force");
     expect(r.code).toBe(1);
+    expect(r.err).toMatch(/plain\.v4\.json: is an input/);
     expect(r.err).toMatch(/earlier \.v4 outputs/);
   });
 

@@ -1,20 +1,23 @@
+import { createHash } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import {
   applyGuesses, CORE_VERSION, liftFile, validate, writeV4, WriteError,
-  type JsonObject, type LiftedFile, type OutputFormat,
+  type LiftedFile, type OutputFormat,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseUpgradeArgs } from "../args.ts";
-import { gatherInputs, readBytes, readFailure } from "../inputs.ts";
+import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
-import { guardInputs, outputName, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
+import { guardInputs, isEarlierOutput, outputName, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
 
 const HELP = `ccedit upgrade <file|dir>… -o <dir> [options]
 
 Converts cards to Card V4 and writes them as new files named <name>.v4.<ext>. The input files are never
 written, replaced, renamed or deleted.
 
-  -o, --out <dir>                  where to write (required; created if missing; may be the inputs' folder)
+  -o, --out <dir>                  where to write (required; created if missing; may be the inputs' folder).
+                                   Files found in a directory keep their sub-folders under <dir>; earlier
+                                   ccedit outputs found there are skipped, not read as inputs
   --target v4                      what to write (v4+v31 and v31 are not available yet)
   --format same|json|png|charx     container to write (default same; lorebooks are always json)
   --guesses fail|accept|reject     cards with judgement changes: skip them (default), keep the readings, or undo them
@@ -24,9 +27,10 @@ written, replaced, renamed or deleted.
   --force                          replace earlier outputs (never inputs)
 `;
 
+/** Pass 1 keeps only what planning needs; the document and binaries are dropped and re-made in the write pass. */
 interface Item extends ReportItem {
-  lifted?: LiftedFile;
-  doc?: JsonObject;
+  under?: string;
+  sha256?: string;
   format?: OutputFormat;
 }
 
@@ -35,6 +39,8 @@ function chooseFormat(wanted: string, lifted: LiftedFile): OutputFormat {
   if (wanted !== "same") return wanted as OutputFormat;
   return lifted.source.container === "json" ? "json" : lifted.source.container === "charx" ? "charx" : "png";
 }
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 export async function upgrade(args: readonly string[], io: Io): Promise<number> {
   const opts = parseUpgradeArgs(args);
@@ -53,27 +59,38 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
 
   const gathered = await gatherInputs("upgrade", opts.positionals, opts.recursive, io);
   if (!gathered) return 1;
-  const { files, problems } = gathered;
+  const { problems } = gathered;
+  // A directory may hold earlier outputs (an in-place re-run): they are not inputs. A file named as an operand
+  // always is one, and is protected as one.
+  const entries: InputFile[] = [];
+  for (const entry of gathered.entries) {
+    if (entry.under !== undefined && (await isEarlierOutput(entry.path, "card"))) io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
+    else entries.push(entry);
+  }
+  if (!entries.length && !problems.length) {
+    io.out("upgrade: nothing to upgrade (every card found is an earlier ccedit output)\n");
+    return 0;
+  }
+  const files = entries.map((e) => e.path);
   const guard = await guardInputs(files);
   problems.push(...guard.problems);
   const gone = new Set(guard.problems.map((p) => p.path));
   let failed = problems.length > 0;
   for (const p of problems) io.err(`${p.path}: error: ${p.message}\n`);
 
-  // 1. Lift every input (reading only).
+  // 1. Lift every input (reading only) to learn its status, format and output name; nothing is held.
   const items: Item[] = problems.map((p) => ({ input: p.path, status: "failed", error: p.message, changes: [], diagnostics: [] }));
-  for (const file of files) {
+  for (const { path: file, under } of entries) {
     if (gone.has(file)) continue;
     try {
       const lifted = liftFile(await readBytes(file), basename(file));
-      const judgements = lifted.report.changes.filter((c) => c.kind === "judgement");
-      const base = { input: file, form: lifted.report.form, changes: lifted.report.changes, diagnostics: [], lifted };
-      if (judgements.length && opts.guesses === "fail") {
-        items.push({ ...base, status: "skipped" });
+      const judgements = lifted.report.changes.some((c) => c.kind === "judgement");
+      const base = { input: file, form: lifted.report.form, diagnostics: [] };
+      if (judgements && opts.guesses === "fail") {
+        items.push({ ...base, status: "skipped", changes: lifted.report.changes });
         continue;
       }
-      const doc = applyGuesses(lifted.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept");
-      items.push({ ...base, status: "written", doc, format: chooseFormat(opts.format, lifted) });
+      items.push({ ...base, status: "written", changes: [], format: chooseFormat(opts.format, lifted), sha256: lifted.source.sha256, ...(under === undefined ? {} : { under }) });
     } catch (e) {
       const message = readFailure(e);
       if (message === null) throw e;
@@ -81,10 +98,10 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
     }
   }
 
-  // 2. Check every output before writing any.
+  // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
-  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, outputName(i.input, "v4", i.format!)), kind: "card" }));
-  if (opts.report) targets.push({ path: opts.report, kind: "report" });
+  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(i.input, "v4", i.format!)), kind: "card", from: i.input }));
+  if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
     planned = await planOutputs(guard, targets, opts.force);
@@ -98,16 +115,21 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
     return fail(`refusing to run, nothing was written:\n${message}`);
   }
 
-  // 3. Write.
+  // 3. Write, one card at a time: re-read, check it is the file pass 1 saw, lift, write, let go.
   for (const [n, item] of ready.entries()) {
-    const lifted = item.lifted!;
+    const plan = planned[n]!;
     try {
+      const bytes = await readBytes(item.input);
+      if (sha256(bytes) !== item.sha256) throw new SafetyError("input changed during the run; not written");
+      const lifted = liftFile(bytes, basename(item.input));
+      item.changes = lifted.report.changes;
+      const doc = applyGuesses(lifted.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept");
       const provenance = opts.provenance
         ? { provenance: { sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form, converter: CORE_VERSION } }
         : {};
-      const written = writeV4(item.doc!, lifted.binaries, item.format!, provenance);
-      await writeOutput(guard, planned[n]!, written.bytes);
-      item.output = planned[n]!.path;
+      const written = writeV4(doc, lifted.binaries, item.format!, provenance);
+      await writeOutput(guard, plan, written.bytes);
+      item.output = plan.path;
       item.changes = [...item.changes, ...written.changes];
       item.diagnostics = validate(written.doc, lifted.kind);
     } catch (e) {
@@ -119,7 +141,7 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   }
 
   // 4. Report and summary.
-  const plain: ReportItem[] = items.map(({ lifted: _l, doc: _d, format: _f, ...rest }) => rest);
+  const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, format: _f, ...rest }) => rest);
   if (opts.report) {
     const text = opts.report.endsWith(".md") ? reportMarkdown(plain) : reportJson(plain);
     try {
