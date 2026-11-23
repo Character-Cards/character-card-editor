@@ -20,19 +20,22 @@ repository URL waits until the repository has a remote.
 
 ## 2. V3.1 round trip
 
-- **Record.** A lift step that builds a V4 field from a source extension adds the field's JSON pointer to
-  `extensions.ccedit.derived` (a sorted, de-duplicated array of pointers at the document root): today
-  `/data/variables` (from `extensions.risuai.defaultVariables`) and each lorebook entry's decorators,
-  `/data/character_book/entries/<i>/content#decorators` style pointers as the existing decorator code names them (from
-  the entry's SillyTavern extension fields, Appendix F). The recorder keeps the list current through id renames.
-- **Down-conversion.** For each pointer in `derived`, `v4AsV3` writes the V3.1 source extension from the current V4
-  value; when the V4 field is now absent (deleted by the user), the source extension is dropped with an `info` change
-  ("variables removed in V4; RisuAI's defaultVariables not written"). Pointers not in `derived` — fields never lifted
-  (Appendix F off, a rejected judgement) — keep today's behaviour: the source extension is carried unchanged.
+- **Record.** A lift step that builds a V4 field from a source extension names it in a `derived` list on the object
+  that holds the field, so the record moves with that object: the card's `data.extensions.ccedit.derived` gets
+  `"variables"` (built from `extensions.risuai.defaultVariables`); a lorebook entry's `extensions.ccedit.derived` gets
+  `"decorators"` (its leading decorator run, built from the entry's SillyTavern extension fields, Appendix F). Each
+  list is sorted and de-duplicated; entry reordering and id renames need no bookkeeping.
+- **Down-conversion.** For each name in a `derived` list, `v4AsV3` writes the V3.1 source extension from the current
+  V4 value; when the V4 value is now absent (deleted by the user: no `variables`, or an entry with no leading decorator
+  run), the source extension is dropped with an `info` change ("variables removed in V4; RisuAI's defaultVariables not
+  written", "decorators removed in V4; SillyTavern settings not written"). Objects with no `derived` entry — fields
+  never lifted (Appendix F off, a rejected judgement) — keep today's behaviour: the source extension is carried
+  unchanged. `derived` itself is a ccedit record and is not written to V3.1 output except under
+  `extensions.ccedit.v4` as today's kept-V4 data.
 - **Older cards.** A V4 card with no `derived` record behaves exactly as today.
 - **Tests.** The two mutation exclusions in `roundtrip-v31.test.ts` are removed (the property now covers deleting
-  `variables` and removing entry decorators); golden checks that a plain conversion's V3.1 output is unchanged; the
-  pointer list survives entry reordering and id renames.
+  `variables` and removing entry decorators); golden checks that a plain conversion's V3.1 output is unchanged; an entry's
+  `derived` survives reordering the entries.
 
 ## 3. Lint off the autosave path
 
