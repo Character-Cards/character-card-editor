@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { CORE_VERSION } from "@ccedit/core";
 import type { Io } from "./io.ts";
+import { inspect } from "./commands/inspect.ts";
+import { validate } from "./commands/validate.ts";
+
+const COMMANDS: Record<string, (args: readonly string[], io: Io) => Promise<number>> = { inspect, validate };
 
 export const USAGE = `ccedit <command> [options]
 
@@ -20,6 +24,23 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
   if (command === undefined || command === "--help" || command === "-h") {
     io.out(`${USAGE}\n`);
     return command === undefined ? 1 : 0;
+  }
+  const handler = COMMANDS[command];
+  if (handler) {
+    try {
+      return await handler(argv.slice(1), io);
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException;
+      if (err.code === "ENOENT") {
+        io.err(`${command}: no such file or directory: ${err.path ?? ""}\n`);
+        return 1;
+      }
+      if (err.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || err.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+        io.err(`${command}: ${err.message}\n`);
+        return 1;
+      }
+      throw e;
+    }
   }
   io.err(`Unknown command: ${command}\n${USAGE}\n`);
   return 1;
