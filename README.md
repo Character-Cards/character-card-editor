@@ -48,8 +48,10 @@ ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx] [--guesses
   files named directly go straight into `-o`. If two cards would still be written to one name (for example
   `Alice.png` and `Alice.json` with `--format json`), those two fail, naming both, and the rest are written.
 - Earlier ccedit outputs found in a directory are skipped, not upgraded again (one line each), so
-  `upgrade lib -o lib` can be re-run with `--force` to replace its earlier outputs. A file you name directly is
-  always treated as an input, and protected as one.
+  `upgrade lib -o lib` can be re-run with `--force` to replace its earlier outputs. A file counts as one only when
+  it is named like an output (`<name>.v4.json`, `.v4.png`, `.v4.charx`) and carries `extensions.ccedit.source`; a
+  renamed earlier output is upgraded like any other card. A file you name directly is always treated as an input,
+  and protected as one.
 
 Exit codes:
 

@@ -3,7 +3,7 @@ import { chmod, link, mkdir, readdir, readFile, stat, symlink, writeFile } from 
 import { join } from "node:path";
 import { liftFile, type JsonObject } from "@ccedit/core";
 import { cardChunk, makePng } from "../../core/test/helpers/png.ts";
-import { cliKeeping, snapshot, v3, workspace } from "./helpers.ts";
+import { cliKeeping, snapshot, v3, v4File, workspace } from "./helpers.ts";
 
 const read = async (p: string) => JSON.parse(await readFile(p, "utf8")) as JsonObject;
 const dataOf = (doc: JsonObject) => doc.data as JsonObject;
@@ -282,6 +282,45 @@ describe("upgrade", () => {
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/plain\.v4\.json: is an input/);
     expect(r.err).toMatch(/earlier \.v4 outputs/);
+  });
+
+  test("a renamed earlier output (provenance, but not a .v4. name) found in a directory is upgraded as an input", async () => {
+    const w = await workspace();
+    const lib = join(w.root, "lib");
+    await mkdir(lib);
+    const bob = join(lib, "Bob.json");
+    await v4File(bob, (data) => {
+      data.name = "Bob";
+      data.extensions = { ccedit: { source: { fileName: "old.json", form: "v3" } } };
+    });
+    const r = await cliKeeping([...all(w), bob], "upgrade", lib, "-o", lib);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/skipped/);
+    expect(r.out).toContain(`${bob} → `);
+    expect((await readdir(lib)).sort()).toEqual(["Bob.json", "Bob.v4.json"]);
+    const own = (dataOf(await read(join(lib, "Bob.v4.json"))).extensions as JsonObject).ccedit as JsonObject;
+    expect(own.source).toMatchObject({ fileName: "Bob.json", form: "v4" });
+  });
+
+  test("a .v4. name without provenance found in a directory is an input: upgraded, and protected as one", async () => {
+    const w = await workspace();
+    const lib = join(w.root, "lib");
+    await mkdir(lib);
+    const named = join(lib, "Bob.v4.json");
+    await v4File(named, (data) => {
+      data.name = "Named";
+    });
+    const alone = await cliKeeping([...all(w), named], "upgrade", lib, "-o", lib);
+    expect(alone.code).toBe(0);
+    expect(alone.out).not.toMatch(/skipped/);
+    expect((await readdir(lib)).sort()).toEqual(["Bob.v4.json", "Bob.v4.v4.json"]);
+    // Bob.json's output name is Bob.v4.json, which is an input here: the whole run is refused.
+    const bob = join(lib, "Bob.json");
+    await writeFile(bob, JSON.stringify(v3({ name: "Bob" })));
+    const refused = await cliKeeping([...all(w), named, bob], "upgrade", lib, "-o", lib, "--force");
+    expect(refused.code).toBe(1);
+    expect(refused.err).toMatch(/refusing to run, nothing was written:[\s\S]*Bob\.v4\.json: is an input/);
+    expect((await readdir(lib)).sort()).toEqual(["Bob.json", "Bob.v4.json", "Bob.v4.v4.json"]);
   });
 
   test("a failed write leaves no temp files behind", async () => {

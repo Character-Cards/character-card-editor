@@ -17,7 +17,8 @@ written, replaced, renamed or deleted.
 
   -o, --out <dir>                  where to write (required; created if missing; may be the inputs' folder).
                                    Files found in a directory keep their sub-folders under <dir>; earlier
-                                   ccedit outputs found there are skipped, not read as inputs
+                                   ccedit outputs found there (named *.v4.* and carrying provenance) are
+                                   skipped, not read as inputs
   --target v4                      what to write (v4+v31 and v31 are not available yet)
   --format same|json|png|charx     container to write (default same; lorebooks are always json)
   --guesses fail|accept|reject     cards with judgement changes: skip them (default), keep the readings, or undo them
@@ -40,6 +41,9 @@ function chooseFormat(wanted: string, lifted: LiftedFile): OutputFormat {
   return lifted.source.container === "json" ? "json" : lifted.source.container === "charx" ? "charx" : "png";
 }
 
+/** The names upgrade gives its outputs: `<base>.v4.<ext>` for every format it writes (lorebooks are .v4.json). */
+const OUTPUT_NAME = /\.v4\.(json|png|charx)$/;
+
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 export async function upgrade(args: readonly string[], io: Io): Promise<number> {
@@ -60,11 +64,13 @@ export async function upgrade(args: readonly string[], io: Io): Promise<number> 
   const gathered = await gatherInputs("upgrade", opts.positionals, opts.recursive, io);
   if (!gathered) return 1;
   const { problems } = gathered;
-  // A directory may hold earlier outputs (an in-place re-run): they are not inputs. A file named as an operand
-  // always is one, and is protected as one.
+  // A directory may hold earlier outputs (an in-place re-run): they are not inputs. Skipped only when the name is
+  // one upgrade gives outputs AND the content says ccedit wrote it; a renamed earlier output is a normal input.
+  // A file named as an operand always is one, and is protected as one.
   const entries: InputFile[] = [];
   for (const entry of gathered.entries) {
-    if (entry.under !== undefined && (await isEarlierOutput(entry.path, "card"))) io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
+    const earlier = entry.under !== undefined && OUTPUT_NAME.test(basename(entry.path)) && (await isEarlierOutput(entry.path, "card"));
+    if (earlier) io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
     else entries.push(entry);
   }
   if (!entries.length && !problems.length) {
