@@ -138,6 +138,15 @@ else; the static build loads them as its own files (`worker-src 'self'`). Networ
 - The read-only acceptance tests the phase 2 Task 13 review found missing (Original and Raw JSON controls disabled,
   Download original still enabled).
 - Playwright covers the confirm dialogs phase 2 tested only in components: Finish review, Reset, a restore conflict.
+- From the phase 2 fix-wave review:
+  - Restore and reset check the editing lock before each store write and stop with a clear message if this tab is
+    no longer the editor (a long restore can stall the tab so another takes over; a "replace" answered afterwards must
+    not overwrite the other tab's edits). Open conflict dialogs close when the tab goes read-only.
+  - When a stall check ends in read-only and the tab had unsaved edits or drafts, say that those changes were not
+    kept (today the drop is silent beyond the generic notice).
+  - `#detectGap` treats exactly `timeoutMs` as a gap (`>=`), matching the read-only tab's promotion test.
+  - On pagehide, save drafts and autosaves before posting the lock's goodbye.
+  - Backup and export while the lock is "checking" wait for the check to end.
 
 ## 7. Error handling
 
