@@ -73,7 +73,12 @@ function asV2Entry(key: string, e: JsonObject, at: string, rec: Recorder): JsonO
   };
   if (!Object.hasOwn(e, "uid")) row.id = /^\d{1,15}$/.test(key) ? Number(key) : key;
   for (const [name, v] of Object.entries(e)) {
-    if (name === "extensions") {
+    if (name === "ccedit") {
+      // Our own namespace: a foreign value is kept with the other originals, never put into extensions.ccedit itself.
+      keepOriginal(row, "/ccedit", clone(v));
+      rec.add({ step: "world-info", kind: "loss", path: `${at}/ccedit`, before: v, after: undefined, specRef: "§4.3",
+        message: "This World Info entry has a field named ccedit, which is reserved; it is kept in extensions.ccedit.original." });
+    } else if (name === "extensions") {
       if (!isObject(v)) {
         keepOriginal(row, "/extensions", v);
         rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions`, before: v, after: {}, specRef: "§2.3",
@@ -95,8 +100,8 @@ function asV2Entry(key: string, e: JsonObject, at: string, rec: Recorder): JsonO
         put("position", v);
       } else if (v !== null) {
         keepOriginal(row, "/position", v);
-        rec.add({ step: "world-info", kind: "loss", path: at, before: v, after: undefined, specRef: "§2.3, App. F.1",
-          message: "This World Info entry's position wasn't a number and was read as absent." });
+        rec.add({ step: "world-info", kind: "loss", path: `${at}/position`, before: v, after: undefined, specRef: "§2.3, App. F.1",
+          message: "This World Info entry's position wasn't a number or text and was read as absent." });
       } else put("position", v);
     } else if (name === "caseSensitive") {
       if (typeof v === "boolean") row.case_sensitive = v;
@@ -117,7 +122,11 @@ export function worldInfoAsV2(json: JsonObject, rec: Recorder): JsonObject {
   const bookExt = book.extensions as JsonObject;
   for (const [k, v] of Object.entries(json)) {
     if (k === "entries") continue;
-    if (k !== "name") own(bookExt, k, clone(v));
+    if (k === "ccedit") {
+      keepOriginal(book, "/ccedit", clone(v));
+      rec.add({ step: "world-info", kind: "loss", path: "/data/ccedit", before: v, after: undefined, specRef: "§4.3",
+        message: "The World Info has a field named ccedit, which is reserved; it is kept in extensions.ccedit.original." });
+    } else if (k !== "name") own(bookExt, k, clone(v));
     else if (typeof v === "string") book.name = v;
     else {
       keepOriginal(book, "/name", clone(v));

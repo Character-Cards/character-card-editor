@@ -124,13 +124,26 @@ describe("wrong types and non-objects (main §11, §8)", () => {
     expect(e.content).toBe("A");
     expect(extOf(e).position).toBeUndefined();
     expect((extOf(e).ccedit as JsonObject).original).toEqual({ "/position": [1] });
-    expect(report.changes.find((c) => c.step === "world-info" && c.kind === "loss")).toMatchObject({ path: "/data/entries/0", before: [1] });
+    expect(report.changes.find((c) => c.step === "world-info" && c.kind === "loss")).toMatchObject({ path: "/data/entries/0/position", before: [1] });
   });
   test("empty entries: an empty lorebook", () => {
     const { doc, kind, report } = liftJson({ entries: {} });
     expect(kind).toBe("lorebook");
     expect(report.form).toBe("st-world-info");
     expect(doc).toEqual({ spec: "lorebook_v4", spec_version: "4.0", data: { entries: [], extensions: {} } });
+  });
+});
+
+describe("a field named ccedit", () => {
+  test("top level: kept with the dropped entries, both survive", () => {
+    const { doc, report } = liftJson({ ccedit: "top", entries: { 0: "bad", 1: { uid: 1 } } });
+    expect((extOf(doc.data as JsonObject).ccedit as JsonObject).original).toEqual({ "/ccedit": "top", "/entries/0": "bad" });
+    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/ccedit")).toMatchObject({ kind: "loss", before: "top" });
+  });
+  test("entry: kept beside another kept original", () => {
+    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: "yes", ccedit: "mine" } } });
+    expect((extOf(entriesOf(doc)[0]!).ccedit as JsonObject).original).toEqual({ "/disable": "yes", "/ccedit": "mine" });
+    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/ccedit")).toMatchObject({ kind: "loss", before: "mine" });
   });
 });
 
@@ -191,7 +204,7 @@ describe("nothing lost (property)", () => {
     position: fc.integer({ min: 0, max: 7 }),
     ...Object.fromEntries(Object.keys(ST_EXTENSION_NAMES).filter((k) => k !== "position" && k !== "caseSensitive").map((k) => [k, value])),
   }, { requiredKeys: [] });
-  const RESERVED = new Set(["extensions", "ccedit", "localizations"]);
+  const RESERVED = new Set(["extensions", "localizations"]);
   const unknown = fc.dictionary(fc.string({ minLength: 1 }).filter((k) => !Object.hasOwn(ST_EXTENSION_NAMES, k) && !RESERVED.has(k) && !V2_NAMES.has(k)), value, { maxKeys: 3 });
 
   test("every key of an entry reaches the V4 book or an extensions entry", () => {
@@ -207,6 +220,7 @@ describe("nothing lost (property)", () => {
         const reached = ((): boolean => {
           switch (name) {
             case "uid": return e.id === v;
+            case "ccedit": return deepEqual(kept["/ccedit"], v as Json);
             case "key": return deepEqual(e.keys, v) || deepEqual(kept["/keys"], v);
             case "comment": return e.comment === v;
             case "content": return typeof e.content === "string" && e.content.endsWith(v as string);
