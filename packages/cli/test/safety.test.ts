@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { constants } from "node:fs";
-import { chmod, copyFile, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, mkdir, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { authoredProvenance, blankCard, outputName, writeV4 } from "@ccedit/core";
-import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeOutput } from "../src/safety.ts";
+import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeFolder, writeOutput } from "../src/safety.ts";
 import { expectUnchanged, snapshot, workspace } from "./helpers.ts";
 
 test("outputName (core) names upgrade's outputs", () => {
@@ -254,4 +254,16 @@ test("guardInputs reports a vanished input instead of throwing", async () => {
   const g = await guardInputs([w.files.plain, join(w.root, "gone.json")]);
   expect(g.inputs).toHaveLength(1);
   expect(g.problems.map((p) => p.path)).toEqual([join(w.root, "gone.json")]);
+});
+
+test("writeFolder: a target that appears (non-empty) after planning is refused and no temporary sibling is left", async () => {
+  const w = await workspace();
+  const guard = await guardInputs([]);
+  const target = join(w.outDir, "card.v4");
+  const [plan] = await planOutputs(guard, [{ path: target, kind: "folder", from: "x" }], false);
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, "mine.txt"), "mine");
+  await expect(writeFolder(plan!, new Map([["card.json", new Uint8Array([123, 125])]]))).rejects.toThrow(/appeared after the run was checked/);
+  expect(await readdir(w.outDir)).toEqual(["card.v4"]);
+  expect(await readdir(target)).toEqual(["mine.txt"]);
 });

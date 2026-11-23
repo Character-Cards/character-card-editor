@@ -185,9 +185,11 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       if (format !== "folder") checkTarget(lifted.kind, format, target);
       if (image !== undefined) {
         // A failure, never "skipped": a CardError here would read as "not a V4 card" for a directory-found file.
-        // A folder keeps any picture (picture.png); only a lorebook has none.
+        // A folder keeps the picture (picture.png), but pack must be able to put it back: it is refused where the
+        // container the folder records (what pack's default writes) has no place for it, as for a direct output.
+        const container = folderContainer(lifted.source.container);
         const refused = format !== "folder" ? pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target)
-          : lifted.kind === "lorebook" ? "--image: a lorebook has no picture" : undefined;
+          : pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, container, defaultTarget(container));
         if (refused) {
           items.push({ ...base, status: "failed", error: refused, changes: [] });
           continue;

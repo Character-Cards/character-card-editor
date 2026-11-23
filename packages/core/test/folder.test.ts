@@ -205,6 +205,14 @@ describe("standalone lorebooks", () => {
   });
 });
 
+describe("a picture in a lorebook folder", () => {
+  test("is a stray file: a lorebook has no picture, so pack must not drop it silently", () => {
+    const files = unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: {} }, { container: "json" });
+    files.set("picture.png", makePng([]));
+    expect(() => packFolder(files)).toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: "picture.png", code: "stray-file" })] }));
+  });
+});
+
 describe("text files", () => {
   const doc = card({ description: "line one\r\nline two" });
   const unpacked = () => unpackCard(doc, "card", { assets: {} }, { container: "json" });

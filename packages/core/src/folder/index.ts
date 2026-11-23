@@ -416,7 +416,7 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   // Binaries: picture.png and everything under assets/
   const binaries: Binaries = { assets: {} };
   for (const path of [...files.keys()].sort()) {
-    if (path === PICTURE) binaries.image = files.get(path)!;
+    if (path === PICTURE && kind === "card") binaries.image = files.get(path)!; // a lorebook has no picture: stray
     else if (path.startsWith(ASSETS)) binaries.assets[assetKey(path)] = files.get(path)!;
     else continue;
     used.add(path);

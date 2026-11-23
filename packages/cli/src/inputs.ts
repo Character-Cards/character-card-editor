@@ -65,7 +65,8 @@ export async function expandInputFiles(paths: readonly string[], recursive: bool
       const p = join(dir, e.name);
       try {
         if (e.isDirectory()) {
-          if (recursive && !(await isCardFolder(p))) await walk(p, operand);
+          // Dot folders (.git, a leftover .<name>.<hex>.tmp from an interrupted unpack) are not searched.
+          if (recursive && !e.name.startsWith(".") && !(await isCardFolder(p))) await walk(p, operand);
         } else if (CARD_EXTENSIONS.has(extname(e.name).toLowerCase()) && (e.isFile() || (e.isSymbolicLink() && (await stat(p)).isFile()))) await add(p, operand);
       } catch (err) {
         fail(p, err);
@@ -74,8 +75,11 @@ export async function expandInputFiles(paths: readonly string[], recursive: bool
   };
   for (const p of paths) {
     try {
-      if ((await stat(p)).isDirectory()) await walk(p, p);
-      else await add(p);
+      if ((await stat(p)).isDirectory()) {
+        // A card folder's files are its parts, not cards: reading them would lift a hollow card.
+        if (await isCardFolder(p)) problems?.push({ path: p, message: "a card folder; use ccedit pack (or ccedit diff)" });
+        else await walk(p, p);
+      } else await add(p);
     } catch (err) {
       fail(p, err);
     }

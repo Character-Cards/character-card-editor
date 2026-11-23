@@ -524,7 +524,7 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    lorebook as a folder of files (prose as Markdown, one folder per lorebook entry, the picture and embedded files as
    themselves) rebuilt exactly; the CLI's `--format folder` on `upgrade` / `export`, `unpack` and `pack` (folders are
    never replaced when not empty, written to a temporary sibling and renamed into place, read without following
-   links); `ccedit diff` (read-only, exit 0 / 1 / 2); `--image` on `upgrade`, `export` and `pack`. Translations,
+   links); `ccedit diff` (read-only, exit 0 / 1 / 2); `--image` on `upgrade`, `export`, `unpack` and `pack`. Translations,
    scripts and variables as separate files, a web "download as folder", configurable layouts and YAML were left out.
    Detailed in `2026-11-23-ccedit-phase5-design.md`.
 

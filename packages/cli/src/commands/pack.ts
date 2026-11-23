@@ -1,6 +1,6 @@
 import { basename, extname, join } from "node:path";
 import {
-  checkTarget, defaultTarget, FolderError, folderDigest, OUTPUT_TARGETS, outputName, packFolder, PatchError, provenanceOf, validate,
+  checkTarget, defaultTarget, planCard, FolderError, folderDigest, OUTPUT_TARGETS, outputName, packFolder, PatchError, provenanceOf, validate,
   writeCard, WriteError, type Binaries, type Change, type FolderFiles, type OutputFormat, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
@@ -114,8 +114,13 @@ export async function pack(args: readonly string[], io: Io): Promise<number> {
       const format = chooseFormat(opts.format, kind, meta.container);
       const target = (opts.target as CardTarget | undefined) ?? defaultTarget(format);
       checkTarget(kind, format, target);
-      if (image !== undefined) {
-        const refused = pictureRefusal(doc, kind, pictured(binaries).binaries, format, target);
+      if (image !== undefined || binaries.image !== undefined) {
+        // A picture is never dropped silently: the folder's own picture.png too must have a place in the output.
+        const refused = image !== undefined
+          ? pictureRefusal(doc, kind, pictured(binaries).binaries, format, target)
+          : planCard(doc, binaries, format, { target }).changes.some((c) => c.step === "write.binaries" && c.path === "image")
+            ? `the folder's picture.png has no place in ${format} output; use --format png`
+            : undefined;
         if (refused) {
           item.error = refused;
           continue;

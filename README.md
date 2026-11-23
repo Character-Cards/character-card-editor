@@ -94,8 +94,11 @@ ccedit diff     <a> <b> [--json]
   JSON card can be written as PNG (`export kaylee.json --format png --image kaylee.png`), or a picture replaced. The
   file must be a PNG (checked by its signature), and the run must write exactly one card; otherwise nothing is
   written. Its card data chunks (`ccv4`, `ccv3`, `chara`, legacy assets) are not carried. Output that can't hold a
-  picture (JSON, a lorebook, a CHARX without a `ccdefault:` icon) fails that card and says to use `--format png`. The
-  report records "picture added from …" or "picture replaced from …". The `--image` file is guarded as an input.
+  picture (JSON, or a CHARX without a `ccdefault:` icon) fails that card and says to use `--format png`; a lorebook
+  fails with "a lorebook has no picture". For `unpack` (and `--format folder`) the rule applies to the container the
+  folder records, and `pack` fails a folder whose `picture.png` its output can't hold, so a picture is never dropped
+  silently. The report records "picture added from …" or "picture replaced from …". The `--image` file is guarded
+  as an input.
 - **`--decisions <file.json>`** (`upgrade`) replays a decisions file, the one the web editor's **Export decisions**
   writes (`{ "tool": "ccedit", "version": 1, "decisions": … }`), before `--guesses` handles whatever is left. A
   decision that matches no change on a card is listed as "not applied" in the report. A missing or malformed file
@@ -206,7 +209,8 @@ kaylee.v4/
   id or with repeated ids, an embedded asset whose file is missing); those fail with every reason listed.
 - `unpack` also refuses a lorebook that has its own `order` key (the folder's `order` would clash with it).
 - `unpack` refuses control characters in the paths it would write.
-- `unpack` refuses names that collide after NFC normalization and case folding (they would clash on some systems).
+- `unpack` refuses names that collide after NFC normalization, ignoring case (they would clash on some systems).
+- `unpack` refuses an asset path with a segment starting with "." (pack ignores dot entries).
 
 Writing folders:
 
@@ -229,7 +233,7 @@ Packing folders:
   `-r`, every folder holding `ccedit-folder.json` under the folders given is packed, keeping sub-folders under `-o`.
 - `--format`, `--target`, `--v4-only`, `--report` and exit codes are those of `export`. Provenance records the
   folder's whole name (`kaylee.v4`) as `fileName` and a sha256 over its files (paths and contents; dot files left
-  out) as `sha256`, so `--force` replaces an earlier output of the same folder only.
+  out) as `sha256`; `--force` replaces an earlier output of a folder with the same name.
 - A folder being packed is an input: `-o` (or `--report`) inside it is refused before anything is written.
 - A folder with problems (a stray file, a missing file, a malformed marker, entries and `order` that disagree, an
   `entry.json` id that doesn't match its folder's name, …) is not packed: every problem is listed with its code, and

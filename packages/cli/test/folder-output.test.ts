@@ -120,14 +120,14 @@ describe("--format folder and unpack", () => {
     expect(items[0]!.problems?.map((p) => p.code)).toEqual(["bad-marker", "bad-marker"]);
   });
 
-  test("--image goes into picture.png", async () => {
+  test("--image goes into picture.png (of a card whose own container is a PNG)", async () => {
     const w = await workspace();
     const image = join(w.root, "face.png");
     const face = makePng([textChunk("Comment", "face")]);
     await writeFile(image, face);
-    const r = await cliKeeping([...all(w), image], "upgrade", w.files.plain, "-o", w.outDir, "--format", "folder", "--image", image);
+    const r = await cliKeeping([...all(w), image], "upgrade", w.files.pic, "-o", w.outDir, "--format", "folder", "--image", image);
     expect(r.code).toBe(0);
-    expect(await bytesOf(join(w.outDir, "plain.v4", "picture.png"))).toEqual(face);
+    expect(await bytesOf(join(w.outDir, "pic.v4", "picture.png"))).toEqual(face);
   });
 
   test("-r does not read the files of a card folder as cards", async () => {
