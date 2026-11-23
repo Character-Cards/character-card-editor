@@ -101,6 +101,7 @@ describe("pack", () => {
     }
     const report = await cliKeeping(await inputs(), "pack", json, "-o", w.outDir, "--report", join(json, "r.json"));
     expect(report.code).toBe(1);
+    expect(report.err).toMatch(/refusing to run, nothing was written:\n.*is inside a folder being packed/);
     expect(await ls(join(pic, "out"))).toEqual([]);
     expect(await ls(w.outDir)).toEqual([]);
   });
@@ -149,9 +150,14 @@ describe("pack", () => {
     // The link is not read, so card.json also points to a missing file: both are listed.
     expect(r.out).toMatch(/four\.v4: failed: the folder has 2 problems\n {2}text\/description\.md: .*a link; links in a card folder are not followed .*\[link\]\n {2}card\.json: .*\[missing-file\]/);
     expect(r.out).toMatch(/linked\.v4: failed: a link; give the folder itself/);
+    const dotted = await cliKeeping([...(await inputs()), outside], "pack", `${linkedFolder}/.`, "-o", w.outDir);
+    expect(dotted.code).toBe(1);
+    expect(dotted.out).toMatch(/failed: a link; give the folder itself/);
     expect(await ls(w.outDir)).toEqual([]);
     await symlink(pic, join(dir, "also.v4"));
     const walked = await cliKeeping([...(await inputs()), outside], "pack", dir, "-r", "-o", w.outDir);
+    expect(walked.code).toBe(1);
+    expect(walked.out).toMatch(/four\.v4: failed: the folder has 2 problems/); // the folder broken above
     expect(walked.out).not.toContain("also.v4");
     expect(await ls(w.outDir)).toEqual(["pic.v4+v31.png"]);
   });
@@ -174,5 +180,19 @@ describe("pack", () => {
     expect(liftFile(await bytesOf(join(w.outDir, "four.v4+v31.png")), "x.png").binaries.image).toEqual(face);
     expect((await cliKeeping(await keep(), "pack", pic, "-o", w.outDir, "--image", image)).out).toContain("pic.v4+v31.png");
     expect(await ls(w.outDir)).toEqual(["four.v4+v31.png", "pic.v4+v31.png"]);
+  });
+
+  test("a lorebook folder packs as lorebook-v4 provenance, in the .json container", async () => {
+    const w = await workspace();
+    const book = join(w.inDir, "book.json");
+    await writeFile(book, JSON.stringify({ spec: "lorebook_v3", data: { name: "B", entries: [] } }));
+    const dir = join(w.root, "folders");
+    expect((await cliKeeping([book], "upgrade", book, "-o", dir, "--format", "folder")).code).toBe(0);
+    const folder = join(dir, "book.v4");
+    const r = await cliKeeping([book, ...(await treeFiles(dir))], "pack", folder, "-o", w.outDir, "--format", "same");
+    expect(r.code).toBe(0);
+    const [name] = await ls(w.outDir);
+    expect(name).toMatch(/\.json$/);
+    expect(sourceOf(await bytesOf(join(w.outDir, name!)))).toMatchObject({ form: "lorebook-v4", fileName: "book.v4" });
   });
 });

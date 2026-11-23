@@ -86,7 +86,7 @@ export async function findFolders(operands: readonly string[], recursive: boolea
   };
   for (const operand of operands) {
     try {
-      const entry = await lstat(operand.replace(/(?<=.)[\\/]+$/, ""));
+      const entry = await lstat(resolve(operand)); // resolve drops a trailing "/." that would let a link pass
       if (entry.isSymbolicLink()) problems.push({ path: operand, message: "a link; give the folder itself" });
       else if (!entry.isDirectory()) problems.push({ path: operand, message: "not a folder (pack reads card folders; ccedit export reads card files)" });
       else if (!recursive || (await isCardFolder(operand))) await add(operand);
