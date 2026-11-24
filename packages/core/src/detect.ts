@@ -20,12 +20,14 @@ export function parseVersion(value: unknown): [number, number] | null {
 
 /** Agnai's native character (Agnai's isNativeCharacter) has all of these. */
 const AGNAI_NATIVE = ["name", "persona", "greeting", "scenario", "sampleChat"];
+/** A V1 card's fields: a file with any of them keeps its V1 form even when it carries textgen keys too. */
+const V1_FIELDS = ["description", "personality", "scenario", "first_mes", "mes_example"];
 const TEXTGEN = ["char_greeting", "world_scenario", "char_persona", "example_dialogue"];
 
 /** Phase 7 §2.1: Agnai's, RisuAI's and Voxta's own files, by their markers. */
 function otherApp(json: JsonObject): Omit<Detected, "specVersion"> | undefined {
   if (json.kind === "character" || AGNAI_NATIVE.every((k) => k in json)) return { kind: "card", form: "agnai-character" };
-  if ("char_name" in json && TEXTGEN.some((k) => k in json)) return { kind: "card", form: "agnai-textgen" };
+  if ("char_name" in json && TEXTGEN.some((k) => k in json) && !V1_FIELDS.some((k) => k in json)) return { kind: "card", form: "agnai-textgen" };
   if (json.kind === "memory" && Array.isArray(json.entries)) return { kind: "lorebook", form: "agnai-memory" };
   if (json.type === "risu" && Array.isArray(json.data)) return { kind: "lorebook", form: "risu-lorebook" };
   if (json.type === "risuModule") return { kind: "lorebook", form: "risu-module" };

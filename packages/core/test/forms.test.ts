@@ -56,6 +56,13 @@ describe("every form detected before phase 7 detects as before", () => {
     [{ name: "Old", kind: "persona" }, "v1"],
     [{ name: "Old", persona: {}, greeting: "", scenario: "" }, "v1"],
     [{ name: "Old", char_name: "A" }, "v1"],
+    // Both V1 fields and textgen keys: V1, as on master.
+    [{ name: "Old", description: "d", personality: "p", first_mes: "f", mes_example: "m", char_name: "A", char_greeting: "Hi" }, "v1"],
+    [{ name: "Old", scenario: "s", char_name: "A", world_scenario: "w" }, "v1"],
+    // A pure textgen file is still textgen.
+    [{ char_name: "A", char_greeting: "Hi", char_persona: "p" }, "agnai-textgen"],
+    // A V1 card with kind: "character" is Agnai's (no V1 writer emits `kind`).
+    [{ name: "Old", description: "d", kind: "character" }, "agnai-character"],
     [{ name: "Old", type: "risu", data: "x" }, "v1"],
     [{ name: "Old", type: "risu" }, "v1"],
     [{ name: "Old", $type: "scenario" }, "v1"],
