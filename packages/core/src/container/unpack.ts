@@ -127,7 +127,20 @@ function unpackPng(bytes: Uint8Array): Unpacked {
 
 const isZip = (bytes: Uint8Array): boolean => bytes[0] === 0x50 && bytes[1] === 0x4b;
 
-const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
+const isJpeg = (bytes: Uint8Array): boolean => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+
+/** Convention (formats/cards/charx.md; not in V4 §4): a JPEG followed by a CHARX archive. The archive starts at the
+ * first zip local-file signature (PK 03 04) after the JPEG's start. One linear pass over the bytes; the zip limits in
+ * safe.ts then apply to the slice. Returns the slice, or undefined when the file is no JPEG or holds no signature. */
+function jpegZipTail(bytes: Uint8Array): Uint8Array | undefined {
+  if (!isJpeg(bytes)) return undefined;
+  for (let i = 3; i + 3 < bytes.length; i++) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 3 && bytes[i + 3] === 4) return bytes.subarray(i);
+  }
+  return undefined;
+}
+
+const DEFAULT_MAX_EXPANDED =512 * 1024 * 1024;
 
 export { unzipMembers };
 
@@ -172,6 +185,8 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>): Unpacked {
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
   if (isPng(bytes)) return unpackPng(bytes);
   if (isZip(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+  const tail = jpegZipTail(bytes);
+  if (tail) return unpackCharx(tail, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {
     const payload: Payload = { location: { kind: "risum" }, json: readRisum(bytes) };
@@ -201,8 +216,9 @@ export interface UnpackedItem extends Unpacked {
 
 /** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
 export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
-  if (isZip(bytes)) {
-    const members = unzipMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+  const zip = isZip(bytes) ? bytes : jpegZipTail(bytes);
+  if (zip) {
+    const members = unzipMembers(zip, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
     if (isVoxtaPackage(members)) return voxtaUnpacked(members);
     return [{ ...charxOf(members), item: null }];
   }
