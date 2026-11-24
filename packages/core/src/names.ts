@@ -18,18 +18,19 @@ export function outputName(fileName: string, kind: "card" | "lorebook", format: 
 /** Characters an output base keeps: letters and digits of any script, each with the combining marks after it. A
  * mark with no letter or digit before it stands alone and is not kept. */
 const KEPT = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let graphemes: Intl.Segmenter | undefined;
 const MAX_BASE = 80;
 
 /** An output base from a card's name (phase 4 §2.5): letters and digits (any script) kept with their combining
  * marks; every other run of characters becomes one "-"; leading and trailing "-" trimmed; cut to 80 characters (code
- * points), only between whole grapheme clusters (phase 8 §4.1), except that a first cluster over 80 code points keeps its base character and the marks that fit; "" becomes
- * "untitled". Never contains "." or "/", so outputName(baseNameFor(name), …) keeps the whole base. */
+ * points), only between whole grapheme clusters (phase 8 §4.1), except that a first cluster over 80 code points keeps
+ * its base character and the marks that fit; "" becomes "untitled". Never contains "." or "/", so
+ * outputName(baseNameFor(name), …) keeps the whole base. */
 export function baseNameFor(name: string): string {
   const joined = (name.match(KEPT) ?? []).join("-");
   let kept = "";
   let count = 0;
-  for (const { segment } of GRAPHEMES.segment(joined)) {
+  for (const { segment } of (graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })).segment(joined)) {
     const points = [...segment];
     if (count + points.length > MAX_BASE) {
       // Never drop the first cluster to nothing: keep its base character and as many marks as fit.
