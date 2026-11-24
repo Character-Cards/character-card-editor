@@ -63,7 +63,9 @@ ccedit diff     <a> <b> [--json]
 - **validate** checks V4 files, as they are, against the Card V4 schema and the lint rules.
 - **upgrade** lifts each card to V4 and writes it to `-o <dir>` (created if missing, and may be the inputs' own
   folder, since outputs never share a name with their source). `--format same` (the default) keeps the input's
-  container, except that an `.apng` input is written as PNG; lorebooks are always written as JSON.
+  container, except that an `.apng` input is written as PNG; lorebooks are always written as JSON. The upgrade
+  writes `{{User}}`-style macros as `{{user}}`, and rewrites broken spellings such as `{user}` as a judgement you can
+  reject.
 - **Targets** (`--target`, for `upgrade` and `export`):
   - `v4`: Card V4 only (a PNG gets a `ccv4` chunk; a CHARX gets `card_v4.json`).
   - `v4+v31`: V4 with a V3.1 companion for readers that know only V3 (a PNG gets a `ccv4` and a `ccv3` chunk; a
@@ -85,7 +87,8 @@ ccedit diff     <a> <b> [--json]
   operand fails ("not a V4 card; run ccedit upgrade"); one found by expanding a directory is skipped with one line
   and listed in the report. When expanding directories, export skips earlier ccedit outputs only of the target it
   is writing (so `export lib -o lib` can turn `kaylee.v4.png` into `kaylee.v4+v31.png`). It shares `upgrade`'s
-  never-overwrite checks, collision handling and report.
+  never-overwrite checks, collision handling and report. `--tidy-macros yes` (the default) writes case spellings such
+  as `{{User}}` as `{{user}}` in the written files only; `no` writes them as they are.
 - **unpack**, **pack** and `--format folder` write a V4 card as a folder of files and rebuild it exactly; see
   [Card folders](#card-folders).
 - **diff** compares two V4 cards or card folders field by field (lorebook entries matched by `id`), and the picture
@@ -361,6 +364,7 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   drops when you choose **Drop it**). PNG needs a main picture or an embedded main icon: a card with neither (a new
   card, an imported JSON card) has PNG disabled with "Add a main picture in Assets to export as PNG", and JSON
   (V4) is chosen; CHARX stays available. To add one, use **Replace file…** on the main icon in Assets.
+  **Tidy macros** (on by default) writes `{{User}}` as `{{user}}` in the exported file only; the card isn't changed.
 - **Apply decisions file…** (Review panel) reads a decisions file, the one **Export decisions** writes and
   `ccedit upgrade --decisions` takes, and applies it to this card or to every imported card. Only judgements still
   pending are decided, and only where the same step met the same value at the same place; each changed card gets
@@ -371,7 +375,10 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
   sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which also catches
   `//host` links and doesn't report lazy-loading `data-src`), greetings that read like a character sheet or run past
-  6,000 characters (`greeting-holds-definitions`, advice only)) in a background Worker, a moment after you stop
+  6,000 characters (`greeting-holds-definitions`, advice only), misspelt or oddly written macros (`macro-spelling`),
+  lorebook entries that never fire (`entry-never-triggers`) or fire on nearly every message (`entry-key-too-common`),
+  example dialogue without `<START>` (`examples-without-start`), cards with no greeting (`greeting-empty`) and empty
+  entries (`entry-empty`)) in a background Worker, a moment after you stop
   typing.
   Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;

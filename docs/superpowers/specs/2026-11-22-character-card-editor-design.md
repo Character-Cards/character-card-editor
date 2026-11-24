@@ -361,6 +361,12 @@ Validation runs on the V4 card after every change (debounced 300 ms in the web a
 | `repeated-text`: "This sentence also appears in ‹earlier place›: “‹first 60 characters›…”" — a sentence of 8 or more words in two fields, or in a field and a lorebook entry's content; when more sentences repeat, "(and N more repeated sentences)" follows | warning | phase 6 §6 | none |
 | `remote-image-link`: "Shows a picture from ‹host› — the frontend fetches it when this is displayed, so ‹host› sees who reads the card" — a Markdown image, `<img src>` or CSS `url()` with an http(s) or protocol-relative (`//host`) URL; with several hosts: "Shows pictures from ‹host›, ‹host› — the frontend fetches them when this is displayed, so those sites see who reads the card" | warning | phase 6 §7 | none |
 | `greeting-holds-definitions`: "This greeting reads like a character sheet (‹signals›). Definitions usually belong in ‹fields›[, and world facts in a lorebook entry]." — `first_mes` or any alternate or group greeting with 3 or more distinct labelled lines (`Name:`, `**Age:**`, `- Hair:`, `Occupation：`; a known label word: identity, personality, appearance, scenario or world), 2 or more section headings (`## Appearance`, `[Backstory]`, `<World>`, `**Personality**`), or a PList or W++ sheet (`[a: x; b: y]`, three `Attr("…")`); the field suggested follows the labels found. A greeting over 6,000 characters with none of these: "This greeting is ‹N› characters long; an opening message this long often holds definitions. …". Only the first 200,000 characters are scanned | info | — | none |
+| `macro-spelling`: "‹spelling› works, but is usually written {{user}}." (info) or "‹spelling› isn't a macro; frontends show it as written. Did you mean {{char}}?" (warning), " (and N more)" when a text holds more — case spellings (`{{User}}`, `{{ CHAR }}`) and broken ones (`{user}`, `{{user}`, `[[char]]`, `{{char_name}}`, a one-letter slip that isn't a SillyTavern macro, the card's own name as a macro) in the texts V4 replaces macros in; broken ones aren't reported in system_prompt or post_history_instructions | warning | phase 9 §2.5 | tidy that kind in that text |
+| `entry-never-triggers`: "This entry has no keys and isn't constant, so it never comes into the chat." — enabled, no non-blank key, no `@@additional_keys`, not constant, no `@@activate`, not vectorized | warning | phase 9 §3 | use its name (else comment) as its key |
+| `entry-key-too-common`: "The key "‹key›" matches almost every message, so this entry comes in nearly all the time." — a common English word, or one Latin, Greek, Cyrillic, digit or symbol character (longer keys such as `PC` are not reported on length); not for regex, disabled or constant entries | warning | phase 9 §3 | none |
+| `examples-without-start`: "SillyTavern reads example dialogue as blocks that each begin with <START>; this has none, so it's read as one block." — no `<START>` anywhere in the text, in any case | info | phase 9 §3 | put `<START>` on top |
+| `greeting-empty`: "The chat starts with no message from the character." — no first message and no alternate greeting | info | phase 9 §3 | none |
+| `entry-empty`: "This entry adds no text when it fires." — an enabled entry with no text after its decorators | info | phase 9 §3 | none |
 
 The rule set is open. Adding a rule means adding one file and registering it.
 
@@ -561,6 +567,11 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    seconds) and CLI (the version defined at bundle time, folder safety through links and `..`, `diff` error reporting),
    plus README line lengths. Detailed in
    `2026-11-23-ccedit-phase8-design.md`.
+9. **Macro tidy and layout lint.** The upgrade writes case spellings of macros (`{{User}}`) in their usual form as a
+   mechanical change and rewrites broken ones (`{user}`, `{{user}`, `[[char]]`) as a judgement that can be rejected;
+   the export's **Tidy macros** option (`--tidy-macros yes|no`, on by default) tidies case spellings in the written
+   file only; six lint rules: `macro-spelling`, `entry-never-triggers`, `entry-key-too-common`,
+   `examples-without-start`, `greeting-empty` and `entry-empty`. Detailed in `2026-11-24-ccedit-phase9-design.md`.
 
 Each phase gets its own implementation plan.
 

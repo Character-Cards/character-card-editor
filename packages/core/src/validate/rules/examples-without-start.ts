@@ -2,9 +2,9 @@ import type { LintRule } from "../rule.ts";
 import { cardData } from "../walk.ts";
 
 const ID = "examples-without-start";
-const START = /^[ \t]*<start>[ \t]*$/im;
+const START = /<start>/i;
 
-/** Example dialogue with no <START> line is read as one block (phase 9 §3.3); the fix puts one on top. */
+/** Example dialogue with no <START> anywhere (SillyTavern splits on it wherever it stands) is read as one block (phase 9 §3.3); the fix puts one on top. */
 export const examplesWithoutStart: LintRule = {
   id: ID,
   maxSeverity: "info",

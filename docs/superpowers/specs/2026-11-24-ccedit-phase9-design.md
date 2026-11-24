@@ -76,8 +76,7 @@ fields, greetings, lorebook entry content, localisations):
 - **broken** → `warning`: "{user} isn't a macro; frontends show it as written. Did you mean {{user}}?" Quick fix:
   apply that field's broken fixes.
 - One diagnostic per field and kind, naming the first spelling and "and N more".
-- Checked texts: as §2.3, plus `system_prompt`, `post_history_instructions` and `creator_notes` are left out of the
-  broken class (creators write about macros there) but included for case.
+- Checked texts: as §2.3; in `system_prompt` and `post_history_instructions` only case spellings are reported.
 
 ## 3. Layout lint
 
@@ -90,13 +89,13 @@ autosave path (phase 8 §3).
    `[comment]`), and "Make it constant". Disabled entries are not reported.
 2. **`entry-key-too-common`** (`warning`): one diagnostic per key that matches almost every message: a key (trimmed,
    case-insensitive) in a fixed list of common English words (pronouns, articles, auxiliaries, conjunctions, `you`,
-   `yes`, `no`: the list is in the rule file), or a key of one or two characters drawn only from Latin, Greek,
-   Cyrillic letters, digits and punctuation. Keys with Han, Hiragana, Katakana or Hangul characters are never reported
-   on length. Entries with `use_regex` are left aside. "The key "it" matches almost every message, so this entry
-   comes in nearly all the time." No fix.
-3. **`examples-without-start`** (`info`): `mes_example` has non-blank text and no line that is `<START>` (any case,
-   trimmed): "SillyTavern reads example dialogue as blocks that each begin with <START>; this has none, so it's read as
-   one block." Quick fix: insert `<START>\n` at the top.
+   `yes`, `no`: the list is in the rule file), or a key of exactly one character drawn from Latin, Greek,
+   Cyrillic letters, digits, punctuation and symbols (two-character keys such as `PC` are not reported on length). Han,
+   Hiragana, Katakana and Hangul characters are never reported on length. Entries with `use_regex` are left aside.
+   "The key "it" matches almost every message, so this entry comes in nearly all the time." No fix.
+3. **`examples-without-start`** (`info`): `mes_example` has non-blank text and no `<START>` anywhere in it (any case,
+   inline or doubled counts): "SillyTavern reads example dialogue as blocks that each begin with <START>; this has
+   none, so it's read as one block." Quick fix: insert `<START>\n` at the top.
 4. **`greeting-empty`** (`info`): `first_mes` is blank and no alternate greeting is non-blank: "The chat starts with no
    message from the character." No fix.
 5. **`entry-empty`** (`info`): an entry whose content after its leading decorator run is blank: "This entry adds no
@@ -134,3 +133,14 @@ describe **Tidy macros**; main §13 gets a phase 9 entry.
 ## 7. Open questions
 
 None blocking.
+
+## 8. Plan rulings
+
+- `creator_notes` is not a macro text in V4 (main §10.2), so no class checks it.
+- `LintRule.fix` gives one fix per diagnostic: `entry-never-triggers` offers "use its name (else comment) as its key"
+  only; an entry with neither has no fix.
+- Export with `--format folder` (an editing form) is not tidied.
+- The plan fixes the exact messages; the wording in §2–3 is illustrative.
+- `entry-key-too-common` flags length only for a one-character key; the word list holds the two-letter English
+  words (`go`, `up` among them), so `PC`, `tv`, `PE`, `Jo` and `VF` stay quiet (corpus check).
+- `examples-without-start` counts `<START>` anywhere in `mes_example`, as SillyTavern splits on it wherever it stands.

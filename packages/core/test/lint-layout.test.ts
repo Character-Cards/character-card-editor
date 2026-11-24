@@ -32,15 +32,16 @@ describe("entry-never-triggers (warning)", () => {
 
 describe("entry-key-too-common (warning)", () => {
   const ID = "entry-key-too-common";
-  test("common words and one- or two-character Latin, digit or symbol keys; one diagnostic per key", () => {
+  test("common words and one-character Latin, digit or symbol keys (other two-character keys are quiet); one diagnostic per key", () => {
     expect(severity(ID)).toBe("warning");
-    const doc = withEntries(entry({ id: "a", keys: ["I", "it", "%", "69", "The", "Ann", "城", "성곽", "castle"] }));
+    const doc = withEntries(entry({ id: "a", keys: ["I", "it", "%", "69", "The", "Ann", "城", "성곽", "castle", "x", "of", "PC", "tv", "PE", "Jo", "VF"] }));
     expect(found(doc, ID).map((d) => [d.path, d.message])).toEqual([
       ["/data/character_book/entries/0/keys/0", "The key \"I\" matches almost every message, so this entry comes in nearly all the time."],
       ["/data/character_book/entries/0/keys/1", "The key \"it\" matches almost every message, so this entry comes in nearly all the time."],
       ["/data/character_book/entries/0/keys/2", "The key \"%\" matches almost every message, so this entry comes in nearly all the time."],
-      ["/data/character_book/entries/0/keys/3", "The key \"69\" matches almost every message, so this entry comes in nearly all the time."],
       ["/data/character_book/entries/0/keys/4", "The key \"The\" matches almost every message, so this entry comes in nearly all the time."],
+      ["/data/character_book/entries/0/keys/9", "The key \"x\" matches almost every message, so this entry comes in nearly all the time."],
+      ["/data/character_book/entries/0/keys/10", "The key \"of\" matches almost every message, so this entry comes in nearly all the time."],
     ]);
   });
   test("quiet: regex entries, disabled and constant entries", () => {
@@ -60,7 +61,7 @@ describe("examples-without-start (info)", () => {
     expect(quickFix(doc, "card", found(doc, ID)[0]!)).toEqual([{ op: "replace", path: "/data/mes_example", value: "<START>\n{{char}}: Hello." }]);
   });
   test("quiet: blank, <START> in any case, not a string", () => {
-    for (const v of ["", "  \n", "<start>\n{{char}}: Hi", "intro\n  <START>  \nx", 7]) expect(found(card({ mes_example: v }), ID)).toEqual([]);
+    for (const v of ["", "  \n", "<start>\n{{char}}: Hi", "intro\n  <START>  \nx", "a <START>{{user}}: hi", "<<START>>\nhi", 7]) expect(found(card({ mes_example: v }), ID)).toEqual([]);
   });
 });
 
