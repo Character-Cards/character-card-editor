@@ -83,3 +83,17 @@ describe("upgrade tidies macros", () => {
     expect(steps(cased.report.changes).map((c) => [c.step, c.path])).toEqual([["macro-tidy.case", "/data/system_prompt"]]);
   });
 });
+
+test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 3,000 ms", () => {
+  const entries = Array.from({ length: 20_000 }, (_, i) => ({ keys: [`key ${i}`], content: `{{User}} {user} ${i}`,
+    enabled: true, insertion_order: i, extensions: { position: 4, depth: 2, role: 1 } }));
+  const v2 = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", character_book: { entries, extensions: {} } } };
+  const start = performance.now();
+  const { doc, report } = liftJson(v2);
+  const took = performance.now() - start;
+  const first = (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!;
+  expect(first.content).toBe("@@depth 2\n@@role user\n\n{{user}} {user} 0");
+  expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
+  // About 730 ms alone; the full parallel suite slows it (the quadratic overlap check took 34 s).
+  expect(took).toBeLessThan(3000);
+});

@@ -192,10 +192,23 @@ export function tidyDocMacros(doc: JsonObject, kind: "card" | "lorebook", rec: R
  * judgement of `rec` patches (Appendix F's entry conversion), so no two judgements patch overlapping paths.
  */
 export function tidyBrokenMacros(doc: JsonObject, kind: "card" | "lorebook", rec: Recorder): void {
-  const owned = rec.changes.filter((c) => c.kind === "judgement")
-    .flatMap((c) => (c.alternatives ?? []).flatMap((a) => a.apply.map((op) => op.path)));
+  // The paths judgements patch, and every proper ancestor of them: a text overlaps when it or one of its ancestors
+  // is owned, or when it is an ancestor of an owned path. O(depth) per text.
+  const ancestors = (path: string): string[] => {
+    const segs = parsePointer(path);
+    return segs.slice(0, -1).map((_, i) => pointer(...segs.slice(0, i + 1)));
+  };
+  const owned = new Set<string>();
+  const ownedAncestors = new Set<string>();
+  for (const c of rec.changes) {
+    if (c.kind !== "judgement") continue;
+    for (const op of (c.alternatives ?? []).flatMap((a) => a.apply)) {
+      owned.add(op.path);
+      for (const a of ancestors(op.path)) ownedAncestors.add(a);
+    }
+  }
   const overlaps = (path: string) =>
-    owned.some((p) => p === path || path.startsWith(`${p}/`) || p.startsWith(`${path}/`));
+    owned.has(path) || ownedAncestors.has(path) || ancestors(path).some((a) => owned.has(a));
   const name = cardNameOf(doc, kind);
   for (const { path, key, text } of macroTextsOf(doc, kind)) {
     if (!kindsFor(key).includes("broken") || overlaps(path)) continue;
