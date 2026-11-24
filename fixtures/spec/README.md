@@ -5,6 +5,9 @@
 This folder holds the test fixtures for the character card specifications. Every fixture is synthetic, written for
 this repository. None is taken from a real character or a real user.
 
+Choices the reference libraries make where the fixtures are silent are listed in
+[packages/CHOICES.md](../packages/CHOICES.md).
+
 ## Layout
 
 ```

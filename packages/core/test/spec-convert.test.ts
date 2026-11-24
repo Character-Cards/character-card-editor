@@ -6,6 +6,7 @@ import { withoutOwn } from "./helpers/without-own.ts";
 /** Cases whose output differs from the spec's expected.json today. A case that starts passing fails its test.fails
  * until it is removed here. */
 const KNOWN_OUTPUT_FAILURES = new Set<string>([
+  "entry-probability-below-zero",
   "v31-depth-prompt-fraction",
   "v31-depth-prompt-negative",
   "v31-nulls-in-keys",
@@ -32,7 +33,7 @@ const run = (c: { name: string; input: unknown }) =>
   STOPS_AT_APPENDIX_D.has(c.name) ? appendixD(c.input) : liftJson(c.input, { extras: false });
 
 describe("spec conversion fixtures (fixtures/spec/convert)", () => {
-  test("every case directory is covered", () => expect(cases).toHaveLength(39));
+  test("every case directory is covered", () => expect(cases).toHaveLength(42));
   for (const c of cases) {
     (KNOWN_OUTPUT_FAILURES.has(c.name) ? test.fails : test)(c.name, () => {
       expect(withoutOwn(run(c).doc)).toStrictEqual(c.expected);

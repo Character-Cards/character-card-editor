@@ -1,0 +1,82 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@probability 0\nProbability below 0.",
+          "extensions": {
+            "useProbability": true,
+            "probability": -5
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 1,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@probability 0\nProbability 0.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 2,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@probability 99\nProbability 99.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 99
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 3,
+          "keys": [
+            "eel"
+          ],
+          "content": "Probability below 0, not a whole number.",
+          "extensions": {
+            "useProbability": true,
+            "probability": -0.5
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

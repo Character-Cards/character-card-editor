@@ -1,3 +1,3 @@
 # Source
 
-Copied from `schemas/` in the character-card-specs repository at commit `21e7efe` by `pnpm vendor-specs`. MIT (LICENSE here). Do not edit by hand; run the script again.
+Copied from `schemas/` in the character-card-specs repository at commit `6574236` by `pnpm vendor-specs`. MIT (LICENSE here). Do not edit by hand; run the script again.
