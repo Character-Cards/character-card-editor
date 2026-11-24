@@ -150,6 +150,28 @@ describe("v4AsV3 writes a derived extension from the V4 value", () => {
   });
 });
 
+describe("fix round 1", () => {
+  // The author's own run overrides the SillyTavern fields: nothing was derived, so the export is as master's.
+  test.each([
+    ["@@role user\nlore", { position: 4 }],
+    ["@@depth 3\nlore", { position: 4, depth: 2, role: 0 }],
+    ["@@probability 10\nlore", { useProbability: true, probability: 40 }],
+  ])("an author's own decorator wins: %j is not recorded and the export is unchanged", (content, extensions) => {
+    const doc = liftJson(v3({ character_book: { entries: [{ keys: ["k"], content, extensions }] } })).doc;
+    expect(cceditOf(entriesOf(doc)[0]!)).toBeUndefined();
+    const { doc: out, changes } = down(doc);
+    expect(extOf(entriesOf(out)[0]!)).toEqual(extensions);
+    expect(changes.filter((c) => c.step === "down.decorators")).toEqual([]);
+  });
+  test("the role line deleted while the depth stays: role is not left behind", () => {
+    const doc = liftJson(stCard()).doc;
+    entriesOf(doc)[0]!.content = "@@depth 2\n\ndeep lore";
+    const { doc: out, changes } = down(doc);
+    expect(extOf(entriesOf(out)[0]!)).toEqual({ position: 4, depth: 2, other: "kept" });
+    expect(changes.find((c) => c.step === "down.decorators")!.message).toBe("decorators changed in V4; SillyTavern settings not written: role");
+  });
+});
+
 describe("a plain conversion's V3.1 output is byte-identical to master 15f4b37's", () => {
   // sha256 (first 16 hex digits) of writeCard(liftFileItems(file)[i].doc, binaries, "json", { target: "v31", provenance })
   // with Appendix F on, recorded on master 15f4b37 before the derived record existed.

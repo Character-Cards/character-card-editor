@@ -139,6 +139,6 @@ test("an existing @@role is named in the message and the judgement owns only wha
   const { report } = liftJson(card({ content: "@@role user\nl", extensions: { position: 4 } }));
   const j = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry")!;
   expect(j.message).toMatch(/@@depth 4 \(the entry's own @@role stays\)/);
-  // and the derived record it made (phase 8 §2), which a reject takes away with the decorators
-  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content", "/data/character_book/entries/0/extensions/ccedit"]);
+  // the author's own @@role overrides the fields, so nothing is derived and no record is made (phase 8 §2)
+  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content"]);
 });

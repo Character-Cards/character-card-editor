@@ -160,7 +160,14 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     // export), so v4AsV3 writes them from it. The record is made before any return below; a rejected judgement
     // takes it away again.
     const cceditBefore = isObject(entry.extensions) && Object.hasOwn(entry.extensions, "ccedit") ? clone(entry.extensions.ccedit!) : undefined;
-    const derives = ST_SETTINGS.some((s) => s.lines(ext).length > 0);
+    // Only when the run carries every setting's lines: a setting the author's own run overrode was not derived.
+    const builtRun = splitV4(content).run;
+    const derives = ST_SETTINGS.some((s) => s.lines(ext).length > 0) && ST_SETTINGS.every((s) => {
+      const want = s.lines(ext);
+      if (!want.length) return true;
+      const have = builtRun.filter((l) => s.names.includes(decoratorName(l) ?? ""));
+      return JSON.stringify([...have].sort()) === JSON.stringify([...want].sort());
+    });
     if (derives) markDerived(entry, "decorators");
     if (content === plain && !moved) {
       // Nothing changed (SillyTavern's settings agree with §13): say only what has no V4 place.
@@ -174,6 +181,7 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     // The judgement owns only the paths it changed.
     const apply: PatchOp[] = [{ op: "add", path: `${path}/content`, value: plain }];
     if (moved) apply.push(setOrRemove(`${path}/localizations`, before.localizations), setOrRemove(`${path}/extensions`, before.extensions));
+    // (a reject leaves `extensions: {}` on an entry that had none: the §13 conversion always creates extensions)
     else if (derives) apply.push(setOrRemove(`${path}/extensions/ccedit`, cceditBefore));
     rec.add({
       step: "appendix-f.sillytavern-entry", kind: "judgement", path, before: plain, after: entry.content, specRef: "App. F.1",

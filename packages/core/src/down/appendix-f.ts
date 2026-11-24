@@ -113,6 +113,11 @@ export function writeStSettings(ext: JsonObject, content: string): { written: st
         ext[k] = v;
         written.push(k);
       }
+      // A run that places at a depth without a @@role reads as role 0 (the lift's default): a stale role goes.
+      if (values.position === 4 && !("role" in values) && Object.hasOwn(ext, "role") && wholeNumber(ext.role) !== 0) {
+        dropped.role = ext.role!;
+        delete ext.role;
+      }
       continue;
     }
     for (const k of setting.keys) {
