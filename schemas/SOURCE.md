@@ -1,3 +1,3 @@
 # Source
 
-Copied from `docs/reference/character-card-spec-v3/schema/` in the chatbot repository at commit `d7dba1f7` by `pnpm vendor-schemas`. Do not edit by hand; run the script again.
+Copied from `schemas/v4/` in the character-card-specs repository at commit `538059a` by `pnpm vendor-schemas`. The specification they follow is `specs/v4/SPEC.md` there. Do not edit by hand; run the script again.

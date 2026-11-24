@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Character Card V4.0",
-  "description": "A card as a V4.0 writer writes it (SPEC_V4.md). Unknown fields are allowed everywhere, since applications keep what they don't know. Draft: follows the specification's first draft.",
+  "description": "A card as a V4.0 writer writes it (specs/v4/SPEC.md). Unknown fields are allowed everywhere, since applications keep what they don't know. Draft: follows the specification's first draft.",
   "type": "object",
   "required": [
     "spec",
@@ -26,7 +26,7 @@
       "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
     },
     "Fingerprint": {
-      "description": "The first 16 hexadecimal characters of a SHA-256 hash (SPEC_V4.md 6.5).",
+      "description": "The first 16 hexadecimal characters of a SHA-256 hash (specs/v4/SPEC.md 6.5).",
       "type": "string",
       "pattern": "^[0-9a-f]{16}$"
     },

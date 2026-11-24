@@ -524,13 +524,15 @@ tools/                         golden/gen_golden.py, vendor-schemas.mjs
 
 ## Maintenance
 
-Both scripts read the chatbot repository, found with `--chatbot <dir>`, else the `CCEDIT_CHATBOT` environment
-variable, else `../chatbot`. Nothing in chatbot is ever written.
+Neither script writes to the repository it reads.
 
-- `pnpm golden` regenerates `fixtures/golden/expected/` by running `companion/card_v4.py` from chatbot over
-  `fixtures/golden/inputs/`. The TypeScript converter must match it (`packages/core/test/golden.test.ts`).
-- `pnpm vendor-schemas` copies the V4 JSON Schemas from chatbot into `schemas/` and regenerates
-  `packages/core/src/validate/schemas.generated.ts`.
+- `pnpm golden` regenerates `fixtures/golden/expected/` by running `companion/card_v4.py` from the chatbot
+  repository (`--chatbot <dir>`, else `CCEDIT_CHATBOT`, else `../chatbot`) over `fixtures/golden/inputs/`. The
+  TypeScript converter must match it (`packages/core/test/golden.test.ts`).
+- `pnpm vendor-schemas` copies `schemas/v4/card.schema.json` and `lorebook.schema.json` from the character-card-specs
+  repository (`--specs <dir>`, else `CCEDIT_SPECS`, else `../character-card-specs`) into `schemas/`, records its
+  commit in `schemas/SOURCE.md`, and regenerates `packages/core/src/validate/schemas.generated.ts` and
+  `validators.generated.ts`.
 
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
 Playwright suite too).
@@ -566,4 +568,4 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - Imports from Agnai, RisuAI and Voxta (phase 7): `docs/superpowers/specs/2026-11-23-ccedit-phase7-design.md`
 - V3.1 round trip, lint off the autosave path and the backlog (phase 8):
   `docs/superpowers/specs/2026-11-23-ccedit-phase8-design.md`
-- Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`
+- Card V4: `specs/v4/SPEC.md` in character-card-specs (`../character-card-specs`); V3.1: `specs/v3.1/SPEC.md` there

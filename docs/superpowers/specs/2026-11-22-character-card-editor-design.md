@@ -3,9 +3,10 @@
 **Date:** 2026-11-22
 **Status:** design approved in conversation 2026-11-22; awaiting review of this written spec.
 
-**Format reference:** `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md` (a first draft; "§" below refers
-to its sections), with `CHANGES_V4.md` (the V3 → V4 delta) and `SPEC_V31.md`. JSON Schemas:
-`../chatbot/docs/reference/character-card-spec-v3/schema/card-v4.0.schema.json` and `lorebook-v4.0.schema.json`.
+**Format reference:** `specs/v4/SPEC.md` in `../character-card-specs` (a first draft; "§" below refers to its
+sections), with `specs/v4/CHANGES.md` (the V3 → V4 delta) and `specs/v3.1/SPEC.md`. JSON Schemas:
+`schemas/v4/card.schema.json` and `lorebook.schema.json` there. (Until 2026-11-24 these were read from
+`../chatbot/docs/reference/character-card-spec-v3/`; the sections are numbered the same.)
 
 **Prior art:** [zer0thgear/character-card-editor](https://github.com/zer0thgear/character-card-editor), a React
 single-page app that loads PNG or JSON, edits fields, greetings and the lorebook, and saves V3 with V2 data
@@ -73,7 +74,7 @@ apps/web/               React app, imports only @ccedit/core
 fixtures/
   golden/               input / expected-output pairs generated from chatbot (§10.1)
   containers/           sample PNG, APNG, CHARX, JSON files
-schemas/                vendored copy of the V4 schemas, with SOURCE.md naming the chatbot commit
+schemas/                vendored copy of the V4 schemas, with SOURCE.md naming the character-card-specs commit
 docs/superpowers/specs/ this document and its successors
 ```
 
@@ -84,7 +85,7 @@ logic of their own.
 
 ### 4.1 The working form
 
-The editor works on **one in-memory form: the V4 card** (`CardV4`, typed to match `card-v4.0.schema.json`). Every
+The editor works on **one in-memory form: the V4 card** (`CardV4`, typed to match `card.schema.json`). Every
 input is lifted to V4 on load. Every output is serialized from V4. No UI code handles a V2 or V3 shape.
 
 Unknown fields at any depth, and all of `extensions`, are carried as opaque JSON values and written back unchanged
