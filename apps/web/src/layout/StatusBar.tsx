@@ -18,6 +18,10 @@ export function StatusBar() {
   const mode = useStorageMode();
   const { current: cardId } = useSelection();
   const save = useSaveState(cardId);
+  /** The latest workspace notice (a refused undo, say) and the card it names; shown only for the selected card. */
+  const [notice, setNotice] = useState<{ id: string; message: string } | undefined>();
+  useEffect(() => { setNotice(undefined); }, [cardId]);
+  useEffect(() => workspace.on((e) => { if (e.type === "notice") setNotice({ id: e.id, message: e.message }); }), [workspace]);
   const [usage, setUsage] = useState<{ used: number; quota: number } | undefined>();
   useEffect(() => {
     let live = true;
@@ -30,6 +34,7 @@ export function StatusBar() {
     <footer className="status-bar" role="contentinfo">
       <span>{mode === "idb" ? "Stored in this browser" : "Memory only"}</span>
       {cardId !== undefined && <span aria-live="polite">{SAVE_TEXT[save]}</span>}
+      {notice !== undefined && notice.id === cardId && <span aria-live="polite">{notice.message}</span>}
       <span>{usage ? `Storage used: ${formatBytes(usage.used)} of ${formatBytes(usage.quota)}` : "Storage used: unknown"}</span>
       <span data-testid="core-version">core {CORE_VERSION}</span>
     </footer>
