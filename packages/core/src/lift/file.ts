@@ -34,7 +34,10 @@ export interface LiftedItem extends LiftedFile {
 }
 
 const describe = (p: Payload): string =>
-  p.location.kind === "json-file" ? "json-file" : p.location.kind === "png-chunk" ? `png-chunk:${p.location.keyword}` : `charx-file:${p.location.path}`;
+  p.location.kind === "json-file" ? "json-file"
+  : p.location.kind === "png-chunk" ? `png-chunk:${p.location.keyword}`
+  : p.location.kind === "risum" ? (p.location.path === undefined ? "risum" : `risum:${p.location.path}`)
+  : `charx-file:${p.location.path}`;
 
 /** Bytes of a card file → V4 document, report and binaries. Throws ReadError; a file holding several items is
  * ReadError("multiple"). */

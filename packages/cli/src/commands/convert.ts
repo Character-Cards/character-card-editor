@@ -67,8 +67,9 @@ const stemOf = (outputFile: string) => outputFile.replace(outputNamePattern(OUTP
 /** A card folder's name (phase 5 §4): `<base>.v4`, <base> as outputName computes it. */
 export const folderName = (fileName: string): string => outputName(fileName, "card", "json", "v4").slice(0, -".json".length);
 
-/** The container a folder records: the source's, an APNG being a PNG. */
-const folderContainer = (container: LiftedFile["source"]["container"]): FolderMeta["container"] => (container === "apng" ? "png" : container);
+/** The container a folder records: the source's, an APNG being a PNG and a RisuAI module (a lorebook) JSON. */
+const folderContainer = (container: LiftedFile["source"]["container"]): FolderMeta["container"] =>
+  container === "apng" ? "png" : container === "risum" ? "json" : container;
 
 /** The summary line of a FolderError, whose problems are listed one per line under it. */
 export const problemCount = (e: FolderError): string => `${e.problems.length} problem${e.problems.length === 1 ? "" : "s"}`;

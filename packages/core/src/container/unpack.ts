@@ -2,11 +2,14 @@ import { unzipSync } from "fflate";
 import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
 import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
+import { moduleMember, readRisum } from "./risum.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
   | { kind: "png-chunk"; keyword: "ccv4" | "ccv3" | "chara" }
-  | { kind: "charx-file"; path: "card_v4.json" | "card.json" };
+  | { kind: "charx-file"; path: "card_v4.json" | "card.json" }
+  /** A RisuAI module: the `.risum` file itself, or (with `path`) a module CHARX's member. */
+  | { kind: "risum"; path?: string };
 
 export interface Payload {
   location: PayloadLocation;
@@ -22,7 +25,7 @@ export interface UnpackNote {
 }
 
 export interface Unpacked {
-  container: "json" | "png" | "apng" | "charx";
+  container: "json" | "png" | "apng" | "charx" | "risum";
   payloads: Payload[];
   chosen: Payload;
   binaries: Binaries;
@@ -143,18 +146,35 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
     }
   }
+  const member = moduleMember(files);
+  if (!payloads.length && member !== undefined) {
+    // A module CHARX (§2.2): its module.risum is the file; a lorebook has no place for the archive's other files.
+    const payload: Payload = { location: { kind: "risum", path: member }, json: readRisum(files[member]!) };
+    const others = Object.keys(files).filter((p) => p !== member && !p.endsWith("/"));
+    const notes: UnpackNote[] = others.length
+      ? [{ kind: "loss", message: `The module CHARX also holds ${others.join(", ")}; a lorebook has no place for files, so ${others.length === 1 ? "it was" : "they were"} left out.` }]
+      : [];
+    return { container: "charx", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes };
+  }
   if (!payloads.length) throw new ReadError("no-card", "The CHARX archive has no card_v4.json or card.json.");
+  const notes: UnpackNote[] = member === undefined ? []
+    : [{ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." }];
   const assets: Record<string, Uint8Array> = {};
   for (const [path, data] of Object.entries(files)) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
   }
-  return { container: "charx", payloads, chosen: choose(payloads), binaries: { assets }, notes: [] };
+  return { container: "charx", payloads, chosen: choose(payloads), binaries: { assets }, notes };
 }
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
   if (isPng(bytes)) return unpackPng(bytes);
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) return unpackCharx(bytes, options.maxExpanded ?? 512 * 1024 * 1024);
+  // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
+  if (bytes[0] === 111) {
+    const payload: Payload = { location: { kind: "risum" }, json: readRisum(bytes) };
+    return { container: "risum", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
+  }
   let json: unknown;
   try {
     json = parseJsonText(decoder.decode(bytes));

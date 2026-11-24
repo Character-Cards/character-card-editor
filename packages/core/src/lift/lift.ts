@@ -11,6 +11,8 @@ import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
 import { worldInfoAsV2 } from "./world-info.ts";
 import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
+import { risuLorebookAsV2 } from "./risu-lorebook.ts";
+import { risuModuleAsV2 } from "./risu-module.ts";
 
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
@@ -43,8 +45,9 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   "agnai-character": (json, rec) => ({ read: agnaiCharacterAsV3(json, rec), form: "v3" }),
   "agnai-textgen": (json, rec) => ({ read: agnaiTextgenAsV3(json, rec), form: "v3" }),
   "agnai-memory": (json, rec) => ({ read: agnaiMemoryAsV2(json, rec), form: "lorebook-v2" }),
-  "risu-lorebook": notYet("risu-lorebook"),
-  "risu-module": notYet("risu-module"),
+  // RisuAI's lorebook files and modules are first read as the V2 lorebook RisuAI's own V3 export writes.
+  "risu-lorebook": (json, rec, options) => ({ read: risuLorebookAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
+  "risu-module": (json, rec, options) => ({ read: risuModuleAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
   "voxta-character": notYet("voxta-character"),
   "voxta-book": notYet("voxta-book"),
 };

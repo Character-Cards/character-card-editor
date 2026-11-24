@@ -1,0 +1,80 @@
+{
+  "type": "risu",
+  "ver": 1,
+  "data": [
+    {
+      "key": "\uf000folder:1",
+      "secondkey": "",
+      "comment": "Places",
+      "content": "",
+      "mode": "folder",
+      "insertorder": 100,
+      "alwaysActive": false,
+      "selective": false
+    },
+    {
+      "key": "harbour, quay",
+      "secondkey": "",
+      "comment": "Harbour",
+      "content": "The harbour silts up every spring; only flat-bottomed boats reach the quay.",
+      "mode": "normal",
+      "insertorder": 100,
+      "alwaysActive": false,
+      "selective": false,
+      "useRegex": false,
+      "extentions": { "risu_case_sensitive": false },
+      "folder": "\uf000folder:1",
+      "id": "harbour"
+    },
+    {
+      "key": "lighthouse",
+      "secondkey": "storm, gale",
+      "comment": "Lighthouse",
+      "content": "The lighthouse keeper is {{char}}'s aunt.",
+      "mode": "multiple",
+      "insertorder": 90,
+      "alwaysActive": false,
+      "selective": true,
+      "useRegex": false,
+      "extentions": { "risu_case_sensitive": true },
+      "folder": "\uf000folder:1",
+      "activationPercent": 50,
+      "id": "lighthouse"
+    },
+    {
+      "key": "lighthouse",
+      "secondkey": "",
+      "comment": "Lighthouse at night",
+      "content": "At night the lamp turns every nine seconds.",
+      "mode": "child",
+      "insertorder": 90,
+      "alwaysActive": false,
+      "selective": false,
+      "id": "lighthouse"
+    },
+    {
+      "key": "",
+      "secondkey": "",
+      "comment": "Tide tables",
+      "content": "@@end\nHigh tide is at noon.",
+      "mode": "constant",
+      "insertorder": 10,
+      "alwaysActive": false,
+      "selective": false,
+      "useRegex": false,
+      "loreCache": { "key": "tide", "data": ["High tide is at noon."] }
+    },
+    {
+      "key": "/smuggl(er|ing)/i",
+      "secondkey": "",
+      "comment": "Smugglers",
+      "content": "Nobody in Saltmarsh admits to knowing the smugglers.",
+      "mode": "normal",
+      "insertorder": 100,
+      "alwaysActive": true,
+      "selective": false,
+      "useRegex": true,
+      "bookVersion": 2
+    }
+  ]
+}

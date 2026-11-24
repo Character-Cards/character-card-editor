@@ -3,7 +3,8 @@ import { dirname, extname, join, relative } from "node:path";
 import { FOLDER_META, ReadError } from "@ccedit/core";
 import type { Io } from "./io.ts";
 
-export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx"]);
+/** Files a directory walk picks up: cards, lorebooks and RisuAI modules (.risum). */
+export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx", ".risum"]);
 
 export interface ExpandProblem {
   path: string;

@@ -1,0 +1,24 @@
+{
+  "type": "risuModule",
+  "name": "Harbour rules",
+  "description": "House rules for scenes in the harbour.",
+  "id": "0b9c2f9e-5b0a-4c39-9a51-7f4c1d2e3a10",
+  "lorebook": [
+    {
+      "key": "toll, toll house",
+      "secondkey": "",
+      "comment": "Toll house",
+      "content": "Every boat pays the toll before it ties up.",
+      "mode": "normal",
+      "insertorder": 100,
+      "alwaysActive": false,
+      "selective": false,
+      "useRegex": false
+    }
+  ],
+  "regex": [{ "comment": "Quiet asides", "in": "\\(\\((.+?)\\)\\)", "out": "<i>$1</i>", "type": "editdisplay", "ableFlag": false }],
+  "trigger": [],
+  "lowLevelAccess": false,
+  "hideIcon": true,
+  "assets": [["harbour-map.png", "", "png"]]
+}

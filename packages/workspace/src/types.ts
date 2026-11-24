@@ -7,7 +7,7 @@ export interface OriginalRecord {
   fileName: string;
   sha256: string;
   bytes: Uint8Array;
-  container: "json" | "png" | "apng" | "charx";
+  container: "json" | "png" | "apng" | "charx" | "risum";
   form: SourceForm;
   specVersion: [number, number] | null;
   payloads: PayloadSummary[];
