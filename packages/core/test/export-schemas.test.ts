@@ -30,7 +30,10 @@ describe("v4AsV3 output against the spec schemas", () => {
   });
   test("the schemas are not vacuous: they reject a broken card and a broken lorebook", () => {
     expect(v30({ spec: "chara_card_v3", spec_version: "3.0", data: {} })).toBe(false);
-    expect(v31({ spec: "chara_card_v3", spec_version: "9", data: {} })).toBe(false);
+    // An otherwise valid 3.1 card, so it fails on the version alone.
+    const valid31 = cards.map(([, d]) => v4AsV3(structuredClone(d), "card").doc as Doc).find((d) => d.spec_version === "3.1")!;
+    expect(v31(valid31)).toBe(true);
+    expect(v31({ ...valid31, spec_version: "9" })).toBe(false);
     expect(book({ entries: "x" })).toBe(false);
   });
   test("both schema versions are exercised", () => {

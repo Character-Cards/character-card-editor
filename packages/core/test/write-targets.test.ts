@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { unzipSync } from "fflate";
+import { unzipSync, zlibSync } from "fflate";
 import {
   defaultTarget, liftFile, liftJson, readChunks, readText, unpack, v4AsV3, writeCard, writeV4, WriteError,
   type JsonObject, type Target,
 } from "../src/index.ts";
-import { makePng } from "./helpers/png.ts";
+import { cardChunk, makePng } from "./helpers/png.ts";
 
 const decoder = new TextDecoder();
 const v4 = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: {
@@ -54,6 +54,21 @@ describe("png", () => {
   test("a source picture's old card chunks are replaced, chara included", () => {
     const old = makePng([{ type: "tEXt", data: new TextEncoder().encode("chara\0e30=") }]);
     expect(keywords(writeCard(v4, { image: old, assets: {} }, "png", { target: "v4+v31" }).bytes)).toEqual(["ccv4", "ccv3"]);
+  });
+
+  test("zTXt and iTXt card chunks of the source are stripped too (§4.2: a V4 writer adds no chara chunk)", () => {
+    const enc = new TextEncoder();
+    const compressed = (keyword: string) => ({ type: "zTXt", data: new Uint8Array([...enc.encode(keyword), 0, 0, ...zlibSync(enc.encode("e30="))]) });
+    const international = (keyword: string) => ({ type: "iTXt", data: new Uint8Array([...enc.encode(keyword), 0, 0, 0, 0, 0, ...enc.encode("e30=")]) });
+    const other = { type: "zTXt", data: new Uint8Array([...enc.encode("Comment"), 0, 0, ...zlibSync(enc.encode("kept"))]) };
+    const source = makePng([cardChunk("ccv3", { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Z" } }),
+      compressed("chara"), international("ccv3"), compressed("ccv4"), other]);
+    const lifted = liftFile(source, "z.png");
+    for (const target of ["v4", "v4+v31", "v31"] as const) {
+      const written = writeCard(lifted.doc, lifted.binaries, "png", { target });
+      const textTypes = readChunks(written.bytes).filter((c) => c.type === "zTXt" || c.type === "iTXt");
+      expect(textTypes.map((c) => decoder.decode(c.data.subarray(0, c.data.indexOf(0)))), target).toEqual(["Comment"]);
+    }
   });
 });
 

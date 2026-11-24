@@ -140,7 +140,7 @@ function jpegZipTail(bytes: Uint8Array): Uint8Array | undefined {
   return undefined;
 }
 
-const DEFAULT_MAX_EXPANDED =512 * 1024 * 1024;
+const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
 
 export { unzipMembers };
 

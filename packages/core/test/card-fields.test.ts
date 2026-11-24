@@ -47,6 +47,27 @@ describe("§13.3 depth_prompt", () => {
     const ext = dataOf(v31({ depth_prompt: { prompt: "p", depth: 2.7 } })).extensions as Kept;
     expect(ext.ccedit?.original?.["/data/extensions/depth_prompt/depth"]).toBe(2.7);
   });
+  test("a prompt that isn't text is kept, replaced by \"\" and recorded as a loss", () => {
+    const r = lift(v31({ depth_prompt: { prompt: 7, depth: 3 } }));
+    const data = (r.doc as { data: Record<string, unknown> }).data;
+    expect(data.depth_prompt).toEqual({ prompt: "", depth: 3 });
+    expect((data.extensions as Kept).ccedit?.original?.["/data/extensions/depth_prompt/prompt"]).toBe(7);
+    expect(r.report.changes.filter((c) => c.path === "/data/depth_prompt/prompt")).toEqual([expect.objectContaining({
+      step: "v31-keys", kind: "loss", before: 7, after: "" })]);
+  });
+  test("a null prompt becomes \"\" with no loss recorded (nothing was lost)", () => {
+    const r = lift(v31({ depth_prompt: { prompt: null, depth: 3 } }));
+    expect(r.report.changes.filter((c) => c.path === "/data/depth_prompt/prompt")).toEqual([]);
+  });
+  test("a depth that isn't a number is dropped, kept, recorded as a loss and reported dropped", () => {
+    const r = lift(v31({ depth_prompt: { prompt: "p", depth: "3" } }));
+    const data = (r.doc as { data: Record<string, unknown> }).data;
+    expect(data.depth_prompt).toEqual({ prompt: "p" });
+    expect((data.extensions as Kept).ccedit?.original?.["/data/extensions/depth_prompt/depth"]).toBe("3");
+    expect(r.report.changes.filter((c) => c.path === "/data/depth_prompt/depth")).toEqual([expect.objectContaining({
+      step: "v31-keys", kind: "loss", before: "3", after: undefined })]);
+    expect(r.report.specLosses).toEqual([{ pointer: "/data/extensions/depth_prompt/depth", kind: "dropped", rule: "§13.3" }]);
+  });
 });
 
 describe("Appendix D use_regex", () => {

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { zipSync, strToU8 } from "fflate";
-import { unpack } from "../src/container/unpack.ts";
+import { unpack, unpackItems } from "../src/container/unpack.ts";
 import { readChunks, textChunk } from "../src/container/png.ts";
 import { ReadError } from "../src/errors.ts";
+import { liftFileItems } from "../src/lift/file.ts";
+import type { JsonObject } from "../src/json.ts";
 import { cardChunk, makePng } from "./helpers/png.ts";
+import { JPEG, voxtaFixtures } from "./helpers/voxta-fixtures.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const codeOf = (f: () => unknown) => {
@@ -77,5 +80,51 @@ describe("charx", () => {
   test("too large", () => {
     const big = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", data: { x: "a".repeat(5000) } }) });
     expect(codeOf(() => unpack(big, { maxExpanded: 1000 }))).toBe("too-large");
+  });
+});
+
+describe("a JPEG followed by a zip (formats/cards/charx.md)", () => {
+  const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+  const after = (...parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) (out.set(p, at), (at += p.length));
+    return out;
+  };
+  test("a JPEG with no PK\\3\\4 is the same ReadError as before", () => {
+    let error: unknown;
+    try {
+      unpack(after(JPEG, enc("no archive here")));
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ReadError);
+    expect(error).toMatchObject({ code: "bad-json", message: "The file is not JSON, a PNG picture or a CHARX archive." });
+  });
+  test("a JPEG then a zip over maxExpanded is too-large", () => {
+    const big = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", data: { x: "a".repeat(5000) } }) });
+    expect(codeOf(() => unpack(after(JPEG, big), { maxExpanded: 1000 }))).toBe("too-large");
+    expect(codeOf(() => unpackItems(after(JPEG, big), { maxExpanded: 1000 }))).toBe("too-large");
+  });
+  test("a JPEG then a false PK\\3\\4 is bad-zip", () => {
+    const fake = after(JPEG, new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 1, 2, 3]));
+    expect(codeOf(() => unpack(fake))).toBe("bad-zip");
+    expect(codeOf(() => unpackItems(fake))).toBe("bad-zip");
+  });
+  test("unpackItems: a CHARX after JPEG data is one item, read through liftFileItems", () => {
+    const charx = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Jay" } }) });
+    const items = liftFileItems(after(JPEG, charx), "jay.charx");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.item).toBeNull();
+    expect(items[0]!.source.container).toBe("charx");
+    expect((items[0]!.doc.data as JsonObject).name).toBe("Jay");
+  });
+  test("unpackItems: a Voxta package after JPEG data gives its items, read through liftFileItems", () => {
+    const pkg = voxtaFixtures()["harbour.voxpkg"]!;
+    const plain = liftFileItems(pkg, "harbour.voxpkg");
+    const items = liftFileItems(after(JPEG, pkg), "harbour.voxpkg");
+    expect(items.length).toBeGreaterThan(1);
+    expect(items.map((i) => i.item)).toEqual(plain.map((i) => i.item));
+    expect(items.map((i) => i.doc)).toEqual(plain.map((i) => i.doc));
   });
 });

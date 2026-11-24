@@ -3,7 +3,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
-import { isPng, readChunks, readText, textChunk, writeChunks } from "../container/png.ts";
+import { isPng, readChunks, textChunk, textKeyword, writeChunks } from "../container/png.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
@@ -241,7 +241,8 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
   if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
 
   if (format === "png") {
-    const chunks = readChunks(image!).filter((c) => !CARD_CHUNKS.has(readText(c)?.keyword ?? ""));
+    // Card chunks in any text form (tEXt, zTXt, iTXt): §4.2, a V4 writer adds no chara chunk.
+    const chunks = readChunks(image!).filter((c) => !CARD_CHUNKS.has(textKeyword(c) ?? ""));
     const cards = [
       ...(v4 ? [textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64())] : []),
       ...(down ? [textChunk("ccv3", encoder.encode(JSON.stringify(down.doc)).toBase64())] : []),

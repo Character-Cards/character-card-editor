@@ -90,6 +90,13 @@ export function textChunk(keyword: string, text: string): PngChunk {
   return { type: "tEXt", data };
 }
 
+/** The keyword of a text chunk (tEXt, zTXt or iTXt: each starts with its keyword and a 0), else null. */
+export function textKeyword(chunk: PngChunk): string | null {
+  if (chunk.type !== "tEXt" && chunk.type !== "zTXt" && chunk.type !== "iTXt") return null;
+  const zero = chunk.data.indexOf(0);
+  return zero < 0 ? null : fromLatin1(chunk.data.subarray(0, zero));
+}
+
 export function readText(chunk: PngChunk): { keyword: string; text: string } | null {
   if (chunk.type !== "tEXt") return null;
   const zero = chunk.data.indexOf(0);

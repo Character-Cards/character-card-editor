@@ -30,8 +30,10 @@ const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes"
 /** The top-level keys of a V2, V3 or V4 card file the converter defines; any other is kept (F10). */
 const WRAPPER_KEYS = ["spec", "spec_version", "data"];
 
-/** The required fields (§2.3) a V1 card lacks, with their defaults. */
+/** The required fields (§2.3) a V1 card lacks, with their defaults: the five texts of the six V1 fields when the card
+ * leaves them out (Appendix D: "the remaining required fields get their defaults"), then the V2 ones. */
 const V1_DEFAULTS: readonly (readonly [string, () => Json])[] = [
+  ["description", () => ""], ["personality", () => ""], ["scenario", () => ""], ["first_mes", () => ""], ["mes_example", () => ""],
   ["extensions", () => ({})], ["creator", () => ""], ["character_version", () => ""], ["system_prompt", () => ""],
   ["post_history_instructions", () => ""], ["creator_notes", () => ""], ["tags", () => []], ["alternate_greetings", () => []],
 ];
@@ -298,7 +300,11 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
   const from = std.depth_prompt !== undefined ? "/extensions/depth_prompt" : "/depth_prompt";
   const next: JsonObject = { ...dp };
   if (typeof dp.prompt !== "string") {
-    if (dp.prompt !== undefined && dp.prompt !== null) keep(data, `${from}/prompt`, dp.prompt);
+    if (dp.prompt !== undefined && dp.prompt !== null) {
+      keep(data, `${from}/prompt`, dp.prompt);
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt/prompt", before: dp.prompt, after: "", specRef: "§13.3, §5.2",
+        message: "depth_prompt.prompt wasn't text and was replaced by an empty prompt; the original is kept in extensions.ccedit." });
+    }
     next.prompt = "";
   }
   const depth = dp.depth;
