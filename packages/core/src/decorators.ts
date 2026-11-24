@@ -19,6 +19,8 @@ export function decoratorValue(line: string): string | undefined {
 export function gatherV3(content: string): ContentParts {
   const lines = content.split("\n");
   let first = lines.findIndex((l) => l.trim() !== "" && !l.startsWith("@@"));
+  // Whitespace-only content with no decorators is kept as it is: there is no text to find, and nothing is dropped.
+  if (first < 0 && !lines.some((l) => l.startsWith("@@"))) return { run: [], body: content };
   if (first < 0) first = lines.length;
   const run = lines.slice(0, first).filter((l) => l.startsWith("@@")).map((l) => l.replace(/\s+$/u, ""));
   return { run, body: lines.slice(first).join("\n") };

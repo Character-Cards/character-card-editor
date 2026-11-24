@@ -5,6 +5,9 @@ import {
 } from "../src/decorators.ts";
 
 describe("gatherV3 + joinContent (card_v4.py v4_entry)", () => {
+  test.each([[" "], ["\n\t"], ["  \n  "]])("whitespace-only content %j with no decorators is kept whole (every V3 entry, Voxta, Agnai and RisuAI alike)", (content) => {
+    expect(gatherV3(content)).toEqual({ run: [], body: content });
+  });
   const roundTrip = (content: string) => {
     const { run, body } = gatherV3(content);
     return joinContent(run, body);

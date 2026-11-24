@@ -486,6 +486,10 @@ describe("nothing lost (property)", () => {
   }, { requiredKeys: [] });
   const itemUnknown = fc.dictionary(fc.string({ minLength: 1 }).filter((k) => !["Keywords", "Text", "Weight", "Deleted", "weight"].includes(k)), value, { maxKeys: 3 });
 
+  test.each([[" "], ["\n\t"], ["  \n  "], [" a "]])("a memory book item's Text %j keeps its whitespace as the entry's content", (text) => {
+    const e = (dataOf(liftJson({ $type: "book", Id: "b", Items: [{ Text: text }] }).doc).entries as JsonObject[])[0]!;
+    expect(e.content).toBe(text);
+  });
   test("every key of a memory book item reaches its entry field, extensions.voxta or extensions.ccedit.original", () => {
     fc.assert(fc.property(item, itemUnknown, (k, u) => {
       const raw: JsonObject = { ...(k as JsonObject) };
