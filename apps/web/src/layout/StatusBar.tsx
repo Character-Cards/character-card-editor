@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CORE_VERSION } from "@ccedit/core";
 import { useSaveState, useSelection, useStorageMode, useWorkspace } from "../state/WorkspaceContext.tsx";
 
@@ -21,21 +21,32 @@ export function StatusBar() {
   const mode = useStorageMode();
   const { current: cardId } = useSelection();
   const save = useSaveState(cardId);
-  /** The latest workspace notice (a refused undo, say) and the card it names; shown only for the selected card. */
-  const [notice, setNotice] = useState<{ id: string; message: string } | undefined>();
-  useEffect(() => { setNotice(undefined); }, [cardId]);
-  // It goes after NOTICE_MS (each new notice restarts that), or when another card is selected. Not at the card's next
+  /** Each card's latest workspace notice (a refused undo, say), each on its own timer; only the selected card's is shown. */
+  const [notices, setNotices] = useState<Readonly<Record<string, string>>>({});
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const drop = useCallback((id: string) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setNotices((prev) => {
+      if (!(id in prev)) return prev;
+      const { [id]: _gone, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+  // Selecting another card clears the notice of the card left (the other card's own notice keeps its timer).
+  useEffect(() => () => { if (cardId !== undefined) drop(cardId); }, [cardId, drop]);
+  // A card's notice goes after NOTICE_MS (each new notice for that card restarts that). Not at the card's next
   // change or save: a refused undo is followed at once by the other undo's own change and save.
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const live = timers.current;
     const off = workspace.on((e) => {
       if (e.type !== "notice") return;
-      setNotice({ id: e.id, message: e.message });
-      clearTimeout(timer);
-      timer = setTimeout(() => setNotice(undefined), NOTICE_MS);
+      clearTimeout(live.get(e.id));
+      setNotices((prev) => ({ ...prev, [e.id]: e.message }));
+      live.set(e.id, setTimeout(() => drop(e.id), NOTICE_MS));
     });
-    return () => { off(); clearTimeout(timer); };
-  }, [workspace]);
+    return () => { off(); for (const t of live.values()) clearTimeout(t); live.clear(); };
+  }, [workspace, drop]);
   const [usage, setUsage] = useState<{ used: number; quota: number } | undefined>();
   useEffect(() => {
     let live = true;
@@ -49,7 +60,7 @@ export function StatusBar() {
       <span>{mode === "idb" ? "Stored in this browser" : "Memory only"}</span>
       {cardId !== undefined && <span aria-live="polite">{SAVE_TEXT[save]}</span>}
       {/* Always rendered: a live region that appears with its text already in it is often not announced. */}
-      <span aria-live="polite" data-testid="status-notice">{notice !== undefined && notice.id === cardId ? notice.message : ""}</span>
+      <span aria-live="polite" data-testid="status-notice">{cardId !== undefined ? (notices[cardId] ?? "") : ""}</span>
       <span>{usage ? `Storage used: ${formatBytes(usage.used)} of ${formatBytes(usage.quota)}` : "Storage used: unknown"}</span>
       <span data-testid="core-version">core {CORE_VERSION}</span>
     </footer>

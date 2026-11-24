@@ -76,6 +76,34 @@ describe("the status bar's notice", () => {
       expect(region.textContent).toBe("");
     });
 
+    test("another card's notice neither clears nor restarts the shown one", async () => {
+      const { a, b, emit, region } = await setup();
+      emit({ type: "notice", id: a, message: REFUSED });
+      wait(5_000);
+      emit({ type: "notice", id: b, message: "for Bob" });
+      expect(region.textContent).toBe(REFUSED);
+      wait(2_999);
+      expect(region.textContent).toBe(REFUSED);
+      wait(1);
+      expect(region.textContent).toBe("");
+    });
+
+    test("switching to the other card shows its notice if it has not expired, and not after", async () => {
+      const { a, b, emit, region } = await setup();
+      emit({ type: "notice", id: b, message: "for Bob" });
+      wait(3_000);
+      act(() => screen.getByRole("button", { name: "pick b" }).click());
+      expect(region.textContent).toBe("for Bob");
+      wait(4_999);
+      expect(region.textContent).toBe("for Bob");
+      wait(1);
+      expect(region.textContent).toBe("");
+      emit({ type: "notice", id: a, message: REFUSED });
+      wait(8_000);
+      act(() => screen.getByRole("button", { name: "pick a" }).click());
+      expect(region.textContent).toBe("");
+    });
+
     test("selecting another card clears it", async () => {
       const { a, b, emit, region } = await setup();
       emit({ type: "notice", id: a, message: REFUSED });
