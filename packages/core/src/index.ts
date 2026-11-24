@@ -35,3 +35,4 @@ export {
   FOLDER_META, FolderError, folderDigest, packFolder, unpackCard,
   type FolderContainer, type FolderFiles, type FolderMeta, type FolderProblem, type FolderProblemCode,
 } from "./folder/index.ts";
+export * from "./macro-tidy.ts";
