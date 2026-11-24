@@ -71,6 +71,20 @@ export interface Planned {
 
 const decoder = new TextDecoder();
 
+/** A spec loss report written by upgrade --loss-report: a non-empty array of exactly { pointer, kind, rule } with the
+ * spec's kinds and rule forms. An empty report `[]` is never one: its content can't be told apart from a user's own
+ * file, so it is never replaced (the refusal says to delete it first). */
+export function isLossReport(parsed: unknown): boolean {
+  return Array.isArray(parsed) && parsed.length > 0 && parsed.every((l) => {
+    if (!isObject(l)) return false;
+    const keys = Object.keys(l).sort();
+    return keys.length === 3 && keys[0] === "kind" && keys[1] === "pointer" && keys[2] === "rule"
+      && (l.kind === "dropped" || l.kind === "kept" || l.kind === "changed")
+      && typeof l.rule === "string" && /^(§13\.[234]( step \d+)?|Appendix D)$/.test(l.rule)
+      && typeof l.pointer === "string" && (l.pointer === "" || l.pointer.startsWith("/"));
+  });
+}
+
 /** Whether the file at `path` is something an earlier run of ccedit wrote (so --force may replace it). A `source`
  * file name must be the provenance's, and then `item` (absent for a single-item file) must be its item id too; a
  * function gets the provenance's fileName and item. */
@@ -82,8 +96,7 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
       const text = decoder.decode(bytes);
       if (/^# ccedit (?:upgrade|export|unpack|pack) report\n/.test(text)) return true;
       const parsed: unknown = JSON.parse(text);
-      // A spec loss report (upgrade --loss-report): an array of { pointer, kind, rule }.
-      if (Array.isArray(parsed)) return parsed.every((l) => isObject(l) && typeof l.pointer === "string" && typeof l.kind === "string" && typeof l.rule === "string");
+      if (Array.isArray(parsed)) return isLossReport(parsed);
       return isObject(parsed) && parsed.tool === "ccedit" && Array.isArray(parsed.items);
     }
     const doc = unpack(bytes).chosen.json;
@@ -94,6 +107,15 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
     if (typeof own.source.fileName !== "string") return false;
     if (source === undefined) return true;
     return typeof source === "function" ? source(own.source.fileName, own.source.item) : own.source.fileName === source && own.source.item === item;
+  } catch {
+    return false;
+  }
+}
+
+async function isEmptyArrayFile(path: string): Promise<boolean> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return Array.isArray(parsed) && parsed.length === 0;
   } catch {
     return false;
   }
@@ -197,7 +219,7 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       continue;
     }
     if (await isEarlierOutput(full, kind as "card" | "report", source, item)) plan.replaces = { dev: entry.dev, ino: entry.ino };
-    else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}${item === undefined ? "" : ` (item ${item})`}`}; not replaced`;
+    else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}${item === undefined ? "" : ` (item ${item})`}`}; not replaced${kind === "report" && (await isEmptyArrayFile(full)) ? " (an empty loss report can't be told from your own file: delete it first)" : ""}`;
   }
   const folders = targets.flatMap((t, n) => (typeof t !== "string" && t.kind === "folder" ? [planned[n]!.path] : []));
   for (const p of planned) {

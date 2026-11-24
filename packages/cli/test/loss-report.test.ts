@@ -28,16 +28,39 @@ describe("upgrade --loss-report", () => {
     expect(JSON.parse(await readFile(join(folder, "plain.v4.losses.json"), "utf8"))).toBeInstanceOf(Array);
   });
 
-  test("an existing loss report is replaced only with --force", async () => {
+  test("an existing loss report stops the run without --force", async () => {
     const w = await workspace();
     const target = join(w.root, "l.json");
     await cliKeeping([w.files.plain], "upgrade", w.files.plain, "-o", w.outDir, "--loss-report", target);
     const without = await cliKeeping([w.files.plain], "upgrade", w.files.plain, "-o", w.outDir, "--loss-report", target);
     expect(without.code).toBe(1);
     expect(without.err).toMatch(/exists \(use --force/);
-    const forced = await cliKeeping([w.files.plain], "upgrade", w.files.plain, "-o", w.outDir, "--loss-report", target, "--force");
-    expect(forced.code).toBe(0);
-    expect(JSON.parse(await readFile(target, "utf8"))).toBeInstanceOf(Array);
+  });
+
+  test("--force replaces a real earlier loss report, never a user's own file", async () => {
+    const w = await workspace();
+    const input = join(selective, "input.json");
+    const target = join(w.root, "l.json");
+    const args = ["upgrade", input, "-o", w.outDir, "--loss-report", target, "--guesses", "accept", "--force"];
+    expect((await cliKeeping([input], ...args)).code).toBe(0);
+    await writeFile(target, JSON.stringify([{ pointer: "/stale", kind: "kept", rule: "§13.4 step 6" }]));
+    expect((await cliKeeping([input], ...args)).code).toBe(0);
+    expect(JSON.parse(await readFile(target, "utf8"))).toStrictEqual(JSON.parse(await readFile(join(selective, "losses.json"), "utf8")));
+    const mine: [string, string][] = [
+      ["[]", "empty"],
+      ['[{"pointer":"/a","kind":"x","rule":"y"}]', "bad kind"],
+      ['[{"pointer":"a","kind":"kept","rule":"§13.4 step 6"}]', "bad pointer"],
+      ['[{"pointer":"/a","kind":"kept","rule":"§13.4 step 6","extra":1}]', "extra key"],
+      ['{"pointer":"/a","kind":"kept","rule":"§13.4 step 6"}', "an object"],
+      ['["a"]', "another array"],
+    ];
+    for (const [text, why] of mine) {
+      await writeFile(target, text);
+      const r = await cliKeeping([input], ...args);
+      expect(r.code, why).toBe(1);
+      expect(await readFile(target, "utf8"), why).toBe(text);
+      if (why === "empty") expect(r.err).toMatch(/delete it first/);
+    }
   });
 
   test("without the flag nothing extra is written; --help lists it", async () => {
