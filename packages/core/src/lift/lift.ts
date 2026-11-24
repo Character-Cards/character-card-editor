@@ -13,6 +13,7 @@ import { worldInfoAsV2 } from "./world-info.ts";
 import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
 import { risuLorebookAsV2 } from "./risu-lorebook.ts";
 import { risuModuleAsV2 } from "./risu-module.ts";
+import { voxtaBookAsV3, voxtaCharacterAsV3 } from "./voxta.ts";
 
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
@@ -48,8 +49,9 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   // RisuAI's lorebook files and modules are first read as the V2 lorebook RisuAI's own V3 export writes.
   "risu-lorebook": (json, rec, options) => ({ read: risuLorebookAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
   "risu-module": (json, rec, options) => ({ read: risuModuleAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
-  "voxta-character": notYet("voxta-character"),
-  "voxta-book": notYet("voxta-book"),
+  // A Voxta character or memory book is first read as a V3 card or lorebook (phase 7 §5).
+  "voxta-character": (json, rec) => ({ read: voxtaCharacterAsV3(json, rec), form: "v3" }),
+  "voxta-book": (json, rec) => ({ read: voxtaBookAsV3(json, rec), form: "lorebook-v3" }),
 };
 
 const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);

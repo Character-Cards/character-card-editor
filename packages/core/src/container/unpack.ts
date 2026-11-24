@@ -3,13 +3,15 @@ import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
 import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
+import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
   | { kind: "png-chunk"; keyword: "ccv4" | "ccv3" | "chara" }
   | { kind: "charx-file"; path: "card_v4.json" | "card.json" }
   /** A RisuAI module: the `.risum` file itself, or (with `path`) a module CHARX's member. */
-  | { kind: "risum"; path?: string };
+  | { kind: "risum"; path?: string }
+  | { kind: "voxpkg-file"; path: string };
 
 export interface Payload {
   location: PayloadLocation;
@@ -121,7 +123,12 @@ function unpackPng(bytes: Uint8Array): Unpacked {
   };
 }
 
-function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
+const isZip = (bytes: Uint8Array): boolean => bytes[0] === 0x50 && bytes[1] === 0x4b;
+
+const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
+
+/** A zip's members by path, in archive order, refusing an archive that expands beyond `maxExpanded` (§4.4). */
+export function unzipMembers(bytes: Uint8Array, maxExpanded: number): Map<string, Uint8Array> {
   let files: Record<string, Uint8Array>;
   let expanded = 0;
   try {
@@ -136,6 +143,15 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
     if (e instanceof ReadError) throw e;
     throw new ReadError("bad-zip", "The file is not a readable CHARX (zip) archive.");
   }
+  return new Map(Object.entries(files));
+}
+
+function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
+  return charxOf(unzipMembers(bytes, maxExpanded));
+}
+
+function charxOf(members: ReadonlyMap<string, Uint8Array>): Unpacked {
+  const files = Object.fromEntries(members);
   const payloads: Payload[] = [];
   for (const path of ["card_v4.json", "card.json"] as const) {
     const data = files[path];
@@ -169,7 +185,7 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
   if (isPng(bytes)) return unpackPng(bytes);
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return unpackCharx(bytes, options.maxExpanded ?? 512 * 1024 * 1024);
+  if (isZip(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {
     const payload: Payload = { location: { kind: "risum" }, json: readRisum(bytes) };
@@ -198,5 +214,19 @@ export interface UnpackedItem extends Unpacked {
 
 /** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
 export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
+  if (isZip(bytes)) {
+    const members = unzipMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+    if (isVoxtaPackage(members)) return voxtaUnpacked(members);
+    return [{ ...charxOf(members), item: null }];
+  }
   return [{ ...unpack(bytes, options), item: null }];
+}
+
+/** A Voxta package's items (phase 7 §2.2), each with its one payload. The container reads as "charx": a zip of
+ * files, written back as CHARX by default, so no consumer needs a new container value. */
+function voxtaUnpacked(members: ReadonlyMap<string, Uint8Array>): UnpackedItem[] {
+  return voxtaItems(members).map(({ json, binaries, item, path }) => {
+    const payload: Payload = { location: { kind: "voxpkg-file", path }, json };
+    return { container: "charx", payloads: [payload], chosen: payload, binaries, notes: [], item };
+  });
 }

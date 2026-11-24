@@ -12,6 +12,7 @@ export * from "./container/png.ts";
 export * from "./container/unpack.ts";
 export * from "./container/rpack.ts";
 export * from "./container/risum.ts";
+export * from "./container/voxpkg.ts";
 export * from "./detect.ts";
 export { liftJson, type LiftOptions, type LiftResult } from "./lift/lift.ts";
 export { readPov, povTags, liftedNotes } from "./lift/pov.ts";

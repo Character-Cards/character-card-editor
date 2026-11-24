@@ -6,6 +6,7 @@ import { applyPatch, pointer } from "../patch.ts";
 import { Recorder } from "../recorder.ts";
 import { unpackItems, type ItemRef, type Payload, type UnpackOptions, type Unpacked } from "../container/unpack.ts";
 import { ReadError } from "../errors.ts";
+import { refuseVoxtaName } from "../container/voxpkg.ts";
 import { assetFolder, safePath } from "../assets.ts";
 import { liftJson, type LiftOptions, type LiftResult } from "./lift.ts";
 import { embedDataAvatar } from "./agnai.ts";
@@ -37,11 +38,13 @@ const describe = (p: Payload): string =>
   p.location.kind === "json-file" ? "json-file"
   : p.location.kind === "png-chunk" ? `png-chunk:${p.location.keyword}`
   : p.location.kind === "risum" ? (p.location.path === undefined ? "risum" : `risum:${p.location.path}`)
+  : p.location.kind === "voxpkg-file" ? `voxpkg-file:${p.location.path}`
   : `charx-file:${p.location.path}`;
 
 /** Bytes of a card file → V4 document, report and binaries. Throws ReadError; a file holding several items is
  * ReadError("multiple"). */
 export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedFile {
+  refuseVoxtaName(fileName);
   const items = unpackItems(bytes, options);
   if (items.length !== 1) throw new ReadError("multiple", `This file holds ${items.length} items; import it with liftFileItems`);
   return liftUnpacked(items[0]!, bytes, fileName, options);
@@ -50,6 +53,7 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
 /** Bytes of a file → one lifted item per character or book it holds (phase 7 §2.4). Each item's source describes
  * the whole file. Throws ReadError. */
 export function liftFileItems(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedItem[] {
+  refuseVoxtaName(fileName);
   return unpackItems(bytes, options).map((unpacked) => ({ ...liftUnpacked(unpacked, bytes, fileName, options), item: unpacked.item }));
 }
 
