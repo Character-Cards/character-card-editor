@@ -13,7 +13,9 @@ phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining edito
 adds blank cards and lorebooks and lorebook extraction in the editor, decisions-file import there, an installable
 offline web app and an npm-ready CLI; phase 5 adds card folders (`unpack`, `pack`, `--format folder`), `ccedit diff`
 and `--image` on the command line; phase 6 adds SillyTavern World Info and library comforts in the editor; phase 7
-reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps).
+reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps); phase 8 keeps a field you deleted
+deleted through V4 → V3.1 → V4 (no variable or entry decorator you removed comes back), makes autosave count errors
+only (the Problems panel still shows everything), and tightens the command line's folder checks (see Card folders).
 
 ## Install
 
@@ -241,6 +243,8 @@ kaylee.v4/
 - A standalone lorebook has `ccedit-folder.json` (`"kind": "lorebook"`), `book.json` and `entries/` at the top.
 - `container` is the container the card came from (`json`, `png`, `charx`): `pack --format same` (the default)
   writes that one again. `source` names the file it was unpacked from; `--no-provenance` leaves it out.
+- `ccedit-folder.json` also records the asset order. A hand-edited asset list that names a path outside `assets/` or
+  repeats one is reported.
 - **Text files** hold the text exactly, plus one final newline, which pack removes again (so an editor that adds
   one changes nothing). Line endings are never rewritten. A text file that isn't UTF-8 is refused.
 - **Entry folders** are named by the entry's `id` when it is made of letters, digits, `_` and `-` (at most 64, and
@@ -264,9 +268,11 @@ Writing folders:
 - Each card becomes `<out>/<name>.v4/`. A folder is V4 only: `--format folder` with `--target v31` or `v4+v31` is
   refused before anything is written (pack the folder with `--target` instead).
 - **A folder that exists and isn't empty is never replaced**, with or without `--force`: it may hold your edits. That
-  card fails and the rest go on. An empty folder is filled.
+  card fails and the rest go on. An existing empty folder is replaced.
 - Each folder is written to a temporary folder beside it and renamed into place only when complete, so a half-written
   folder never sits under the real name. As for files, no output may be, contain, or write through a link to an input.
+  A folder path that is a link to a folder holding an input refuses the whole run; any other link there blocks only
+  that card. A `..` in an `-o` or folder operand goes where the system takes it, also through a link.
 - `-r` never reads a card folder's files as cards.
 
 Packing folders:
@@ -361,8 +367,9 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   names any card that couldn't be changed.
 - **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
   icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
-  sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which also catches `//host`
-  links and doesn't report lazy-loading `data-src`)) in a background Worker, a moment after you stop typing. Many problems offer a quick fix. The Worker lives for the page.
+  sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which also catches
+  `//host` links and doesn't report lazy-loading `data-src`)) in a background Worker, a moment after you stop typing.
+  Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
   a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
   characters and the whole reply at 200,000 (output, match text and groups, at most 20 groups per match). Patterns
@@ -410,7 +417,7 @@ app is the same page with the same IndexedDB data.
   Ctrl/Cmd+Shift+Z) work per card for the session, up to 500 steps per card and 64 MiB of history for the whole
   workspace (text and pictures, each picture counted once). Over that, the oldest steps of the card you used
   longest ago go first. Cards you are not looking at are dropped from memory once saved and read back when you open
-  them again; their undo history stays.
+  them again; their undo history stays. A refused undo shows in the status bar for 8 seconds.
 - **Finish review** clears that card's undo history, and asks first. **Reset** discards the edits made since import
   and clears undo, and asks first. The imported original is kept and never changed.
 - Browsers keep one shared storage area for all pages opened from `file://`, so another local HTML file could read
@@ -519,9 +526,9 @@ Playwright suite too).
 Nothing in the repository publishes on its own; publishing is a manual step.
 
 1. Bump the version in every place that names it: `packages/core/src/version.ts` (`CORE_VERSION`, recorded as the
-   converter in provenance), `packages/cli/src/version.ts` (`CLI_VERSION`, printed by `ccedit --version`) and the
-   `version` of every `package.json` under `packages/` and `apps/`. A test fails if `CLI_VERSION`, the CLI's
-   package.json and `CORE_VERSION` disagree.
+   converter in provenance) and the `version` of every `package.json` under `packages/` and `apps/`. The CLI's
+   `--version` is taken from `packages/cli/package.json` when the bundle is built (`packages/cli/src/version.ts` holds
+   no number). A test fails if the CLI's package.json and `CORE_VERSION` disagree.
 2. Run `pnpm release-check`: build, type-check, both web builds, the tests, `pnpm pack-smoke` (packs the CLI, installs
    the tarball offline into a temporary project, runs `inspect`, `upgrade` and `export` on a test PNG, then `unpack`,
    `diff` and `pack`, checks every input is unchanged and that the repacked card equals a direct export byte for byte)
@@ -540,4 +547,6 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - Card folders, diff and `--image` (phase 5): `docs/superpowers/specs/2026-11-23-ccedit-phase5-design.md`
 - Library comforts, World Info and two lint rules (phase 6): `docs/superpowers/specs/2026-11-23-ccedit-phase6-design.md`
 - Imports from Agnai, RisuAI and Voxta (phase 7): `docs/superpowers/specs/2026-11-23-ccedit-phase7-design.md`
+- V3.1 round trip, lint off the autosave path and the backlog (phase 8):
+  `docs/superpowers/specs/2026-11-23-ccedit-phase8-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`

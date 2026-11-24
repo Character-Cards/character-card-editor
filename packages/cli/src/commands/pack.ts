@@ -7,7 +7,7 @@ import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
 import { findFolders, folderBase, readFolder, type FoundFolder } from "../folder.ts";
 import { pictureRefusal, readImageOption, withImage } from "../image.ts";
-import { readFailure } from "../inputs.ts";
+import { readFailure, underDir } from "../inputs.ts";
 import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
 import { guardInputs, planOutputs, SafetyError, writeOutput, type Planned, type Target } from "../safety.ts";
 import { chooseFormat } from "./convert.ts";
@@ -110,7 +110,7 @@ export async function pack(args: readonly string[], io: Io): Promise<number> {
         continue;
       }
       const { doc, kind, binaries, meta } = result.packed;
-      read.push(...[...result.files.keys()].map((p) => join(folder.path, ...p.split("/"))));
+      read.push(...[...result.files.keys()].map((p) => underDir(folder.path, ...p.split("/"))));
       const format = chooseFormat(opts.format, kind, meta.container);
       const target = (opts.target as CardTarget | undefined) ?? defaultTarget(format);
       checkTarget(kind, format, target);
@@ -137,7 +137,7 @@ export async function pack(args: readonly string[], io: Io): Promise<number> {
   // 2. Check every output before writing any: never an input, never inside a folder being packed.
   const guard = await guardInputs([...read, ...(opts.image === undefined ? [] : [opts.image])], found.folders.map((f) => f.path));
   const ready = items.filter((i) => i.status === "written");
-  const targets: Target[] = ready.map((i) => ({ path: join(opts.out!, i.under ?? "", outputName(`${packBase(i.name)}.x`, i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: i.name }));
+  const targets: Target[] = ready.map((i) => ({ path: underDir(opts.out!, i.under ?? "", outputName(`${packBase(i.name)}.x`, i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: i.name }));
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {

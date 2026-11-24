@@ -548,6 +548,17 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    original the whole file plus the item id; duplicates by sha256 and item id; "from ‹file›" in the list), and one
    CLI output per item named `<base>.<item>.<target>.<ext>`, its provenance and `--force` matching the item id. Chats
    were left out. Detailed in `2026-11-23-ccedit-phase7-design.md`.
+8. **V3.1 round trip, lint off the autosave path, and the backlog.** A V4 field the upgrade derived from a source
+   extension (`variables`, a lorebook entry's leading decorator run) is named in a `derived` list on the object that
+   holds it, so V4 → V3.1 → V4 no longer brings back what the user deleted (the source extension is dropped, with an
+   `info` change). Each lint rule declares `maxSeverity`; `validate(..., { only: "errors" })` runs the schema and the
+   rules that can report an error, and the workspace summary (autosave) uses it while the Problems panel and CLI
+   `validate` still run every rule. A card folder's `ccedit-folder.json` records the asset order, and a hand-edited
+   asset list naming a path outside `assets/` or repeating one is reported. Every deferred minor from phases 4 to 7 not already fixed: core (names, lint
+   edge cases and budgets, card-folder checks), workspace (restore and undo rules), web (export dialog, validation
+   client, PWA install, picture dialog, folder import progress, a refused undo shown for 8 seconds) and CLI (the version defined at bundle time, folder
+   safety through links and `..`, `diff` error reporting), plus README line lengths. Detailed in
+   `2026-11-23-ccedit-phase8-design.md`.
 
 Each phase gets its own implementation plan.
 

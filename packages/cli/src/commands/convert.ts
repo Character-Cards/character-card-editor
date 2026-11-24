@@ -9,7 +9,7 @@ import {
 import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
 import { pictureRefusal, readImageOption, withImage } from "../image.ts";
-import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
+import { gatherInputs, readBytes, readFailure, underDir, type InputFile } from "../inputs.ts";
 import { itemTitle, reportJson, reportMarkdown, type ReportItem } from "../report.ts";
 import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeFolder, writeOutput, type Planned, type Target } from "../safety.ts";
 
@@ -244,8 +244,8 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
   const targets: Target[] = ready.map((i) => i.format === "folder"
-    ? { path: join(opts.out!, i.under ?? "", folderName(outputBase(i.input, i.item))), kind: "folder", from: itemTitle(i) }
-    : { path: join(opts.out!, i.under ?? "", outputName(outputBase(i.input, i.item), i.kind!, i.format!, i.target!)), kind: "card", from: itemTitle(i),
+    ? { path: underDir(opts.out!, i.under ?? "", folderName(outputBase(i.input, i.item))), kind: "folder", from: itemTitle(i) }
+    : { path: underDir(opts.out!, i.under ?? "", outputName(outputBase(i.input, i.item), i.kind!, i.format!, i.target!)), kind: "card", from: itemTitle(i),
       source: basename(i.input), ...(i.item ? { item: i.item.id } : {}) });
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];

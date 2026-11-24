@@ -1,5 +1,5 @@
 import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, extname, join, relative, sep } from "node:path";
 import { FOLDER_META, ReadError } from "@ccedit/core";
 import type { Io } from "./io.ts";
 
@@ -19,8 +19,14 @@ export interface InputFile {
   under?: string;
 }
 
+/** `dir` and the names under it, joined as text: unlike path.join it keeps a ".." where it is, so the system (not a
+ * string) decides which folder it means when that folder is reached through a link. Use it for every output path. */
+export function underDir(dir: string, ...names: string[]): string {
+  return names.filter((n) => n !== "").reduce((path, name) => (path.endsWith(sep) ? path + name : path + sep + name), dir);
+}
+
 /** Whether `dir` is a card folder (phase 5 §2): it holds a ccedit-folder.json (any kind of entry). */
-export const isCardFolder = (dir: string): Promise<boolean> => lstat(join(dir, FOLDER_META)).then(() => true, () => false);
+export const isCardFolder = (dir: string): Promise<boolean> => lstat(underDir(dir, FOLDER_META)).then(() => true, () => false);
 
 /** Why a per-file read or lift failed, or null for a programmer error (which must propagate). */
 export function readFailure(e: unknown): string | null {

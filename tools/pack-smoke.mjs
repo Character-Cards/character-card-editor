@@ -1,10 +1,11 @@
 // `pnpm pack-smoke` (phase 4 §5.4, phase 5 §8): pack the CLI as npm would publish it, install the tarball offline into
 // a fresh project, and run the installed `ccedit` on a fixture PNG: inspect, upgrade, export, then unpack, diff and
-// pack. Exits non-zero with a reason on the first failure and keeps the temp folder for a look;
-// removes it on success. Uses no network: the package has no dependencies.
+// pack. Exits non-zero with a reason on the first failure. The temp folder is removed either way (a failure prints
+// its reason and the command's output first). Uses no network: the package has no dependencies.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +18,8 @@ const EXPECTED_FILES = ["package/LICENSE", "package/README.md", "package/dist/cc
 
 const tmp = await mkdtemp(join(tmpdir(), "ccedit-pack-smoke-"));
 function fail(message) {
-  console.error(`pack-smoke: FAILED: ${message}\n(temp folder kept: ${tmp})`);
+  console.error(`pack-smoke: FAILED: ${message}`);
+  rmSync(tmp, { recursive: true, force: true });
   process.exit(1);
 }
 /** Runs a command; fails the smoke test unless it exits with `code`. Returns stdout. */
@@ -88,6 +90,8 @@ const work = join(tmp, "work");
 await mkdir(work);
 const input = join(work, "two.png");
 await writeFile(input, await fixturePng());
+// An old mtime, so a run that touched the input shows in the comparison below whatever the clock's resolution.
+await utimes(input, new Date("2001-01-01T00:00:00Z"), new Date("2001-01-01T00:00:00Z"));
 const before = await fingerprint(input);
 const inspected = run(ccedit, ["inspect", input], work);
 if (!/form\s+v2/.test(inspected)) fail(`inspect did not report a V2 card:\n${inspected}`);

@@ -64,7 +64,7 @@ describe("--format folder and unpack", () => {
     expect((await cliKeeping(all(w), "upgrade", w.files.pic, "-o", w.outDir, "--format", "folder", "--target", "v4")).code).toBe(0);
   });
 
-  test("a non-empty folder target is refused for that card, even with --force; an empty one is filled", async () => {
+  test("a non-empty folder target is refused for that card, even with --force; an empty one is replaced", async () => {
     const w = await workspace();
     const four = join(w.inDir, "four.json");
     await v4File(four);

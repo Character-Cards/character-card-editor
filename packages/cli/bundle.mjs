@@ -2,17 +2,33 @@
 // package ships (phase 4 §5.1). `tsc -b` stays the type-check and still emits dist/main.js for running from the
 // repository. The core is bundled from its source, so the bundle never depends on core's tsc output being current.
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
-// The bundle carries fflate and @noble/hashes (both MIT): their notices go at the end of the file.
-const notices = await Promise.all(
-  [["fflate", "../core/node_modules/fflate/LICENSE"], ["@noble/hashes", "../core/node_modules/@noble/hashes/LICENSE"]].map(
-    async ([name, path]) => `${name}:\n\n${(await readFile(here(path), "utf8")).trim()}`,
-  ),
-);
+// The bundle carries fflate and @noble/hashes (both MIT): their notices go at the end of the file. The texts are found
+// through package resolution from the core package, wherever the package manager put them.
+const requireFromCore = createRequire(here("../core/package.json"));
+/** The licence text of an installed package: the LICENSE beside the package.json that names it, found from its entry. */
+async function licenceOf(name) {
+  let dir = dirname(requireFromCore.resolve(name));
+  for (;;) {
+    try {
+      if (JSON.parse(await readFile(join(dir, "package.json"), "utf8")).name === name) return (await readFile(join(dir, "LICENSE"), "utf8")).trim();
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`${name}: no package.json naming it above its entry file`);
+    dir = parent;
+  }
+}
+const notices = await Promise.all(["fflate", "@noble/hashes"].map(async (name) => `${name}:\n\n${await licenceOf(name)}`));
+// --version: the package's own version, defined into the bundle (src/version.ts is not a bump point).
+const { version } = JSON.parse(await readFile(here("./package.json"), "utf8"));
 
 await build({
   entryPoints: [here("./src/main.ts")],
@@ -22,6 +38,7 @@ await build({
   format: "esm",
   target: "node26",
   sourcemap: true,
+  define: { __CCEDIT_VERSION__: JSON.stringify(version) },
   alias: { "@ccedit/core": here("../core/src/index.ts") },
   footer: { js: `/*! Bundled third-party code and its licences.\n\n${notices.join("\n\n").replaceAll("*/", "* /")}\n*/` },
   logLevel: "warning",

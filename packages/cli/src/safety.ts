@@ -2,8 +2,9 @@ import type { Stats } from "node:fs";
 import { constants } from "node:fs";
 import { copyFile, link, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isObject, unpack, type FolderFiles } from "@ccedit/core";
+import { underDir } from "./inputs.ts";
 
 /** Spec goal 8: no output may be, replace or write through to an input. */
 export class SafetyError extends Error {
@@ -96,9 +97,10 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
   }
 }
 
-/** Where `p` will really be: the nearest existing ancestor is resolved, the missing rest is appended. Creates nothing. */
+/** Where `p` will really be: the nearest existing ancestor is resolved (a ".." through a link goes where the system
+ * takes it), the missing rest is appended. Creates nothing. */
 async function resolveTarget(p: string): Promise<string> {
-  let dir = resolve(dirname(p));
+  let dir = dirname(isAbsolute(p) ? p : underDir(process.cwd(), p));
   const rest: string[] = [];
   for (;;) {
     try {
@@ -153,14 +155,21 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       problems.push(`${full}: is inside a folder being packed (${packed.path})`);
       continue;
     }
+    const entry = await lstat(full).catch(() => undefined);
     if (kind === "folder") {
       const held = guard.inputs.find((i) => i.real.startsWith(full + sep));
       if (held) {
         problems.push(`${full}: holds an input (${held.path})`);
         continue;
       }
+      // A link is blocked below, but one that leads to (or into) an input's place refuses the whole run.
+      const leads = entry?.isSymbolicLink() ? await realpath(full).catch(() => undefined) : undefined;
+      const linked = leads === undefined ? undefined : guard.inputs.find((i) => i.real === leads || i.real.startsWith(leads + sep));
+      if (linked) {
+        problems.push(`${full}: is a link to a folder holding an input (${linked.path})`);
+        continue;
+      }
     }
-    const entry = await lstat(full).catch(() => undefined);
     if (!entry) continue;
     if (kind === "folder") {
       if (entry.isSymbolicLink()) plan.blocked = `${full}: is a link; a folder is never written through a link`;
@@ -290,9 +299,17 @@ export async function writeFolder(plan: Planned, files: FolderFiles): Promise<vo
   try {
     for (const path of [...files.keys()].sort()) {
       if (!plainRelative(path)) throw new SafetyError(`${full}: ${path} is not a plain relative path; nothing was written`);
-      const at = join(tmp, ...path.split("/"));
-      await mkdir(dirname(at), { recursive: true });
-      await writeFile(at, files.get(path)!, { flag: "wx" });
+      const names = path.split("/");
+      let inside = tmp;
+      for (const name of names.slice(0, -1)) {
+        inside = join(inside, name);
+        await mkdir(inside).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== "EEXIST") throw e;
+        });
+        // Whatever is there must be a real folder made by this run: never a file or a link put in the way.
+        if (!(await lstat(inside)).isDirectory()) throw new SafetyError(`${full}: ${path} needs a folder where "${relative(tmp, inside).split(sep).join("/")}" is not one; nothing was written`);
+      }
+      await writeFile(join(inside, names.at(-1)!), files.get(path)!, { flag: "wx" });
     }
     const entry = await lstat(full).catch(() => undefined);
     if (entry && (entry.isSymbolicLink() || !entry.isDirectory() || (await readdir(full)).length)) throw appeared();

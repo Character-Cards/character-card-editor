@@ -23,7 +23,7 @@ interface Side {
   files: Map<string, string>;
 }
 
-export interface FileChange {
+interface FileChange {
   path: string;
   change: "added" | "removed" | "changed";
 }
@@ -47,13 +47,14 @@ async function readSide(path: string): Promise<Side | string[]> {
     if ((await stat(path)).isDirectory()) {
       if (!(await isCardFolder(path))) return [`${path}: not a card folder (no ccedit-folder.json)`];
       const { files, problems } = await readFolder(path);
+      // Links and the like are reported on their own: packing what was read would only add "missing" for each of them.
+      if (problems.length) return problems.map((p) => `${path}: ${p.path}: ${p.message} [${p.code}]`);
       try {
         const packed = packFolder(files);
-        if (problems.length) return problems.map((p) => `${path}: ${p.path}: ${p.message} [${p.code}]`);
         return { doc: packed.doc, kind: packed.kind, files: hashes(packed.binaries) };
       } catch (e) {
-        if (!(e instanceof FolderError)) throw e;
-        return [...problems, ...e.problems].map((p) => `${path}: ${p.path}: ${p.message} [${p.code}]`);
+        if (e instanceof FolderError) return e.problems.map((p) => `${path}: ${p.path}: ${p.message} [${p.code}]`);
+        return [`${path}: ${e instanceof Error ? e.message : String(e)}`];
       }
     }
     const lifted = liftFile(await readBytes(path), basename(path));
