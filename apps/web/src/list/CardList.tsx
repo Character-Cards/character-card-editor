@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DropdownMenu } from "radix-ui";
 import type { SourceForm } from "@ccedit/core";
 import { originOf, type CardId, type CardSummary } from "@ccedit/workspace";
@@ -40,18 +40,28 @@ export function CardList() {
   const { error: newError, run, clear: clearNewError } = useRun();
   const [picture, setPicture] = useState<{ id: CardId; label: string } | undefined>();
   const [pictureBytes, setPictureBytes] = useState<Uint8Array | undefined>();
+  /** The thumbnail button the opening click came from, and its card, kept after the dialog closes for the focus return. */
+  const pictureOpener = useRef<{ id: CardId; button: HTMLElement } | undefined>(undefined);
 
   // The remove dialog must not reopen by itself when this tab regains the lock.
   useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
 
-  // The picture shown full size (§4): read when the dialog opens; a missing one shows as a picture that can't be shown.
+  // The picture shown full size (§4): read when the dialog opens, and again when the card's picture is replaced while
+  // it is open (reset or restore: imageRev); a missing one shows as a picture that can't be shown.
+  const pictureRev = summaries?.find((s) => s.id === picture?.id)?.imageRev ?? 0;
+  useEffect(() => { setPictureBytes(undefined); }, [picture]);
   useEffect(() => {
-    setPictureBytes(undefined);
     if (picture === undefined) return;
     let live = true;
     void workspace.image(picture.id).then((b) => { if (live) setPictureBytes(b ?? new Uint8Array()); }, () => { if (live) setPictureBytes(new Uint8Array()); });
     return () => { live = false; };
-  }, [workspace, picture]);
+  }, [workspace, picture, pictureRev]);
+
+  /** The card's thumbnail button in the list, if its row is mounted (a virtual row may not be). */
+  const rowButton = (id: CardId): HTMLElement | undefined => {
+    const row = [...document.querySelectorAll<HTMLElement>(".card-row[data-card-id]")].find((r) => r.dataset.cardId === id);
+    return row?.querySelector<HTMLElement>(".thumb-open") ?? row?.querySelector<HTMLElement>(".card-open") ?? undefined;
+  };
 
   const all = summaries ?? [];
   const shown = useMemo(() => sortSummaries(filterSummaries(all, filter), sort), [all, filter, sort]);
@@ -138,12 +148,15 @@ export function CardList() {
             const s = shown[i]!;
             const current = s.id === selection.current;
             return (
-              <div className={`card-row${current ? " current" : ""}`}>
+              <div className={`card-row${current ? " current" : ""}`} data-card-id={s.id}>
                 <input type="checkbox" aria-label={`Select ${s.name || "(no name)"}`} checked={checked.has(s.id)}
                   onChange={(e) => toggle(s.id, e.target.checked)} />
                 {s.hasImage && (
                   <button type="button" className="thumb-open" aria-label={`View the picture of ${s.name || "(no name)"} full size`}
-                    onClick={() => setPicture({ id: s.id, label: `Picture of ${s.name || "(no name)"}` })}>
+                    onClick={(e) => {
+                      pictureOpener.current = { id: s.id, button: e.currentTarget };
+                      setPicture({ id: s.id, label: `Picture of ${s.name || "(no name)"}` });
+                    }}>
                     <Thumbnail summary={s} />
                   </button>
                 )}
@@ -180,7 +193,8 @@ export function CardList() {
       )}
 
       <PictureDialog open={picture !== undefined} onOpenChange={(open) => { if (!open) setPicture(undefined); }}
-        bytes={pictureBytes} label={picture?.label ?? ""} />
+        bytes={pictureBytes} label={picture?.label ?? ""} opener={pictureOpener.current?.button}
+        restoreFocus={() => (pictureOpener.current ? rowButton(pictureOpener.current.id) : undefined)} />
 
       <Dialog.Root open={confirming && !readOnly} onOpenChange={setConfirming}>
         <Dialog.Portal>

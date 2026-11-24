@@ -1,22 +1,23 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { textChunk, writeChunks } from "@ccedit/core";
+import { MemoryStore, Workspace } from "@ccedit/workspace";
 import { CardList } from "../src/list/CardList.tsx";
 import { AssetsTab } from "../src/editor/AssetsTab.tsx";
 import { PictureDialog, pictureType } from "../src/picture/PictureDialog.tsx";
 import { encode, importCard, openWorkspace, renderReadOnly, renderWithWorkspace, v4Card } from "./helpers.tsx";
 
-/** A 1×1 PNG (IDAT as a stored zlib block); `card` goes in a ccv3 chunk. */
-function png(card?: unknown): Uint8Array {
+/** A `width`×1 PNG (IDAT as a stored zlib block); `card` goes in a ccv3 chunk. */
+function png(card?: unknown, width = 1): Uint8Array {
   const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-  const raw = [0, 255, 0, 0, 255];
+  const raw = [0, ...Array.from({ length: width }, () => [255, 0, 0, 255]).flat()];
   let s1 = 1;
   let s2 = 0;
   for (const b of raw) { s1 = (s1 + b) % 65521; s2 = (s2 + s1) % 65521; }
   const idat = new Uint8Array([0x78, 0x01, 0x01, raw.length, 0, ~raw.length & 255, 0xff, ...raw, ...u32((s2 << 16) | s1)]);
   return writeChunks([
-    { type: "IHDR", data: new Uint8Array([...u32(1), ...u32(1), 8, 6, 0, 0, 0]) },
+    { type: "IHDR", data: new Uint8Array([...u32(width), ...u32(1), 8, 6, 0, 0, 0]) },
     { type: "IDAT", data: idat },
     ...(card === undefined ? [] : [textChunk("ccv3", encode(card).toBase64())]),
     { type: "IEND", data: new Uint8Array() },
@@ -25,16 +26,21 @@ function png(card?: unknown): Uint8Array {
 
 let n = 0;
 let made: Blob[] = [];
+// jsdom has no object URLs: the two functions exist for this file (so they can be spied on), and are removed after it.
+beforeAll(() => {
+  for (const name of ["createObjectURL", "revokeObjectURL"]) Object.defineProperty(URL, name, { configurable: true, writable: true, value: () => "" });
+});
+afterAll(() => {
+  for (const name of ["createObjectURL", "revokeObjectURL"]) delete (URL as unknown as Record<string, unknown>)[name];
+});
 beforeEach(() => {
   made = [];
-  vi.stubGlobal("URL", Object.assign(globalThis.URL, {
-    createObjectURL: vi.fn((b: Blob) => { made.push(b); return `blob:pic-${++n}`; }),
-    revokeObjectURL: vi.fn(),
-  }));
+  vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { made.push(b as Blob); return `blob:pic-${++n}`; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
-const revoked = () => (URL.revokeObjectURL as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as string);
+const revoked = () => vi.mocked(URL.revokeObjectURL).mock.calls.map((c) => c[0]);
 const loaded = (img: HTMLElement, width: number, height: number) => {
   Object.defineProperty(img, "naturalWidth", { value: width });
   Object.defineProperty(img, "naturalHeight", { value: height });
@@ -126,6 +132,56 @@ describe("from the card list", () => {
     expect(revoked()).not.toContain(thumbUrl);
     // Opening the picture didn't open the card.
     expect(screen.getByRole("button", { name: /^Pic/ }).getAttribute("aria-current")).toBeNull();
+  });
+
+  test("focus returns to the button that was clicked even where a click does not focus it (Safari, Firefox on macOS)", async () => {
+    await listWithPicture();
+    const thumb = await screen.findByRole("button", { name: "View the picture of Pic full size" });
+    // fireEvent.click moves no focus, as those browsers' clicks on a button don't: document.activeElement stays the body.
+    expect(document.activeElement).not.toBe(thumb);
+    fireEvent.click(thumb);
+    await screen.findByRole("dialog", { name: "Picture of Pic" });
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(thumb);
+  });
+
+  test("when that row has been unmounted by closing time, focus goes to the same card's row", async () => {
+    await listWithPicture();
+    const thumb = await screen.findByRole("button", { name: "View the picture of Pic full size" });
+    fireEvent.click(thumb);
+    await screen.findByRole("dialog", { name: "Picture of Pic" });
+    // The list re-renders its rows (a virtual row scrolled away and back): the clicked button is a new element.
+    const search = screen.getByRole("searchbox", { name: "Search name or creator", hidden: true });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    await waitFor(() => expect(thumb.isConnected).toBe(false));
+    fireEvent.change(search, { target: { value: "" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "View the picture of Pic full size", hidden: true }).isConnected).toBe(true));
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "View the picture of Pic full size" }));
+    expect(document.activeElement).not.toBe(thumb);
+  });
+
+  test("the bytes refresh when the card's picture changes while the dialog is open", async () => {
+    let id = 0;
+    const open = (name: string, width = 1) => png({ spec: "chara_card_v3", spec_version: "3.0", data: { name } }, width);
+    const workspace = await Workspace.open({ store: new MemoryStore(), uuid: () => `card-${++id}` });
+    await workspace.importFiles([{ name: "pic.png", bytes: open("Pic") }]);
+    const other = await Workspace.open({ store: new MemoryStore(), uuid: () => "card-1" });
+    await other.importFiles([{ name: "pic.png", bytes: open("Pic", 8) }]);
+    const { bytes: backup } = await other.backup();
+    await renderWithWorkspace(workspace, <CardList />);
+    fireEvent.click(await screen.findByRole("button", { name: "View the picture of Pic full size" }));
+    const dialog = await screen.findByRole("dialog", { name: "Picture of Pic" });
+    const before = (await within(dialog).findByRole("img", { name: "Picture of Pic" })).getAttribute("src");
+    const first = made.at(-1)!.size;
+    expect(first).toBe((await workspace.image("card-1"))!.length);
+    await workspace.restore(backup, async () => "replace");
+    const second = (await other.image("card-1"))!.length;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(made.at(-1)!.size).toBe(second));
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Picture of Pic" })).getByRole("img", { name: "Picture of Pic" }).getAttribute("src")).not.toBe(before));
   });
 
   test("works in a read-only tab", async () => {

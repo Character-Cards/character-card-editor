@@ -152,6 +152,7 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
 }) {
   const workspace = useWorkspace();
   const [viewing, setViewing] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
   // The picture went away (an undo, a removed file): the dialog closes and does not reopen when it comes back.
   const hasBytes = preview?.bytes !== undefined;
   useEffect(() => { if (!hasBytes) setViewing(false); }, [hasBytes]);
@@ -188,12 +189,12 @@ function AssetRow({ id, index, count, asset, preview, main, readOnly, onNote }: 
         {preview === undefined ? <span className="hint">{uri.startsWith("https://") || uri.startsWith("http://") ? "A file on the web (not loaded)" : "No preview"}</span>
           : preview.bytes === undefined ? <img src={preview.url} alt={text(asset.alt) || name} width={96} height={96} />
           : (
-            <button type="button" className="picture-open" aria-label={`View ${name} full size`} onClick={() => setViewing(true)}>
+            <button type="button" className="picture-open" aria-label={`View ${name} full size`} onClick={(e) => { setOpener(e.currentTarget); setViewing(true); }}>
               <img src={preview.url} alt={text(asset.alt) || name} width={96} height={96} />
             </button>
           )}
         {preview?.bytes !== undefined && (
-          <PictureDialog open={viewing} onOpenChange={setViewing} bytes={preview.bytes} type={preview.type} label={`${name} (${type || "asset"})`} />
+          <PictureDialog open={viewing} onOpenChange={setViewing} opener={opener} bytes={preview.bytes} type={preview.type} label={`${name} (${type || "asset"})`} />
         )}
       </div>
       <div className="asset-fields">

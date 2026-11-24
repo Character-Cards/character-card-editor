@@ -22,16 +22,21 @@ type Shown = { state: "loading" } | { state: "shown"; width: number; height: num
 /**
  * Phase 6 §4: one picture at full size, in the app's Radix dialog. Fit (the whole picture in the window) or 100%
  * (natural size, scrolling); pixel and file size below. Read-only: it changes nothing. It makes its own blob URL from
- * `bytes` and revokes it when it closes, so the list's or tab's URLs are never touched. Focus returns to the element
- * that had it when the dialog opened.
+ * `bytes` and revokes it when it closes, so the list's or tab's URLs are never touched. Focus returns to `opener` (the
+ * button the click came from: Safari and Firefox on macOS don't focus a clicked button); when that is gone, to what
+ * `restoreFocus` finds (the list row by card id); when neither is given, to the element that had focus on opening.
  */
-export function PictureDialog({ open, onOpenChange, bytes, label, type }: {
+export function PictureDialog({ open, onOpenChange, bytes, label, type, opener, restoreFocus }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   bytes: Uint8Array | undefined;
   label: string;
   /** The picture's media type when the caller knows it; the first bytes are only the fallback. */
   type?: string;
+  /** The element the opening click came from. */
+  opener?: HTMLElement | null | undefined;
+  /** Where focus goes when `opener` is no longer in the page (a virtual row that unmounted). */
+  restoreFocus?: (() => HTMLElement | null | undefined) | undefined;
 }): JSX.Element {
   const [url, setUrl] = useState<string | undefined>();
   const [fit, setFit] = useState(true);
@@ -59,7 +64,8 @@ export function PictureDialog({ open, onOpenChange, bytes, label, type }: {
           onOpenAutoFocus={() => { returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (returnTo.current?.isConnected) returnTo.current.focus();
+            const target = [opener, restoreFocus?.(), returnTo.current].find((el) => el?.isConnected);
+            target?.focus();
           }}>
           <Dialog.Title>{label}</Dialog.Title>
           <Dialog.Description className="visually-hidden">The picture at full size.</Dialog.Description>
