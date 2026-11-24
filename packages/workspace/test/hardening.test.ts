@@ -418,8 +418,15 @@ describe("undo beneath newer steps stays consistent (review round 1)", () => {
     expect(ws.evictIdle([])).toEqual(["id-1"]);
     // The card is parked with an empty history: reading it again would wait for this gate.
     const release = store.gateNextRecord();
-    expect(await ws.undo("id-1")).toBe(false);
-    release();
+    // Race it against a timer so a regression (the undo waiting on the gate) fails here, not by the test timeout.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), 500); });
+    try {
+      expect(await Promise.race([ws.undo("id-1"), timeout])).toBe(false);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
   });
 
   test("with an operation queued, an undo with nothing to undo still goes through the queue", async () => {
