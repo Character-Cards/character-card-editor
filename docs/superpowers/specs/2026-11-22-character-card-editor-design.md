@@ -554,10 +554,11 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    `info` change). Each lint rule declares `maxSeverity`; `validate(..., { only: "errors" })` runs the schema and the
    rules that can report an error, and the workspace summary (autosave) uses it while the Problems panel and CLI
    `validate` still run every rule. A card folder's `ccedit-folder.json` records the asset order, and a hand-edited
-   asset list naming a path outside `assets/` or repeating one is reported. Every deferred minor from phases 4 to 7 not already fixed: core (names, lint
-   edge cases and budgets, card-folder checks), workspace (restore and undo rules), web (export dialog, validation
-   client, PWA install, picture dialog, folder import progress, a refused undo shown for 8 seconds) and CLI (the version defined at bundle time, folder
-   safety through links and `..`, `diff` error reporting), plus README line lengths. Detailed in
+   asset list naming a path outside `assets/` or repeating one is reported. Every deferred minor from phases 4 to 7 not
+   already fixed: core (names, lint edge cases and budgets, card-folder checks), workspace (restore and undo rules), web
+   (export dialog, validation client, PWA install, picture dialog, folder import progress, a refused undo shown for 8
+   seconds) and CLI (the version defined at bundle time, folder safety through links and `..`, `diff` error reporting),
+   plus README line lengths. Detailed in
    `2026-11-23-ccedit-phase8-design.md`.
 
 Each phase gets its own implementation plan.
