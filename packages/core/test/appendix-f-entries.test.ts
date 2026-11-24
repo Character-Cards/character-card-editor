@@ -193,6 +193,26 @@ describe("SillyTavern settings written as numeric text (Appendix F judgements; ย
     expect(entriesOf(plain.doc)[0]!.localizations).toEqual({ fr: { additional_keys: ["q"], content: "fr" } });
     expect(applyGuesses(lifted.doc, lifted.report, "reject")).toEqual(plain.doc);
   });
+  test("text logic 1 vs the author's @@exclude_keys_all: the second keys are kept aside, the author's line stays", () => {
+    const input = card({ content: "@@exclude_keys_all x\nlore", secondary_keys: ["b"], selective: true, extensions: { selectiveLogic: "1" } });
+    const lifted = liftJson(input);
+    const entry = entriesOf(lifted.doc)[0]!;
+    expect(entry.content).toBe("@@exclude_keys_all x\nlore");
+    expect(((entry.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/secondary_keys": ["b"] });
+    expect(judgements(lifted.report)).toHaveLength(1);
+    const plain = liftJson(input, { extras: false });
+    expect(contents(plain.doc)).toEqual(["@@exclude_keys_all x\n@@additional_keys b\nlore"]);
+  });
+  test.each([
+    ["alone", { selectiveLogic: "1" }],
+    ["with a derived setting", { selectiveLogic: "1", exclude_recursion: true }],
+  ])("rejecting text logic 1 vs the author's @@exclude_keys_all restores the plain entry exactly (%s)", (_name, ext) => {
+    const input = card({ content: "@@exclude_keys_all x\nbody", secondary_keys: ["b"], selective: true, use_regex: false,
+      enabled: true, insertion_order: 0, extensions: ext });
+    const lifted = liftJson(input);
+    const plain = liftJson(input, { extras: false });
+    expect(entriesOf(applyGuesses(lifted.doc, lifted.report, "reject"))[0]).toStrictEqual(entriesOf(plain.doc)[0]);
+  });
   test("a delay written as text is reported kept by ยง13.4 step 6 and read by Appendix F, one reading", () => {
     const lifted = liftJson(card({ content: "lore", extensions: { delay: "2" } }));
     expect(contents(lifted.doc)).toEqual(["@@activate_only_after 2\nlore"]);

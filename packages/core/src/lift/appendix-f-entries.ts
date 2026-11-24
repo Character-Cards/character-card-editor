@@ -25,6 +25,9 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     const ext = dictOf(raw.extensions);
     const plain = entry.content;
     const before = { localizations: clone(entry.localizations), extensions: clone(entry.extensions) };
+    // The ccedit record as §13 left it, captured before anything below keeps an original or marks a derivation; a
+    // rejected judgement puts it back.
+    const cceditBefore = isObject(entry.extensions) && Object.hasOwn(entry.extensions, "ccedit") ? clone(entry.extensions.ccedit!) : undefined;
     const { run, body } = leadingRun(plain);
     const next = [...run];
     const notes: string[] = [];
@@ -143,7 +146,6 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     // §2 (phase 8): the run is built from these settings (now, or already when the content came from a V3.1
     // export), so v4AsV3 writes them from it. The record is made before any return below; a rejected judgement
     // takes it away again.
-    const cceditBefore = isObject(entry.extensions) && Object.hasOwn(entry.extensions, "ccedit") ? clone(entry.extensions.ccedit!) : undefined;
     // Only when the run carries every setting's lines: a setting the author's own run overrode was not derived.
     const derives = derivesDecorators(ext, splitV4(content).run);
     if (derives) markDerived(entry, "decorators");
@@ -160,7 +162,11 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     const apply: PatchOp[] = [{ op: "add", path: `${path}/content`, value: plain }];
     if (moved) apply.push(setOrRemove(`${path}/localizations`, before.localizations), setOrRemove(`${path}/extensions`, before.extensions));
     // (a reject leaves `extensions: {}` on an entry that had none: the §13 conversion always creates extensions)
-    else if (derives) apply.push(setOrRemove(`${path}/extensions/ccedit`, cceditBefore));
+    else {
+      // A kept original (the second keys beside the author's @@exclude_keys_all) or the derived record.
+      const cceditNow = isObject(entry.extensions) && Object.hasOwn(entry.extensions, "ccedit") ? entry.extensions.ccedit : undefined;
+      if (JSON.stringify(cceditNow) !== JSON.stringify(cceditBefore)) apply.push(setOrRemove(`${path}/extensions/ccedit`, cceditBefore));
+    }
     rec.add({
       step: "appendix-f.sillytavern-entry", kind: "judgement", path, before: plain, after: entry.content, specRef: "App. F.1",
       message: `SillyTavern's settings of this entry were read: ${[...notes, ...info].join("; ")}.`,
