@@ -365,3 +365,85 @@ describe("one import at a time, and notices that name the path", () => {
     expect(within(screen.getByRole("list", { name: "Import problems" })).getByText("lib/b/card.json").closest("li")!.textContent).toMatch(/already in the workspace/);
   });
 });
+
+describe("many picked or dropped files", () => {
+  const fileInput = () => screen.getByTestId("import-input") as HTMLInputElement;
+  const many = (n: number) => Array.from({ length: n }, (_, i) => plain(`c${String(i).padStart(2, "0")}.json`, v1Card(`Card ${i}`)));
+
+  test("three or more picked files import in batches of 20 with a progress line and a summary", async () => {
+    const { workspace, user } = await setup();
+    const real = workspace.importFiles.bind(workspace);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => {
+      await gate;
+      return real(batch);
+    });
+    await user.upload(fileInput(), many(45));
+    expect((await screen.findByText("Importing 20 of 45…")).getAttribute("role")).toBe("status");
+    act(() => release());
+    expect((await summary()).textContent).toBe("Imported 45 cards; 0 already in the workspace; 0 failed");
+    expect(spy.mock.calls.map((c) => c[0].length)).toEqual([20, 20, 5]);
+    expect(fileInput().value).toBe("");
+  });
+
+  test("Cancel stops picked files before the next batch", async () => {
+    const { workspace, user } = await setup();
+    const real = workspace.importFiles.bind(workspace);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const spy = vi.spyOn(workspace, "importFiles").mockImplementation(async (batch) => {
+      await gate;
+      return real(batch);
+    });
+    await user.upload(fileInput(), many(45));
+    await screen.findByText("Importing 20 of 45…");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    act(() => release());
+    expect((await summary()).textContent).toBe("Cancelled after 20 of 45 files. Imported 20 cards; 0 already in the workspace; 0 failed");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("a picked file that isn't a card fails with its reason; one that can't be read too; the rest import", async () => {
+    const { workspace, user } = await setup();
+    const unreadable = plain("gone.json", v1Card("Gone"));
+    Object.defineProperty(unreadable, "arrayBuffer", { value: () => Promise.reject(new Error("the disk went away")) });
+    await user.upload(fileInput(), [plain("a.json", v1Card("Ay")), new File(["just text"], "notes.json"), unreadable, plain("b.json", v1Card("Bee"))]);
+    expect((await summary()).textContent).toBe("Imported 2 cards; 0 already in the workspace; 2 failed");
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(within(problems).getByText("notes.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
+    expect(within(problems).getByText("gone.json").closest("li")!.textContent).toMatch(/it couldn't be read: the disk went away/);
+    expect((await workspace.summaries()).map((s) => s.name).sort()).toEqual(["Ay", "Bee"]);
+  });
+
+  test("picked files that may not fit in storage are asked about first", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    const spy = vi.spyOn(workspace, "importFiles");
+    await user.upload(fileInput(), many(3));
+    const dialog = await screen.findByRole("dialog", { name: "These cards may not fit" });
+    await user.click(within(dialog).getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Nothing was imported.")).toBeTruthy();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test("one or two picked files import as before: one call, no summary, no storage question", async () => {
+    const { workspace, user } = await setup();
+    vi.spyOn(workspace, "usage").mockResolvedValue({ used: 1000, quota: 1010 });
+    const spy = vi.spyOn(workspace, "importFiles");
+    await user.upload(fileInput(), many(2));
+    await waitFor(async () => expect((await workspace.summaries()).length).toBe(2));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/^Imported/)).toBeNull();
+  });
+
+  test("three or more dropped loose files are batched the same way", async () => {
+    const { workspace } = await setup();
+    const spy = vi.spyOn(workspace, "importFiles");
+    const files = many(25);
+    drop(files.map((f) => ({ entry: fileEntry(f.name, f), file: f })));
+    expect((await summary()).textContent).toBe("Imported 25 cards; 0 already in the workspace; 0 failed");
+    expect(spy.mock.calls.map((c) => c[0].length)).toEqual([20, 5]);
+  });
+});

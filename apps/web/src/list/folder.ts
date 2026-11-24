@@ -39,7 +39,9 @@ export function pickFolderFiles(files: readonly { path: string; file: File }[]):
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** "Imported 271 cards; 30 already in the workspace; 11 failed; 41 other files skipped" (§3). */
-export function folderSummary(t: { imported: number; duplicates: number; failed: number; skipped: number }): string {
-  return `Imported ${count(t.imported, "card", "cards")}; ${t.duplicates} already in the workspace; ${t.failed} failed; ${count(t.skipped, "other file", "other files")} skipped`;
+/** "Imported 271 cards; 30 already in the workspace; 11 failed; 41 other files skipped" (§3). Picked or dropped loose
+ * files skip nothing, so with no `skipped` the last part is left out. */
+export function folderSummary(t: { imported: number; duplicates: number; failed: number; skipped?: number }): string {
+  const skipped = t.skipped === undefined ? "" : `; ${count(t.skipped, "other file", "other files")} skipped`;
+  return `Imported ${count(t.imported, "card", "cards")}; ${t.duplicates} already in the workspace; ${t.failed} failed${skipped}`;
 }

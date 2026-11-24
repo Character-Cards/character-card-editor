@@ -112,9 +112,20 @@ export function ImportZone() {
     if (first !== undefined) selection.selectCard(first);
   };
 
+  /** Picked or dropped loose files. One or two import in one call as before; more go in batches like a folder, with no
+   * filtering: a file that isn't a card fails with its reason. */
   const fromFiles = async (list: FileList | readonly File[] | null) => {
     const files = [...(list ?? [])];
-    await run(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
+    if (files.length <= 2) {
+      await run(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
+      return;
+    }
+    if (readOnly) {
+      readOnlyNotices(files.map((f) => f.name));
+      return;
+    }
+    setSummary(undefined);
+    await inBatches(files, new Map(), { failed: 0 });
   };
 
   /** Resolves true when the cards fit in storage, or the person chose to go on anyway. No figure (memory mode): true. */
@@ -142,12 +153,18 @@ export function ImportZone() {
     const folderNotices = pick.cardFolders.map((folder): Notice => ({ key: `n${++seq.current}`, kind: "card-folder", fileName: folder, text: "" }));
     const start = [...failedNotices(unreadable), ...folderNotices];
     if (start.length) setNotices((n) => [...n, ...start]);
-    if (!(await fitsOrAsk(pick.cards.reduce((n, f) => n + f.size, 0)))) {
+    await inBatches(pick.cards, pathOf, { failed: unreadable.length, skipped: pick.skipped });
+  };
+
+  /** `cards` in batches of FOLDER_BATCH after the storage check, with progress, Cancel (before the next batch) and a
+   * summary. `start` carries failures counted before (unreadable entries) and, for a folder, the files it skipped. */
+  const inBatches = async (cards: readonly File[], pathOf: ReadonlyMap<File, string>, start: { failed: number; skipped?: number }) => {
+    if (!(await fitsOrAsk(cards.reduce((n, f) => n + f.size, 0)))) {
       setSummary("Nothing was imported.");
       return;
     }
-    const tally = { imported: 0, duplicates: 0, failed: unreadable.length, skipped: pick.skipped };
-    const total = pick.cards.length;
+    const tally = { imported: 0, duplicates: 0, ...start };
+    const total = cards.length;
     let done = 0;
     let first: CardId | undefined;
     let stopped = false;
@@ -156,7 +173,7 @@ export function ImportZone() {
     try {
       while (done < total && !cancelled.current) {
         if (readOnlyNow.current) { stopped = true; break; }
-        const batch = pick.cards.slice(done, done + FOLDER_BATCH);
+        const batch = cards.slice(done, done + FOLDER_BATCH);
         setProgress({ done: done + batch.length, total });
         const { read, failed } = await readFiles(batch, pathOf);
         if (failed.length) setNotices((n) => [...n, ...failedNotices(failed)]);
@@ -340,7 +357,7 @@ export function ImportZone() {
           <Dialog.Content className="dialog">
             <Dialog.Title>These cards may not fit</Dialog.Title>
             <Dialog.Description>
-              The folder's cards come to {formatBytes(asking?.need ?? 0)}, and this browser's storage has about{" "}
+              These files come to {formatBytes(asking?.need ?? 0)}, and this browser's storage has about{" "}
               {formatBytes(asking?.free ?? 0)} free. Cards that don't fit fail and are listed; the rest are imported.
             </Dialog.Description>
             <div className="dialog-buttons">

@@ -330,6 +330,9 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   workspace; 11 failed; 41 other files skipped". When the cards may not fit in the browser's storage it asks first.
   A second drop while an import runs is ignored ("An import is already running"). If the tab loses the edit lock it
   stops with "Stopped: this tab became read-only after N of M files."
+- Picking or dropping three or more loose files with **Import** works the same way (storage check, 20 at a time,
+  **Cancel**, a summary), except that nothing is skipped: a file that isn't a card fails with its reason. One or two
+  files import at once, with no summary.
 - **View a picture full size:** click a card's thumbnail in the list, or a picture in the Assets tab. **Fit** shows
   the whole picture, **100%** its natural size; the pixel and file size are shown below, and animated PNGs play.
   Escape closes it. It changes nothing, so it works in a read-only tab, as Sort does.
