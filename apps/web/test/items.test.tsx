@@ -55,6 +55,14 @@ describe("the import zone", () => {
     ]);
   });
 
+  test("a loose Voxta export .zip picked through the import input imports its items (pins existing behaviour)", async () => {
+    const workspace = await openWorkspace();
+    await renderWithWorkspace(workspace, <ImportZone />);
+    await userEvent.setup().upload(screen.getByTestId("import-input"), [fixture("voxta/harbour-export.zip")]);
+    await expect.poll(async () => (await workspace.summaries()).length).toBe(4);
+    expect((await workspace.summaries()).map((x) => x.name).sort()).toEqual(["Mira", "Mira's memories", "Saltmarsh", "Tomas"]);
+  });
+
   test("a folder import picks up .risum and .voxpkg files, but not other zips", () => {
     const files = ["lib/a.risum", "lib/b.voxpkg", "lib/c.zip", "lib/d.json"].map((path) => ({ path, file: new File(["x"], path.slice(4)) }));
     const pick = pickFolderFiles(files);
