@@ -2,7 +2,6 @@ import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { Recorder } from "../recorder.ts";
 import { detect } from "../detect.ts";
-import { ReadError } from "../errors.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
@@ -34,11 +33,6 @@ export type FirstStep = (json: JsonObject, rec: Recorder, options: LiftOptions) 
 
 /** The forms the steps below read directly; every other form has a first step. */
 type ReadDirectly = "v1" | "v2" | "v3" | "v3+3.1" | "v2-labelled+3.1" | "v4" | "lorebook-v2" | "lorebook-v3" | "lorebook-v4";
-
-/** A form whose first step a later task of phase 7 adds. */
-const notYet = (form: SourceForm): FirstStep => () => {
-  throw new ReadError("no-card", `This file was recognised (${form}), but this version can't read it yet.`);
-};
 
 const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   // World Info is first read as the V2 lorebook SillyTavern would make of it.

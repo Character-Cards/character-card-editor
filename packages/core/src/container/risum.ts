@@ -5,11 +5,11 @@
  * RPack-encoded bytes; then 0, the end. The assets pair by position with `module.assets` rows `[name, uri, ext]`.
  * RisuAI writes the JSON with `module` before `type`: it is read as JSON, never by key order.
  */
-import { unzipSync } from "fflate";
 import { ReadError } from "../errors.ts";
 import { isObject, type Json, type JsonObject } from "../json.ts";
 import { mediaType } from "../assets.ts";
 import { rpackDecode } from "./rpack.ts";
+import { checkDepth, unzipMembers } from "./safe.ts";
 
 export const RISUM_DAMAGED = "That RisuAI module is damaged.";
 /** The file a module CHARX holds its module in, found at any depth (compared without case). */
@@ -50,6 +50,7 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
   } catch {
     throw damaged();
   }
+  checkDepth(parsed);
   if (!isObject(parsed) || parsed.type !== "risuModule" || !isObject(parsed.module)) throw damaged();
   const module = parsed.module;
   const listed: Json[] = Array.isArray(module.assets) ? module.assets : [];
@@ -80,20 +81,7 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
 export function readRisum(bytes: Uint8Array, options: { maxExpanded?: number } = {}): JsonObject {
   if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) return parseRisum(bytes);
   const max = options.maxExpanded ?? DEFAULT_MAX_EXPANDED;
-  let files: Record<string, Uint8Array>;
-  let expanded = 0;
-  try {
-    files = unzipSync(bytes, {
-      filter: (f) => {
-        expanded += f.originalSize;
-        if (expanded > max) throw new ReadError("too-large", "The CHARX archive expands to more than the limit.");
-        return true;
-      },
-    });
-  } catch (e) {
-    if (e instanceof ReadError) throw e;
-    throw damaged();
-  }
+  const files = Object.fromEntries(unzipMembers(bytes, max, damaged));
   const member = moduleMember(files);
   if (member === undefined || CARD_MEMBERS.some((p) => Object.hasOwn(files, p))) throw damaged();
   return parseRisum(files[member]!);

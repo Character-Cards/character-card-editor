@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { diff, FolderError, liftFile, packFolder, type Binaries, type DiffEntry, type Json, type JsonObject } from "@ccedit/core";
+import { diff, FolderError, ReadError, liftFile, packFolder, type Binaries, type DiffEntry, type Json, type JsonObject } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { readFolder } from "../folder.ts";
 import { isCardFolder, readBytes, readFailure } from "../inputs.ts";
@@ -62,7 +62,9 @@ async function readSide(path: string): Promise<Side | string[]> {
   } catch (e) {
     const message = readFailure(e);
     if (message === null) throw e;
-    return [`${path}: ${message}`];
+    // No V4 file holds several items: a package's characters and books are upgraded first.
+    const items = e instanceof ReadError && e.code === "multiple" ? /holds (\d+) items/.exec(message)?.[1] : undefined;
+    return [`${path}: ${items === undefined ? message : `this file holds ${items} items; run ccedit upgrade first`}`];
   }
 }
 

@@ -175,7 +175,7 @@ converter version), unless you pass `--no-provenance`.
 
 ## Imports from other apps
 
-`inspect`, `validate`, `upgrade` and the web editor also read the native files of three more apps. Each is read as
+`inspect`, `upgrade` and the web editor also read the native files of three more apps. Each is read as
 the V2 or V3 card (or lorebook) the app itself would export and then upgraded as any card is: every change is
 recorded, the first one naming what the file was read as ("Read as an Agnai character", "Read as a RisuAI module",
 …). Fields that have no place on a V4 card are kept under `extensions.agnai`, `extensions.risuai` or

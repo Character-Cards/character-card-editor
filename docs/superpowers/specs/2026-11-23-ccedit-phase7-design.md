@@ -40,8 +40,10 @@ New `SourceForm`s: `agnai-character`, `agnai-textgen`, `agnai-memory` (lorebook)
   `risu-module`;
 - `$type: "character"` / `$type: "book"` → `voxta-character` / `voxta-book` (inside a package; §5).
 
-Each rule runs only where today's rules don't already decide (a `spec` key, a `data` object, an `entries` array, a
-string `name` keep their meaning). Every existing form detects exactly as today — a test pins each.
+These rules run after the `spec` switch and the data-object rule, and before the entries-array, World Info and V1
+rules, so Agnai's and memory books' files stay detectable. `agnai-textgen` applies only when the file has no V1 card
+field (`description`, `personality`, `scenario`, `first_mes`, `mes_example`); otherwise it stays a V1 card. Every
+existing form detects exactly as today — a test pins each.
 
 ### 2.2 Containers
 

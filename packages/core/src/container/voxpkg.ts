@@ -4,6 +4,7 @@ import { ReadError } from "../errors.ts";
 import { safePath } from "../assets.ts";
 import { isPng, readPng } from "./png.ts";
 import type { ItemRef } from "./unpack.ts";
+import { checkDepth } from "./safe.ts";
 
 /** Voxta's packages (phase 7 §2.2, §5): a zip of Characters/<id>/character.json, Books/<id>/book.json (or
  * MemoryBooks/<id>/book.json), Scenarios/<id>/scenario.json, Collections/<id>/collection.json and an optional root
@@ -40,7 +41,7 @@ function parseMember(files: ReadonlyMap<string, Uint8Array>, path: string): Json
     throw new ReadError("bad-json", `The Voxta package's ${path} is not JSON.`);
   }
   if (!isObject(json)) throw new ReadError("bad-json", `The Voxta package's ${path} is not a JSON object.`);
-  return json;
+  return checkDepth(json);
 }
 
 const files = (map: ReadonlyMap<string, Uint8Array>): string[] => [...map.keys()].filter((p) => !p.endsWith("/"));
@@ -68,7 +69,8 @@ function extOf(name: string): string {
 /** Asset URIs given out for one item; a name that sanitises to one already used gets `-2`, `-3`, … (each built
  * from the name itself, with a counter per name, so the work stays linear). */
 class Uris {
-  #taken = new Set<string>();
+  /** The card files a CHARX export writes at its root are never an asset's URI. */
+  #taken = new Set<string>(["embeded://card.json", "embeded://card_v4.json"]);
   #last = new Map<string, number>();
   /** The URIs that came out different from the one their name made, with that wanted one. */
   readonly renamed: { wanted: string; uri: string }[] = [];
@@ -92,7 +94,9 @@ class Uris {
 
 /** What the container hands the Voxta lift steps beside an item's JSON (phase 7 §5): the package, the linked books
  * (with their ids), the scenarios and collections, the card's asset list and the asset names that had to change.
- * It is kept in a WeakMap keyed by the JSON object, never in the JSON, so no file can supply it. */
+ * It is kept in a WeakMap keyed by the JSON object, never in the JSON, so no file can supply it. A caller that lifts
+ * a package member's JSON with `liftJson` directly (not through `voxtaItems`, or on a copy of what it returned) gets
+ * no context: the member is then read as a bare character.json or book.json. */
 const contexts = new WeakMap<JsonObject, JsonObject>();
 
 /** The container's data for an item's JSON (empty for a bare character.json or book.json). */

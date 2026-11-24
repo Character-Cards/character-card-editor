@@ -317,7 +317,7 @@ function linkedBook(books: JsonObject[], ids: string[], data: JsonObject, rec: R
         owners.push(ids[i]);
       }
     } else if (b.Items !== undefined && b.Items !== null) {
-      keepOriginal(data, pointer("$ccedit_voxta", "books", i, "Items"), clone(b.Items));
+      keepOriginal(data, pointer("MemoryBooks", ids[i] ?? String(i), "Items"), clone(b.Items));
       rec.add({ step, kind: "loss", path: "/data/character_book/entries", before: b.Items, after: undefined, specRef: "§2.3",
         message: `The linked memory book ${JSON.stringify(b.Name ?? ids[i] ?? i)} has Items that aren't a list; it adds no entries, and the value is kept in extensions.ccedit.original.` });
     }

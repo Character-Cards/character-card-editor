@@ -1,9 +1,9 @@
-import { unzipSync } from "fflate";
 import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
 import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
+import { checkDepth, unzipMembers } from "./safe.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -43,18 +43,20 @@ const CARD_KEYWORDS = ["ccv4", "ccv3", "chara"] as const;
 const ASSET_PREFIX = "chara-ext-asset_:";
 const decoder = new TextDecoder("utf-8");
 
+/** JSON text → value; a value nested past the depth limit is ReadError("bad-json"), which callers pass on. */
 function parseJsonText(text: string): unknown {
-  return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  return checkDepth(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
 }
 
 function decodeChunkPayload(text: string): { json: unknown; error?: string } {
   try {
     return { json: parseJsonText(decoder.decode(Uint8Array.fromBase64(text.trim()))) };
-  } catch {
+  } catch (e) {
+    if (e instanceof ReadError) throw e;
     try {
       if (text.trimStart().startsWith("{")) return { json: parseJsonText(text) };
-    } catch {
-      /* fall through */
+    } catch (e2) {
+      if (e2 instanceof ReadError) throw e2;
     }
     return { json: undefined, error: "not base64 JSON" };
   }
@@ -127,24 +129,7 @@ const isZip = (bytes: Uint8Array): boolean => bytes[0] === 0x50 && bytes[1] === 
 
 const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
 
-/** A zip's members by path, in archive order, refusing an archive that expands beyond `maxExpanded` (§4.4). */
-export function unzipMembers(bytes: Uint8Array, maxExpanded: number): Map<string, Uint8Array> {
-  let files: Record<string, Uint8Array>;
-  let expanded = 0;
-  try {
-    files = unzipSync(bytes, {
-      filter: (f) => {
-        expanded += f.originalSize;
-        if (expanded > maxExpanded) throw new ReadError("too-large", "The CHARX archive expands to more than the limit.");
-        return true;
-      },
-    });
-  } catch (e) {
-    if (e instanceof ReadError) throw e;
-    throw new ReadError("bad-zip", "The file is not a readable CHARX (zip) archive.");
-  }
-  return new Map(Object.entries(files));
-}
+export { unzipMembers };
 
 function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
   return charxOf(unzipMembers(bytes, maxExpanded));
@@ -158,7 +143,8 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>): Unpacked {
     if (!data) continue;
     try {
       payloads.push({ location: { kind: "charx-file", path }, json: parseJsonText(decoder.decode(data)) });
-    } catch {
+    } catch (e) {
+      if (e instanceof ReadError) throw e;
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
     }
   }
@@ -194,7 +180,8 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked
   let json: unknown;
   try {
     json = parseJsonText(decoder.decode(bytes));
-  } catch {
+  } catch (e) {
+    if (e instanceof ReadError) throw e;
     throw new ReadError("bad-json", "The file is not JSON, a PNG picture or a CHARX archive.");
   }
   const payload: Payload = { location: { kind: "json-file" }, json };
