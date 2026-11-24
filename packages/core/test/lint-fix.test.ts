@@ -6,9 +6,9 @@ import type { JsonObject } from "../src/json.ts";
 import type { Diagnostic } from "../src/model.ts";
 
 const RULE = "entry-id-missing-or-duplicate";
-const entry = (fields: JsonObject = {}): JsonObject => ({ keys: [], use_regex: false, enabled: true, content: "", insertion_order: 0, extensions: {}, ...fields });
+const entry = (fields: JsonObject = {}): JsonObject => ({ keys: ["castle"], use_regex: false, enabled: true, content: "x", insertion_order: 0, extensions: {}, ...fields });
 const card = (entries: JsonObject[]): JsonObject => {
-  const doc = liftJson({ spec: "chara_card_v3", data: { name: "M" } }).doc;
+  const doc = liftJson({ spec: "chara_card_v3", data: { name: "M", first_mes: "Hi." } }).doc;
   (doc.data as JsonObject).character_book = { extensions: {}, entries };
   return doc;
 };

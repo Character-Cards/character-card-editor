@@ -61,7 +61,7 @@ describe("legacy-placeholder (warning, §13.2)", () => {
     description: "<BOT> waves at <user>.", first_mes: "Hi {{user}}", alternate_greetings: ["Hey", "<Char> nods"],
     depth_prompt: { prompt: "Stay <bot>.", depth: 4, role: "system" }, creator_notes: "<BOT> in notes is not a macro text",
     localizations: { fr: { description: "<BOT> salue" } },
-    character_book: { extensions: {}, entries: [entry({ content: "<USER> enters", localizations: { de: { content: "<user> kommt" } } })] },
+    character_book: { extensions: {}, entries: [entry({ keys: ["castle"], content: "<USER> enters", localizations: { de: { content: "<user> kommt" } } })] },
   });
   test("every macro text that still has <BOT>, <CHAR> or <USER>", () => {
     expect(found(doc(), ID).map((d) => d.path)).toEqual([

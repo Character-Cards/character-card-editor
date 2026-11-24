@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { applyPatch, liftJson, type JsonObject } from "@ccedit/core";
 import { planRawEdit, rootOps } from "../src/editor/raw-edit.ts";
 
-const card = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Minimal" } }).doc;
+const card = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Minimal", first_mes: "Hi." } }).doc;
 
 describe("rootOps", () => {
   test("one op per differing top-level key; applying them gives the new document", () => {

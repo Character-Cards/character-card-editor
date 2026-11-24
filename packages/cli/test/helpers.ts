@@ -33,7 +33,7 @@ export async function workspace() {
 }
 
 export async function v4File(path: string, mutate: (data: Record<string, unknown>) => void = () => {}) {
-  const { doc } = liftJson(v3({ name: "Four" }));
+  const { doc } = liftJson(v3({ name: "Four", first_mes: "Hi." }));
   mutate(doc.data as Record<string, unknown>);
   await writeFile(path, writeV4(doc, { assets: {} }, "json").bytes);
 }

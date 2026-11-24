@@ -133,7 +133,7 @@ describe("decorator-bad-value (error, §9.3)", () => {
 
 describe("decorator-in-translation (warning, §8.6)", () => {
   const ID = "decorator-in-translation";
-  const translated = (content: string) => withEntries(entry({ content: "@@depth 2\nBase", localizations: { fr: { content }, de: { content: "Gut" } } }));
+  const translated = (content: string) => withEntries(entry({ keys: ["castle"], content: "@@depth 2\nBase", localizations: { fr: { content }, de: { content: "Gut" } } }));
   test("a translated content that begins with decorators", () => {
     expect(found(translated("@@depth 4\n\nTexte"), ID)).toEqual([{
       rule: ID, severity: "warning", path: "/data/character_book/entries/0/localizations/fr/content", specRef: "§8.6",
@@ -147,7 +147,7 @@ describe("decorator-in-translation (warning, §8.6)", () => {
     const fixed = fixAll(translated("@@depth 4\n@@role user\n\nTexte"), ID);
     const loc = (((fixed.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.localizations as JsonObject;
     expect(loc).toEqual({ fr: { content: "Texte" }, de: { content: "Gut" } });
-    expect(validate(fixed, "card")).toEqual([]);
+    expect(validate(fixed, "card").filter((d) => d.rule !== "greeting-empty")).toEqual([]);
   });
   test("a fixed translation never starts with a blank line", () => {
     for (const content of ["@@depth 4\n\n\nTexte", "@@depth 4\r\n\r\nTexte", "@@depth 4\n  \nTexte\n\nSuite", "@@depth 4\nTexte"]) {

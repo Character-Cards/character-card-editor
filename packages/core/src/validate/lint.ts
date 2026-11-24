@@ -10,6 +10,11 @@ import { decoratorUnescapedComma } from "./rules/decorator-unescaped-comma.ts";
 import { decoratorUnknownNoFallback } from "./rules/decorator-unknown-no-fallback.ts";
 import { duplicateStandardExtension } from "./rules/duplicate-standard-extension.ts";
 import { greetingHoldsDefinitions } from "./rules/greeting-holds-definitions.ts";
+import { entryEmpty } from "./rules/entry-empty.ts";
+import { entryKeyTooCommon } from "./rules/entry-key-too-common.ts";
+import { entryNeverTriggers } from "./rules/entry-never-triggers.ts";
+import { examplesWithoutStart } from "./rules/examples-without-start.ts";
+import { greetingEmpty } from "./rules/greeting-empty.ts";
 import { macroSpelling } from "./rules/macro-spelling.ts";
 import { entryIdMissingOrDuplicate } from "./rules/entry-id-missing-or-duplicate.ts";
 import { inlineMissingAlt } from "./rules/inline-missing-alt.ts";
@@ -43,6 +48,11 @@ export const RULES: readonly LintRule[] = [
   repeatedText,
   greetingHoldsDefinitions,
   macroSpelling,
+  entryNeverTriggers,
+  entryKeyTooCommon,
+  examplesWithoutStart,
+  greetingEmpty,
+  entryEmpty,
   remoteImageLink,
   unresolvedJudgement,
 ];
