@@ -62,6 +62,25 @@ async function fingerprints(dir) {
   return Promise.all(files.map(async (f) => ({ f, ...(await fingerprint(f)) })));
 }
 
+// The bundle script (packages/cli/bundle.mjs) ends the file with "Bundled third-party code", then one `<name>:` block
+// per package, fflate first. Each package's text must sit inside its own block, not the next one's.
+function licenceTextPresent(bundleText, name) {
+  const footer = bundleText.slice(bundleText.lastIndexOf("Bundled third-party code"));
+  const header = (n) => footer.indexOf(`\n${n}:\n`);
+  const start = header(name);
+  if (start < 0) return false;
+  const next = name === "fflate" ? header("@noble/hashes") : -1;
+  if (name === "fflate" && next < start) return false;
+  return /Permission is hereby granted/.test(footer.slice(start, next < 0 ? undefined : next));
+}
+{
+  const text = "Permission is hereby granted";
+  const footer = (a, b) => `x\n/*! Bundled third-party code and its licences.\n\nfflate:\n\n${a}\n\n@noble/hashes:\n\n${b}\n*/`;
+  if (!licenceTextPresent(footer(text, text), "fflate") || !licenceTextPresent(footer(text, text), "@noble/hashes")) fail("licence check self-test: a complete footer was rejected");
+  if (licenceTextPresent(footer("MIT", text), "fflate")) fail("licence check self-test: a footer without the fflate text passed");
+  if (licenceTextPresent(footer(text, "MIT"), "@noble/hashes")) fail("licence check self-test: a footer without the noble text passed");
+}
+
 // 1. Pack (prepack bundles dist/ccedit.js); the tarball holds exactly the published files.
 const packDir = join(tmp, "pack");
 await mkdir(packDir);
@@ -77,7 +96,7 @@ if (packed.license !== "GPL-3.0-or-later") fail(`license is ${packed.license}`);
 // Both bundled packages' licence texts travel with the bundle (phase 8 §4.4).
 const bundle = run("tar", ["-xOzf", tarball, "package/dist/ccedit.js"], packDir);
 for (const name of ["fflate", "@noble/hashes"]) {
-  if (!new RegExp(`${name}:\\s+[\\s\\S]*?Permission is hereby granted`).test(bundle.slice(bundle.lastIndexOf("Bundled third-party code")))) fail(`the bundle does not carry the ${name} licence text`);
+  if (!licenceTextPresent(bundle, name)) fail(`the bundle does not carry the ${name} licence text`);
 }
 step(`packed ${tarballs[0]}: ${listed.join(", ")}`);
 
