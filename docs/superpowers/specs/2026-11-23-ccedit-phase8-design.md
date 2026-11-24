@@ -39,8 +39,8 @@ repository URL waits until the repository has a remote.
 
 ## 3. Lint off the autosave path
 
-- Each `LintRule` declares `maxSeverity: "error" | "warning" | "note"` (the highest it can report; a test checks each
-  rule's diagnostics never exceed it).
+- Each `LintRule` declares `maxSeverity: Severity` (`"error" | "warning" | "info"`), the highest it can report; a
+  test checks each rule's diagnostics never exceed it.
 - `validate(doc, kind, { only: "errors" })` runs the schema and only rules whose `maxSeverity` is `"error"`.
 - The workspace `summarize()` (autosave) uses `{ only: "errors" }`; the Problems panel keeps running every rule in the
   validation Worker; CLI `validate` unchanged.
@@ -64,9 +64,11 @@ Each behaviour change is test-first; test-only items add the missing test.
    bytes are stable; `packFolder` reports an on-disk path containing a control character (`bad-marker`).
 5. `remote-image-link`: a `>` inside a quoted attribute before `src` no longer ends the tag scan.
 6. `repeated-text`: a total budget of 2,000,000 characters across all places; past it, remaining places are not
-   checked and one `note` says so.
+   checked and one `info` diagnostic says so.
 7. Tests: World Info entries without `uid` whose keys collide (`"7"`/`"007"`) are renamed and recorded; a V1-like object
    with a string `name` and an empty `entries` object detects as `st-world-info` (the accepted rule), losing nothing.
+8. Phase 7 residual: the 1500 ms wall-clock assertion in `packages/core/test/voxta.test.ts` (the 10k-collision test)
+   goes; `final-wave.test.ts` already covers that work with a 5000 ms bound.
 
 ### 4.2 Workspace
 
