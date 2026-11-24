@@ -98,6 +98,22 @@ describe("createBlank", () => {
     expect(await other.ws.summaries()).toEqual([]);
   });
 
+  test("a read-only workspace leaves the store, the list and the events unchanged", async () => {
+    const flaky = new FlakyStore();
+    const { ws } = await open(flaky);
+    const [source] = (await ws.importFiles([jsonFile("k.json", withBook(BOOK))])).imported;
+    flaky.readOnly = true;
+    const events: WorkspaceEvent[] = [];
+    ws.on((e) => events.push(e));
+    const stored = await flaky.listSummaries();
+    await expect(ws.createBlank("card")).rejects.toBeInstanceOf(ReadOnlyWorkspaceError);
+    await expect(ws.createBlank("lorebook")).rejects.toBeInstanceOf(ReadOnlyWorkspaceError);
+    await expect(ws.extractLorebook(source!)).rejects.toBeInstanceOf(ReadOnlyWorkspaceError);
+    expect(await flaky.listSummaries()).toEqual(stored);
+    expect((await ws.summaries()).map((s) => s.id)).toEqual([source]);
+    expect(events).toEqual([]);
+  });
+
   test("original, download, reset and re-upgrade throw NoOriginalError", async () => {
     const { ws } = await open();
     const id = await ws.createBlank("card");
@@ -166,9 +182,12 @@ describe("extractLorebook", () => {
     expect(await reason(ws.extractLorebook(imported[0]!))).toBe("no-book");
     expect(await reason(ws.extractLorebook(imported[1]!))).toBe("no-entries");
     expect(await reason(ws.extractLorebook(book))).toBe("no-book");
+    // `entries` that is not an array is the same as none.
+    const odd = (await ws.importFiles([jsonFile("odd.json", withBook({ ...BOOK, entries: "not a list" }, "Odd"))])).imported;
+    expect(await reason(ws.extractLorebook(odd[0]!))).toBe("no-entries");
     expect(new ExtractError("no-book").message).toBe("This card has no lorebook to extract.");
     expect(new ExtractError("no-entries").message).toBe("This card's lorebook has no entries to extract.");
-    expect((await ws.summaries()).length).toBe(3);
+    expect((await ws.summaries()).length).toBe(4);
   });
 
   test("refused read-only and when this tab is no longer the editor", async () => {
@@ -247,6 +266,42 @@ describe("backup format 2", () => {
     const record = (await other.card("id-1"))!;
     expect(originOf(record)).toBe("imported");
     expect((await other.original("id-1"))?.fileName).toBe("kaylee.json");
+  });
+
+  test("a format 1 backup ignores a record's origin: it reads as imported, original and all", async () => {
+    const { ws } = await open();
+    await ws.importFiles([jsonFile("kaylee.json", v3Card())]);
+    const files = unzipSync((await ws.backup()).bytes);
+    files[MANIFEST] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[MANIFEST]!)), format: 1 }));
+    const cardFile = JSON.parse(strFromU8(files["cards/id-1/card.json"]!));
+    cardFile.record.origin = "new";
+    files["cards/id-1/card.json"] = strToU8(JSON.stringify(cardFile));
+    const other = (await open(new MemoryStore(), "other")).ws;
+    const result = await other.restore(zipSync(files), async () => "replace");
+    expect(result.failed).toEqual([]);
+    const record = (await other.card("id-1"))!;
+    expect(record.origin).toBeUndefined();
+    expect(originOf(record)).toBe("imported");
+    expect((await other.original("id-1"))?.fileName).toBe("kaylee.json");
+  });
+
+  test("extractedFrom is accepted only on an extracted record; any other card fails with a reason", async () => {
+    const { ws, imported, blank, extracted } = await mixed();
+    const files = unzipSync((await ws.backup()).bytes);
+    const edit = (id: string, change: (f: { record: JsonObject }) => void) => {
+      const f = JSON.parse(strFromU8(files[`cards/${id}/card.json`]!));
+      change(f);
+      files[`cards/${id}/card.json`] = strToU8(JSON.stringify(f));
+    };
+    edit(imported, (f) => { f.record.extractedFrom = { id: "x", name: "X" }; });
+    edit(blank, (f) => { f.record.extractedFrom = { id: "x", name: "X" }; });
+    const other = (await open(new MemoryStore(), "other")).ws;
+    const result = await other.restore(zipSync(files), async () => "replace");
+    expect(result.imported).toEqual([extracted]);
+    expect(result.failed).toEqual([
+      { fileName: `cards/${imported}`, reason: "card.json has an extractedFrom, but the card wasn't extracted." },
+      { fileName: `cards/${blank}`, reason: "card.json has an extractedFrom, but the card wasn't extracted." },
+    ]);
   });
 
   test("a newer format is refused with the newer-version message", async () => {

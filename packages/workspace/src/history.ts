@@ -155,6 +155,9 @@ export class History {
     if (i < 0 || this.#undo.length - 1 - i !== inverses.length) throw new Error("That step is no longer in the undo history.");
     const removed = this.#undo.splice(i);
     for (const gone of removed) this.#bytes -= gone.bytes;
+    // The redo step shares a picture buffer with the step before it just as push() counts it: once.
+    const before = this.#undo[this.#undo.length - 1]?.entry.image?.after;
+    const sharedWithBefore = before !== undefined && entry.image?.before === before ? before.byteLength : 0;
     entry.inverse = undoneInverse;
     for (const [k, gone] of removed.slice(1).entries()) {
       gone.entry.inverse = inverses[k]!;
@@ -165,7 +168,7 @@ export class History {
       this.#undo.push(gone);
       this.#bytes += gone.bytes;
     }
-    const bytes = entryBytes(entry);
+    const bytes = entryBytes(entry) - sharedWithBefore;
     this.#redo.push({ entry, bytes });
     this.#bytes += bytes;
   }

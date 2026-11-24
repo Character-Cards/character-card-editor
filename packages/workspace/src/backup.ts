@@ -134,19 +134,23 @@ export function checkSidecar(value: unknown): UpgradeSidecar {
   return value as unknown as UpgradeSidecar;
 }
 
-function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
+function readCard(files: Record<string, Uint8Array>, id: string, format: number): StoredCard {
   if (!ID.test(id)) throw new Error("The card id is not a plain id.");
   const dir = `cards/${id}/`;
   const cardFile = parse(files[`${dir}card.json`], "card.json");
   if (!isObject(cardFile) || !isObject(cardFile.record) || (cardFile.original !== undefined && !isObject(cardFile.original))) throw new Error("card.json has the wrong shape.");
-  const record = cardFile.record as unknown as Omit<CardRecord, "upgrade">;
+  const stored = cardFile.record as unknown as Omit<CardRecord, "upgrade">;
+  // Format 1 records have no origin: any `origin` in one is ignored and the record reads as imported.
+  const { origin: _ignored, ...withoutOrigin } = stored;
+  const record: Omit<CardRecord, "upgrade"> = format < 2 ? withoutOrigin : stored;
   if (record.id !== id || (record.kind !== "card" && record.kind !== "lorebook") || !isObject(record.card) || !isObject(record.summary)) {
     throw new Error("card.json has the wrong shape.");
   }
-  // Format 1 records have no origin: they read as imported. Only an imported record has (and needs) an original.
+  // Only an imported record has (and needs) an original.
   if (record.origin !== undefined && !ORIGINS.has(record.origin)) throw new Error(`card.json has an unknown origin ${JSON.stringify(record.origin)}.`);
   const ex = record.extractedFrom as unknown;
   if (ex !== undefined && (!isObject(ex) || typeof ex.id !== "string" || typeof ex.name !== "string")) throw new Error("card.json has an extractedFrom that isn't an id and a name.");
+  if (ex !== undefined && originOf(record) !== "extracted") throw new Error("card.json has an extractedFrom, but the card wasn't extracted.");
   const imported = originOf(record) === "imported";
   if (!imported && cardFile.original !== undefined) throw new Error("card.json has an original, but the card was made in the editor.");
   const original = imported ? readOriginal(files, dir, cardFile.original) : undefined;
@@ -218,7 +222,7 @@ export function readBackup(bytes: Uint8Array): { manifest: BackupManifest; cards
   const ids = manifest.cards as string[];
   const cards = ids.map((id): BackupCard => {
     try {
-      return { ok: true, card: readCard(files, id) };
+      return { ok: true, card: readCard(files, id, manifest.format as number) };
     } catch (e) {
       return { ok: false, id, fileName: `cards/${id}`, reason: e instanceof Error ? e.message : String(e) };
     }

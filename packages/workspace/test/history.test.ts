@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyPatch, PatchError, type JsonObject, type PatchOp } from "@ccedit/core";
-import { History, applyWithInverse, withDecisionStates, type HistoryEntry } from "../src/history.ts";
+import { History, applyWithInverse, entryBytes, withDecisionStates, type HistoryEntry } from "../src/history.ts";
 import type { UpgradeSidecar } from "../src/types.ts";
 
 const doc: JsonObject = { a: 1, list: ["x", "y"], obj: { k: "v" } };
@@ -64,4 +64,30 @@ test("withDecisionStates puts pending and decisions back in report order", () =>
   const undone = withDecisionStates(sidecar, steps, "before");
   expect(undone).toEqual({ report: sidecar.report, pending: ["a", "b"], decisions: {} });
   expect(withDecisionStates(undone, steps, "after")).toEqual(sidecar);
+});
+
+describe("History byte accounting with shared pictures", () => {
+  const picture = (n: number) => new Uint8Array(n);
+  const step = (label: string, before: Uint8Array | undefined, after: Uint8Array | undefined): HistoryEntry => ({
+    ops: [], inverse: [], label, decisions: [], image: { before, after },
+  });
+
+  test("undoBeneath counts a picture the redo step shares with the step before it once", () => {
+    const shared = picture(1000);
+    const h = new History();
+    const a = step("a", picture(10), shared);
+    const b = step("b", shared, picture(20));
+    const c: HistoryEntry = { ops: [], inverse: [], label: "c", decisions: [] };
+    h.push(a);
+    h.push(b);
+    h.push(c);
+    const before = h.bytes;
+    h.undoBeneath(b, [[]], []);
+    // b moved from the undo stack to the redo stack; the buffer it shares with a is still held once.
+    expect(h.bytes).toBe(before);
+    expect(h.bytes).toBe(entryBytes(a) + (entryBytes(b) - shared.byteLength) + entryBytes(c));
+    // Dropping every step frees exactly what was counted.
+    while (h.dropOldest()) { /* drop */ }
+    expect(h.bytes).toBe(0);
+  });
 });

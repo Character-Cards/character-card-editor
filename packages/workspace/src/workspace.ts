@@ -29,7 +29,9 @@ export type WorkspaceEvent =
   | { type: "listChanged" }
   | { type: "cardChanged"; id: CardId }
   | { type: "saveState"; id: CardId; state: SaveState }
-  | { type: "storageMode"; mode: StorageMode };
+  | { type: "storageMode"; mode: StorageMode }
+  /** Something the person asked for was skipped on purpose (an undo that would have undone another undo's step). */
+  | { type: "notice"; id: CardId; message: string };
 
 export interface WorkspaceOptions {
   store?: Store;
@@ -223,12 +225,12 @@ export class Workspace {
 
   /** The imported file; undefined when it is missing. Throws NoOriginalError for a card made in the editor. */
   async original(id: CardId): Promise<OriginalRecord | undefined> {
-    this.#hasOriginal(id);
+    this.#requireOriginal(id);
     return this.#store.getOriginal(id);
   }
 
   /** Throws NoOriginalError when card `id` was made in the editor (its open record or list row says so). */
-  #hasOriginal(id: CardId): void {
+  #requireOriginal(id: CardId): void {
     const origin = this.#originOfId(id);
     if (origin !== undefined && origin !== "imported") throw new NoOriginalError();
   }
@@ -479,7 +481,9 @@ export class Workspace {
     this.#used.set(history, ++this.#tick);
     const claimed = this.#claimed.get(id) ?? new Set<HistoryEntry>();
     const target = history.newestUnclaimed(claimed);
-    // With nothing to undo it still goes through the queue (a removal or reload meanwhile refuses it as before).
+    // With nothing to undo and no operation queued there is nothing to wait for. With one queued it still goes
+    // through the queue (a removal or reload meanwhile refuses it as before).
+    if (!target && (this.#busy.get(id) ?? 0) === 0) return false;
     if (target) {
       claimed.add(target);
       this.#claimed.set(id, claimed);
@@ -498,6 +502,13 @@ export class Workspace {
     // Gone meanwhile (dropped from the budget, or the history was cleared): nothing left to undo.
     if (!above) return false;
     if (above.length > 0 && !(target.image && above.some((e) => e.image))) return this.#undoBeneath(id, w, target, above);
+    // Both this step and a newer one replace the picture, so they can't be reordered and the newest would be undone.
+    // If another pending undo claimed that one, it is theirs: do nothing and say so.
+    const newest = w.history.last;
+    if (newest !== undefined && newest !== target && this.#claimed.get(id)?.has(newest)) {
+      this.#events.emit({ type: "notice", id, message: "Undo skipped: the newest change is being undone by another undo." });
+      return false;
+    }
     const entry = w.history.undo();
     if (!entry) return false;
     if (entry.image) {
@@ -910,7 +921,7 @@ export class Workspace {
   }
 
   async #original(id: CardId): Promise<OriginalRecord> {
-    this.#hasOriginal(id);
+    this.#requireOriginal(id);
     const original = await this.#store.getOriginal(id);
     if (!original) throw new Error(`There is no original for card ${id}.`);
     return original;
@@ -1046,8 +1057,9 @@ export class Workspace {
     const cards: StoredCard[] = [];
     for (const s of await this.summaries()) {
       const w = await this.#working(s.id);
-      const original = w && originOf(w.record) === "imported" ? await this.#store.getOriginal(s.id) : undefined;
-      if (!w || (!original && originOf(w.record) === "imported")) throw new Error(`Card ${s.id} is missing its ${w ? "original" : "record"}; the backup was not made.`);
+      const origin = w && originOf(w.record);
+      const original = origin === "imported" ? await this.#store.getOriginal(s.id) : undefined;
+      if (!w || (!original && origin === "imported")) throw new Error(`Card ${s.id} is missing its ${w ? "original" : "record"}; the backup was not made.`);
       cards.push({ record: w.record, ...(original ? { original } : {}), binaries: await this.#store.getBinaries(s.id) });
     }
     const now = this.#now();

@@ -295,7 +295,7 @@ describe("undo beneath newer steps stays consistent (review round 1)", () => {
     const reloading = ws.reload();
     hold.release();
     await reloading;
-    expect(await undoing).toBeInstanceOf(Error);
+    expect(await undoing).toBeInstanceOf(WorkspaceError);
     expect(await store.getImage("id-1")).toEqual(picture);
     expect(ws.canUndo("id-1")).toBe(false);
   });
@@ -379,6 +379,63 @@ describe("undo beneath newer steps stays consistent (review round 1)", () => {
     expect(ws.canUndo("id-1")).toBe(true);
     expect(await ws.undo("id-1")).toBe(true);
     expect(await store.getImage("id-1")).toEqual(before);
+  });
+
+  test("the both-replace-the-picture fallback never undoes a step another pending undo claimed", async () => {
+    const { ws, store } = await cards(1);
+    const a = png(100);
+    const b = png(200);
+    const before = await store.getImage("id-1");
+    const notices: string[] = [];
+    ws.on((e) => { if (e.type === "notice") notices.push(e.message); });
+    await ws.replaceAssetFile("id-1", 0, a);
+    let first: Promise<boolean> | undefined;
+    let other: Promise<boolean> | undefined;
+    // The first undo targets step a; it waits behind the second replacement. The moment that one's step is recorded
+    // (cardChanged), the second undo is pressed and claims it.
+    const off = ws.on((e) => {
+      if (e.type === "cardChanged" && first && !other) other = ws.undo("id-1");
+    });
+    const second = ws.replaceAssetFile("id-1", 0, b);
+    first = ws.undo("id-1");
+    await second;
+    off();
+    expect(other).toBeDefined();
+    expect(await first).toBe(false);
+    expect(await other).toBe(true);
+    expect(notices).toEqual(["Undo skipped: the newest change is being undone by another undo."]);
+    expect(await store.getImage("id-1")).toEqual(a);
+    expect(ws.canUndo("id-1")).toBe(true);
+    expect(await ws.undo("id-1")).toBe(true);
+    expect(await store.getImage("id-1")).toEqual(before);
+  });
+
+  test("an undo with nothing to undo answers at once when no operation is queued, without reading the store", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    await ws.card("id-1");
+    await ws.flush();
+    expect(ws.evictIdle([])).toEqual(["id-1"]);
+    // The card is parked with an empty history: reading it again would wait for this gate.
+    const release = store.gateNextRecord();
+    expect(await ws.undo("id-1")).toBe(false);
+    release();
+  });
+
+  test("with an operation queued, an undo with nothing to undo still goes through the queue", async () => {
+    const store = new Gated();
+    const { ws } = await cards(1, { store });
+    await ws.card("id-1");
+    const release = store.gateNextRecord();
+    const adding = ws.addAsset("id-1", { name: "late.png", bytes: new Uint8Array([1]), type: "emotion" });
+    await idle();
+    let settled = false;
+    const undoing = ws.undo("id-1").then((v) => { settled = true; return v; });
+    await idle();
+    expect(settled).toBe(false);
+    release();
+    await adding;
+    expect(await undoing).toBe(false);
   });
 
   test("a reload while an undo is queued: the undo changes nothing", async () => {
