@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { liftJson } from "../src/index.ts";
+import { entryIds } from "../src/lift/entry.ts";
 import type { JsonObject } from "../src/json.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 
@@ -217,5 +218,27 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
     ]);
     expect(entries.map((e) => e.priority)).toEqual([undefined, undefined, undefined, 7, 9, 4]);
     expect(losses).toEqual([{ pointer: at(4, "priority"), kind: "dropped", rule: "§13.4 step 9" }]);
+  });
+});
+
+describe("entryIds (§13.4 step 2 for a whole book)", () => {
+  test("the ids given on a mixed book are the ones the place-by-place search gave", () => {
+    const ids = [undefined, 1, "a", 1, undefined, 5, null, "7", undefined, 3.5, "2", 2, undefined, true, 0];
+    expect(entryIds(ids.map((id, place) => ({ id, place }))))
+      .toEqual([3, undefined, undefined, 4, 6, undefined, 8, undefined, 9, 10, undefined, 11, 12, 13, undefined]);
+  });
+  test("8,000 id-less entries before 8,000 with ids 0…7999 lift in linear time", () => {
+    const n = 8000;
+    const entries = Array.from({ length: 2 * n }, (_, i) => (i < n ? { keys: ["k"], content: "x" } : { id: i - n, keys: ["k"], content: "x" }));
+    const book = { spec: "lorebook_v3", spec_version: "3.0", data: { entries } };
+    const started = performance.now();
+    const { doc } = liftJson(book, { extras: false });
+    const took = performance.now() - started;
+    const out = (doc.data as JsonObject).entries as JsonObject[];
+    expect(out.slice(0, 3).map((e) => e.id)).toEqual([8000, 8001, 8002]);
+    expect(out[n - 1]!.id).toBe(15999);
+    expect(out[n]!.id).toBe(0);
+    // About 1.7–1.9 s with the search from each place; about 0.15 s without it.
+    expect(took).toBeLessThan(1500);
   });
 });

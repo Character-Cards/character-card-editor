@@ -85,7 +85,7 @@ describe("upgrade tidies macros", () => {
   });
 });
 
-test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 3,000 ms", () => {
+test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 6,000 ms", () => {
   const entries = Array.from({ length: 20_000 }, (_, i) => ({ keys: [`key ${i}`], content: `{{User}} {user} ${i}`,
     enabled: true, insertion_order: i, extensions: { position: 4, depth: 2, role: 1, exclude_recursion: true } }));
   const v2 = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", character_book: { entries, extensions: {} } } };
@@ -95,6 +95,6 @@ test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 
   const first = (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!;
   expect(first.content).toBe("@@depth 2\n@@role user\n@@no_recursive_search\n{{user}} {user} 0");
   expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
-  // About 730 ms alone; the full parallel suite slows it (the quadratic overlap check took 34 s).
-  expect(took).toBeLessThan(3000);
+  // About 0.65–0.85 s on a quiet machine; full runs on a loaded machine exceeded 3 s; quadratic regressions took 34 s.
+  expect(took).toBeLessThan(6000);
 });

@@ -463,11 +463,15 @@ export function entryIds(entries: readonly { id: Json | undefined; place: number
     return true;
   });
   const given = new Set<string>();
+  // Places increase strictly, and every number from the previous entry's place up to the id it was given is kept or
+  // given, so the search may start after that id: the same ids, in linear time.
+  let last = -1;
   return entries.map(({ place }, i) => {
     if (keeps[i]) return undefined;
-    let n = place;
+    let n = Math.max(place, last + 1);
     while (kept.has(String(n)) || given.has(String(n))) n++;
     given.add(String(n));
+    last = n;
     return n;
   });
 }
