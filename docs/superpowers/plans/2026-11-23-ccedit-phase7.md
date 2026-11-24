@@ -90,3 +90,29 @@ export function voxtaItems(files: ReadonlyMap<string, Uint8Array>): { json: Json
 - Tasks 1–3 are written in parallel on top of Task 0's interfaces; a writer may stub Task 0's exports with the exact signatures above while writing (the plan text uses the real ones).
 - Task 3 is the only multi-item source; Tasks 1 and 2 are single-item (their `item` is `null`).
 - Task 5 owns every README edit and the main §13 phase 7 entry; earlier tasks leave both alone.
+
+## Contract additions from Tasks 0-3 (accepted)
+
+- Task 0: `lift.ts` routes every new form through `FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep>`,
+  `FirstStep = (json, rec, options) => { read: JsonObject; form: SourceForm }`; each task replaces only its own
+  placeholder lines; `report.form` stays the detected form. `detect()` checks the new markers after the `spec` switch
+  and the data-object rule, before the entries-array, World Info and V1 rules (§2.1's "keep their meaning" read so
+  Agnai and memory books stay detectable); every existing form is pinned by a test. `ReadErrorCode` gains `"multiple"`.
+  `liftFile` / `liftFileItems` share a private `liftUnpacked`.
+- Task 1: a `data:` avatar is embedded in `liftFile` (not `liftJson`, which has no binaries), for `agnai-character`
+  only. The character's own `extensions` merge into the card's `data.extensions` (as Agnai's Tavern export); on a clash
+  with a key the step writes (`agnai`, `depth_prompt` from `insert`) the step's value wins and the original is kept
+  under `extensions.agnai.extensions.<key>` with an `info` change.
+- Task 2: container `"risum"` (core `Unpacked`, workspace `OriginalRecord`; CLI folder output records it as `json`),
+  payload location `{ kind: "risum"; path? }`, `ReadErrorCode` `"damaged"`; `readRisum(bytes, { maxExpanded? })` so a
+  module CHARX keeps the CHARX limit. Real RisuAI exports are not committed (only the RPack table was released): a
+  machine-local test reads chatbot's `docs/reports/2026-10-29-rpack-cleanroom/exports/*.risum` in place and is skipped
+  elsewhere. The web import's `accept` list must gain `.risum` (Task 5).
+- Task 3: `$ccedit_voxta` also carries `assets` (the card's asset list) and `kept` (a file's own `$ccedit_voxta`, if
+  any); book items carry `$ccedit_voxta` with the package; `voxtaItems` entries carry `path`; payload location
+  `voxpkg-file`; `ReadErrorCode` `"unsupported"` (the `.voxpak` / `.vxz` refusal, `refuseVoxtaName` first in
+  `liftFile` and `liftFileItems`); a package's container is `"charx"` (so `--format same` keeps every file);
+  `unzipMembers` / `charxOf` split out of `unpackCharx`. Fixtures `fixtures/apps/voxta/harbour.voxpkg` and
+  `harbour-export.zip` come from `packages/core/test/helpers/voxta-fixtures.ts`.
+- Full stack 0 → 1 → 2 → 3 (S/plan7/try-voxta `task3-final`, f161cd1): `CI=1 pnpm release-check` exit 0, 1948 tests,
+  pack-smoke OK, Playwright 72 passed, 4 skipped.
