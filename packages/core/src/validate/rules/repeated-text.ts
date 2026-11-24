@@ -73,6 +73,7 @@ const quote = (s: string): string => {
  * Which copy should go is the author's call, so there is no quick fix. */
 export const repeatedText: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const all = places(doc, kind);
     const out: Diagnostic[] = [];

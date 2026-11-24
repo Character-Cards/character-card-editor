@@ -35,6 +35,7 @@ function cardLocales(data: JsonObject): Diagnostic[] {
  * "Mark as up to date" (re-hashing) is an editor action, not a quick fix. */
 export const staleTranslation: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const data = cardData(doc, kind);
     const out = data ? cardLocales(data) : [];

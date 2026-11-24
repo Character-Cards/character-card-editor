@@ -19,6 +19,7 @@ function found(entryPath: string, locales: unknown): [string, string, string][] 
 /** V4 §8.6: decorators are written in the entry's own content only; a translated content MUST NOT begin with them. */
 export const decoratorInTranslation: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {

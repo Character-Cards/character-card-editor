@@ -62,6 +62,7 @@ function texts(doc: JsonObject, kind: "card" | "lorebook"): [string, unknown][] 
  * the card. The editor never downloads it, so there is no quick fix. */
 export const remoteImageLink: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     return texts(doc, kind).flatMap(([path, text]): Diagnostic[] => {
       if (typeof text !== "string" || text.length > MAX_CHARS) return [];

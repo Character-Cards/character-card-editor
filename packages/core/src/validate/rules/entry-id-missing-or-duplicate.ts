@@ -11,6 +11,7 @@ const ID = "entry-id-missing-or-duplicate";
 /** §8.2: every entry has an id, and no two entries of a book share one (compared as text). */
 export const entryIdMissingOrDuplicate: LintRule = {
   id: ID,
+  maxSeverity: "error",
   check(doc, kind) {
     const base = pointer(...entriesAt(kind));
     const entries = listed(bookOf(doc, kind).entries);

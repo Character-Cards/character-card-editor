@@ -21,6 +21,7 @@ function repeats(data: { [k: string]: Json }): string[] {
 /** V4 §3.5: a writer SHOULD NOT repeat in `extensions` a value that has a field; only the field counts. */
 export const duplicateStandardExtension: LintRule = {
   id: ID,
+  maxSeverity: "info",
   check(doc, kind) {
     const data = cardData(doc, kind);
     if (!data) return [];

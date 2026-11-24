@@ -10,6 +10,7 @@ const allLines = (lines: DecoratorLine[]): DecoratorLine[] => lines.flatMap((l) 
 /** V4 §9.3: a known decorator (or fallback) whose value has the wrong shape can't be applied. */
 export const decoratorBadValue: LintRule = {
   id: ID,
+  maxSeverity: "error",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {

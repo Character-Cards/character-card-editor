@@ -9,6 +9,7 @@ const ID = "decorator-unknown-no-fallback";
  * fallback after it says what to do instead. */
 export const decoratorUnknownNoFallback: LintRule = {
   id: ID,
+  maxSeverity: "info",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {

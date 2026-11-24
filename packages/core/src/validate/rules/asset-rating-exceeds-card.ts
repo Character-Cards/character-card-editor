@@ -16,6 +16,7 @@ function above(data: JsonObject): [number, string][] {
 /** V4 §7.8: a writer SHOULD rate the card at least as high as each asset; readers read it that high anyway. */
 export const assetRatingExceedsCard: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const data = cardData(doc, kind);
     if (!data) return [];

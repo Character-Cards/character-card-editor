@@ -1,8 +1,9 @@
 import { liftJson } from "../../src/lift/lift.ts";
 import { applyPatch } from "../../src/patch.ts";
-import { quickFix, validate, type ValidateOptions } from "../../src/validate/index.ts";
+import { expect } from "vitest";
+import { quickFix, RULES, validate, type ValidateOptions } from "../../src/validate/index.ts";
 import type { JsonObject } from "../../src/json.ts";
-import type { Diagnostic } from "../../src/model.ts";
+import type { Diagnostic, Severity } from "../../src/model.ts";
 
 /** A lorebook entry with every required field; `fields` override them. */
 export const entry = (fields: JsonObject = {}): JsonObject => ({
@@ -22,9 +23,23 @@ export const withEntries = (...entries: JsonObject[]): JsonObject => card({ char
 /** A standalone V4 lorebook holding `entries`. */
 export const book = (...entries: JsonObject[]): JsonObject => ({ spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries } });
 
+const RANK: Record<Severity, number> = { info: 0, warning: 1, error: 2 };
+
+/** Phase 8 §3, checked on every lint fixture: no rule reports above its maxSeverity, and `only: "errors"` (the
+ * autosave summary's run) finds exactly the errors a full run finds. Returns the full run. */
+export function checkedValidate(doc: JsonObject, kind: "card" | "lorebook", options: ValidateOptions = {}): Diagnostic[] {
+  const all = validate(doc, kind, options);
+  for (const d of all) {
+    const rule = RULES.find((r) => r.id === d.rule);
+    if (rule) expect(RANK[d.severity], `${d.rule} reported ${d.severity} above its maxSeverity`).toBeLessThanOrEqual(RANK[rule.maxSeverity]);
+  }
+  expect(validate(doc, kind, { ...options, only: "errors" })).toEqual(all.filter((d) => d.severity === "error"));
+  return all;
+}
+
 /** The diagnostics of one rule. */
 export const found = (doc: JsonObject, rule: string, kind: "card" | "lorebook" = "card", options: ValidateOptions = {}): Diagnostic[] =>
-  validate(doc, kind, options).filter((d) => d.rule === rule);
+  checkedValidate(doc, kind, options).filter((d) => d.rule === rule);
 
 /** Applies the quick fix of each diagnostic of `rule`, one at a time, until none is left (at most 10 rounds). */
 export function fixAll(doc: JsonObject, rule: string, kind: "card" | "lorebook" = "card"): JsonObject {

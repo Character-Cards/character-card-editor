@@ -10,6 +10,7 @@ const isVariant = (a: JsonObject) => a.lang !== undefined && a.variant_of !== un
 /** V4 §7.4: with more than one icon exactly one is named `main`; no more than one background is named `main`. */
 export const mainIconCount: LintRule = {
   id: ID,
+  maxSeverity: "error",
   check(doc, kind) {
     const data = cardData(doc, kind);
     if (!data) return [];

@@ -24,6 +24,7 @@ function changePath(id: string, doc: JsonObject): string {
  * `validate(doc, kind, { pending })`). */
 export const unresolvedJudgement: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, _kind, options) {
     return (options.pending ?? []).map((id): Diagnostic => ({ rule: ID, severity: "warning", path: changePath(id, doc), specRef: "§2.6",
       message: `An upgrade judgement still awaits a decision (${id}); accept, reject or edit it in Review.` }));

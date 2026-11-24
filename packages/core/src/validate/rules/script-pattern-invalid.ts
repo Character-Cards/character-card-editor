@@ -9,6 +9,7 @@ const ID = "script-pattern-invalid";
 /** V4 §11.1, §11.3: a script's `find` is an ECMAScript `/pattern/flags`. Compiled here, never run. */
 export const scriptPatternInvalid: LintRule = {
   id: ID,
+  maxSeverity: "error",
   check(doc, kind) {
     const data = cardData(doc, kind);
     if (!data) return [];

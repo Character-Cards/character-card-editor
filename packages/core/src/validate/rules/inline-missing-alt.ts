@@ -8,6 +8,7 @@ const ID = "inline-missing-alt";
 /** V4 §7.8, §10.3: in the prompt `{{asset::name}}` is the asset's `alt` text, and nothing when it has none. */
 export const inlineMissingAlt: LintRule = {
   id: ID,
+  maxSeverity: "info",
   check(doc, kind) {
     const data = cardData(doc, kind);
     if (!data) return [];

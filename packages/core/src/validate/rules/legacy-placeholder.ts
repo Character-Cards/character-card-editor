@@ -40,6 +40,7 @@ function texts(doc: JsonObject, kind: "card" | "lorebook"): [string, string][] {
 /** V4 §13.2 step 7: `<BOT>`, `<CHAR>` and `<USER>` are V1/V3 placeholders; V4 writes `{{char}}` and `{{user}}`. */
 export const legacyPlaceholder: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     return texts(doc, kind).map(([path]): Diagnostic => ({ rule: ID, severity: "warning", path, specRef: "§13.2",
       message: "This text uses <BOT>, <CHAR> or <USER>; V4 writes {{char}} and {{user}}." }));

@@ -80,6 +80,7 @@ const context = (entry: JsonObject) => ({
  * plainly meant inside one key. */
 export const decoratorUnescapedComma: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {

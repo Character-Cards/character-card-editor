@@ -30,6 +30,7 @@ function lateLines(content: string): { groups: string[][]; kept: string[] } {
  * the text has begun is text. */
 export const decoratorAfterBody: LintRule = {
   id: ID,
+  maxSeverity: "warning",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {

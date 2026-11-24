@@ -11,6 +11,7 @@ const ID = "regex-key-invalid";
  * never matches. Compiled here, never run. */
 export const regexKeyInvalid: LintRule = {
   id: ID,
+  maxSeverity: "error",
   check(doc, kind) {
     const out: Diagnostic[] = [];
     for (const { entry, path } of entriesOf(doc, kind)) {
