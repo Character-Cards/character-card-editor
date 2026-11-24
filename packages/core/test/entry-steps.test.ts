@@ -145,6 +145,23 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
     expect(new Set(st.map((c) => `${c.kind} ${c.specRef}`))).toEqual(new Set(["mechanical §13.4 step 6", "info §13.4 step 6"]));
   });
 
+  test("step 6: a SillyTavern probability below 0 gives @@probability 0; 0 to 99 are kept; a value that isn't a whole number adds nothing", () => {
+    const { entries, losses } = lift(...[-5, 0, 99, -0.5].map((probability, id) => E({ id, extensions: { useProbability: true, probability } })));
+    expect(entries.map((e) => e.content)).toEqual(["@@probability 0\nText.", "@@probability 0\nText.", "@@probability 99\nText.", "Text."]);
+    expect(entries[0]!.extensions).toEqual({ useProbability: true, probability: -5 });
+    expect(losses).toEqual([]);
+  });
+
+  test("§13.2 step 2 with step 4: a null entry and a null key are read as absent, silently; loss pointers index the original input", () => {
+    const { entries, losses, report } = lift(
+      null as unknown as JsonObject,
+      E({ id: 1, use_regex: true, keys: [null, "otter", "/eel(s)?/i"] as unknown as string[] }),
+    );
+    expect(entries.map((e) => [e.id, e.keys, e.use_regex])).toEqual([[1, ["otter", "/eel(s)?/i"], false]]);
+    expect(losses).toEqual([{ pointer: at(1, "keys/2"), kind: "changed", rule: "§13.4 step 4" }]);
+    expect(report.changes.filter((c) => c.kind === "loss")).toEqual([]);
+  });
+
   test("step 7: extensions.localizations becomes localizations with secondary_keys renamed additional_keys; under selectiveLogic 1, 2 or 3 a locale's secondary_keys are dropped", () => {
     const loc = { fr: { keys: ["lampe"], secondary_keys: ["huile"], content: "Huile." } };
     const { entries, losses } = lift(
