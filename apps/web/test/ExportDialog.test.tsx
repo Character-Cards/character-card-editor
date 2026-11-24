@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { liftFile, validate, writeChunks } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
@@ -288,13 +288,17 @@ describe("ExportDialog", () => {
     const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
+    let entered!: () => void;
+    const checking = new Promise<void>((r) => { entered = r; });
     const real = ws.card.bind(ws);
-    vi.spyOn(ws, "card").mockImplementation(async (id) => { await gate; return real(id); });
+    vi.spyOn(ws, "card").mockImplementation(async (id) => { entered(); await gate; return real(id); });
     await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
     await within(dialog).findByText(/^1 card: Minimal/);
     // The preview has no reason to wait for the check; Export does.
-    await new Promise((r) => setTimeout(r, 50));
+    // The check has started and is held at the gate, so the button is disabled for that reason.
+    await checking;
+    await act(async () => {});
     expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", true);
     release();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
@@ -307,10 +311,13 @@ describe("ExportDialog", () => {
       const [open, setOpen] = useState(false);
       return <><button type="button" onClick={() => setOpen(true)}>Open export</button><ExportDialog ids={ids} open={open} onOpenChange={setOpen} /></>;
     }
+    const reload = vi.spyOn(ws, "reload");
     await renderReadOnly(ws, <Opener />);
-    // The tab's own reloads are done: count only what the dialog asks for.
-    await new Promise((r) => setTimeout(r, 100));
-    const reload = vi.spyOn(ws, "reload").mockRejectedValueOnce(new Error("storage busy"));
+    // The tab's own reloads are done (awaited, not slept on): count only what the dialog asks for.
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    await Promise.allSettled(reload.mock.results.map((r) => r.value));
+    reload.mockClear();
+    reload.mockRejectedValueOnce(new Error("storage busy"));
     await user.click(screen.getByRole("button", { name: "Open export" }));
     const dialog = await screen.findByRole("dialog", { name: "Export cards" });
     await within(dialog).findByText(/^1 card: Minimal/);
@@ -320,7 +327,8 @@ describe("ExportDialog", () => {
     // The second one worked: a third toggle does not reload again.
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
     await user.click(within(dialog).getByLabelText(/provenance/));
-    await new Promise((r) => setTimeout(r, 50));
+    // The reload is asked for in the effect the toggle triggers; settle the preview it feeds, then count.
+    await within(dialog).findByText(/^1 card: Minimal/);
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
