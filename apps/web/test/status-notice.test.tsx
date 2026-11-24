@@ -1,5 +1,5 @@
 import { act, screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CardId, Workspace, WorkspaceEvent } from "@ccedit/workspace";
 import { StatusBar } from "../src/layout/StatusBar.tsx";
 import { useSelection } from "../src/state/WorkspaceContext.tsx";
@@ -21,6 +21,41 @@ function emitter(ws: Workspace): (e: WorkspaceEvent) => void {
 }
 
 describe("the status bar's notice", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("the live region is there before any notice, and its text changes when one arrives", async () => {
+    const ws = await openWorkspace();
+    const a = await importCard(ws, v1Card("Amy"), "a.json");
+    const emit = emitter(ws);
+    await renderWithWorkspace(ws, <><Pick a={a} b={a} /><StatusBar /></>);
+    act(() => screen.getByRole("button", { name: "pick a" }).click());
+    const region = screen.getByTestId("status-notice");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.textContent).toBe("");
+    emit({ type: "notice", id: a, message: REFUSED });
+    expect(screen.getByTestId("status-notice")).toBe(region);
+    expect(region.textContent).toBe(REFUSED);
+  });
+
+  test("the notice clears at that card's next change or save, not at another card's", async () => {
+    const ws = await openWorkspace();
+    const a = await importCard(ws, v1Card("Amy"), "a.json");
+    const b = await importCard(ws, v1Card("Bob"), "b.json");
+    const emit = emitter(ws);
+    await renderWithWorkspace(ws, <><Pick a={a} b={b} /><StatusBar /></>);
+    act(() => screen.getByRole("button", { name: "pick a" }).click());
+    const region = screen.getByTestId("status-notice");
+    emit({ type: "notice", id: a, message: REFUSED });
+    emit({ type: "cardChanged", id: b });
+    emit({ type: "saveState", id: b, state: "saved" });
+    expect(region.textContent).toBe(REFUSED);
+    emit({ type: "cardChanged", id: a });
+    expect(region.textContent).toBe("");
+    emit({ type: "notice", id: a, message: REFUSED });
+    emit({ type: "saveState", id: a, state: "saved" });
+    expect(region.textContent).toBe("");
+  });
+
   test("shows a notice for the selected card, not one for another card, and clears it when the selection changes", async () => {
     const ws = await openWorkspace();
     const a = await importCard(ws, v1Card("Amy"), "a.json");
@@ -31,8 +66,7 @@ describe("the status bar's notice", () => {
     emit({ type: "notice", id: b, message: "for Bob" });
     expect(screen.queryByText("for Bob")).toBeNull();
     emit({ type: "notice", id: a, message: REFUSED });
-    const note = screen.getByText(REFUSED);
-    expect(note.getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByTestId("status-notice").textContent).toBe(REFUSED);
     act(() => screen.getByRole("button", { name: "pick b" }).click());
     expect(screen.queryByText(REFUSED)).toBeNull();
   });

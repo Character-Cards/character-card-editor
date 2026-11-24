@@ -216,4 +216,33 @@ describe("the client", () => {
       vi.useRealTimers();
     }
   });
+  test("a request sent after the hand-off is not rejected by the shared deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: ChannelWorker[] = [];
+      const validator = workerValidator(() => {
+        const w = new ChannelWorker();
+        if (workers.length < 2) w.postMessage = () => {}; // the first two hang
+        workers.push(w);
+        return w;
+      });
+      const doc = lifted("v3-minimal.json").doc;
+      const first = expect(validator.validate(busy(), "card", [])).rejects.toThrow("Validation timed out.");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2);
+      const second = expect(validator.validate(doc, "card", [])).rejects.toThrow("Validation timed out.");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2); // the first times out; the second is handed to Worker 2
+      await first;
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2);
+      let state = "waiting";
+      const third = validator.validate(doc, "card", []);
+      void third.then(() => { state = "ok"; }, () => { state = "failed"; });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2); // the shared deadline passes: the second fails
+      await second;
+      expect(state).toBe("waiting");
+      vi.useRealTimers();
+      await expect(third).resolves.toEqual(validate(doc, "card"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

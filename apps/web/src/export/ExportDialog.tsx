@@ -83,14 +83,18 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     let live = true;
     void (async () => {
       const found = new Set<CardId>();
-      for (const entry of iconKey.split(",")) {
-        const id = entry.slice(0, entry.indexOf(" "));
-        const record = await workspace.card(id).catch(() => undefined);
-        if (record && hasEmbeddedMainIcon(record.card)) found.add(id);
-      }
-      if (live) {
-        setEmbeddedIcon(found);
-        setIconsSettledFor(iconKey);
+      try {
+        for (const entry of iconKey.split(",")) {
+          const id = entry.slice(0, entry.indexOf(" "));
+          const record = await workspace.card(id).catch(() => undefined);
+          if (record && hasEmbeddedMainIcon(record.card)) found.add(id);
+        }
+      } finally {
+        // Settled even if the check threw: Export must not stay disabled for good.
+        if (live) {
+          setEmbeddedIcon(found);
+          setIconsSettledFor(iconKey);
+        }
       }
     })();
     return () => { live = false; };

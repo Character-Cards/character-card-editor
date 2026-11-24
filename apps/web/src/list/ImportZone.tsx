@@ -200,7 +200,20 @@ export function ImportZone() {
     setReading(0);
     let walked: Awaited<ReturnType<typeof readDropped>>;
     try {
-      walked = await readDropped(entries, { onFile: setReading, cancelled: () => cancelled.current });
+      // The count is shown at most once per frame (a big folder has thousands of files).
+      let frame: number | undefined;
+      let latest = 0;
+      try {
+        walked = await readDropped(entries, {
+          onFile: (n) => {
+            latest = n;
+            frame ??= requestAnimationFrame(() => { frame = undefined; setReading(latest); });
+          },
+          cancelled: () => cancelled.current,
+        });
+      } finally {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+      }
     } finally {
       setReading(undefined);
     }

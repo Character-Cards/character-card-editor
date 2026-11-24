@@ -30,9 +30,12 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
   const waiting = new Map<number, { request: ValidateRequest; resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   /** The one deadline of a replacement Worker's first requests; undefined when there is none. */
   let shared: ReturnType<typeof setTimeout> | undefined;
+  /** The requests under that deadline (those handed to the replacement); a request sent later has its own timer. */
+  const underShared = new Set<number>();
   const endShared = () => {
     if (shared !== undefined) clearTimeout(shared);
     shared = undefined;
+    underShared.clear();
   };
   const stop = (message: string) => {
     endShared();
@@ -50,7 +53,8 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
       if (!p) return;
       waiting.delete(r.seq);
       clearTimeout(p.timer);
-      if (waiting.size === 0) endShared();
+      underShared.delete(r.seq);
+      if (shared !== undefined && underShared.size === 0) endShared();
       if (r.ok) p.resolve(r.diagnostics);
       else p.reject(new Error(r.error));
     };
@@ -84,8 +88,20 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
     endShared();
     if (waiting.size === 0) return;
     // The requests behind it share one deadline at the new Worker; if it hangs too they fail together.
-    for (const other of waiting.values()) clearTimeout(other.timer);
-    shared = setTimeout(() => stop("Validation timed out."), REQUEST_TIMEOUT_MS);
+    for (const [m, other] of waiting) { clearTimeout(other.timer); underShared.add(m); }
+    shared = setTimeout(() => {
+      const mine = [...underShared];
+      endShared();
+      for (const m of mine) {
+        const w = waiting.get(m);
+        waiting.delete(m);
+        w?.reject(new Error("Validation timed out."));
+      }
+      // A request sent after the hand-off keeps its own timer; its Worker is presumed hung too, so it gets a new one.
+      worker?.terminate();
+      worker = undefined;
+      for (const m of [...waiting.keys()]) send(m);
+    }, REQUEST_TIMEOUT_MS);
     for (const m of [...waiting.keys()]) send(m);
   };
   return {
