@@ -45,7 +45,7 @@ export function StatusBar() {
       setNotices((prev) => ({ ...prev, [e.id]: e.message }));
       live.set(e.id, setTimeout(() => drop(e.id), NOTICE_MS));
     });
-    return () => { off(); for (const t of live.values()) clearTimeout(t); live.clear(); };
+    return () => { off(); for (const t of live.values()) clearTimeout(t); live.clear(); setNotices({}); };
   }, [workspace, drop]);
   const [usage, setUsage] = useState<{ used: number; quota: number } | undefined>();
   useEffect(() => {

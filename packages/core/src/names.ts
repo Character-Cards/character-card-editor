@@ -25,7 +25,8 @@ const MAX_BASE = 80;
  * marks; every other run of characters becomes one "-"; leading and trailing "-" trimmed; cut to 80 characters (code
  * points), only between whole grapheme clusters (phase 8 §4.1), except that a first cluster over 80 code points keeps
  * its base character and the marks that fit; "" becomes "untitled". Never contains "." or "/", so
- * outputName(baseNameFor(name), …) keeps the whole base. */
+ * outputName(baseNameFor(name), …) keeps the whole base. Grapheme boundaries follow the engine's Unicode/ICU version, so
+ * the CLI (Node) and a browser may cut a long name in some scripts at a slightly different place. */
 export function baseNameFor(name: string): string {
   const joined = (name.match(KEPT) ?? []).join("-");
   let kept = "";
