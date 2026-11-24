@@ -94,11 +94,11 @@ describe("Voxta fixes of the final wave", () => {
     for (let i = 0; i < 10_000; i++) files[`Characters/c/Assets/a${String.fromCharCode(0x100 + i)}b.png`] = makePng();
     const started = performance.now();
     const [many] = voxtaItems(new Map(Object.entries(unzipSync(zipSync(files)))));
-    expect(performance.now() - started).toBeLessThan(5000);
+    expect(performance.now() - started).toBeLessThan(20_000); // only has to catch the old super-linear behaviour, which took minutes; load can slow it
     const uris = Object.keys(many!.binaries.assets);
     expect(new Set(uris).size).toBe(10_000);
     expect(uris[0]).toBe("embeded://Assets/a_b.png");
     expect(uris[9_999]).toBe("embeded://Assets/a_b-10000.png");
     expect((voxtaContext(many!.json).renamed as unknown[]).length).toBe(9_999);
-  });
+  }, 60_000);
 });

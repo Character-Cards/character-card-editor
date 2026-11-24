@@ -318,9 +318,9 @@ describe("pictures and files", () => {
       ["/data/assets/2/uri", "embeded://Assets/a_b.png", "embeded://Assets/a_b-3.png"],
       ["/data/assets/3/uri", "embeded://Assets/a_b.png", "embeded://Assets/a_b-4.png"],
     ]);
-    // The timing of this work is final-wave.test.ts's (a 5000 ms bound); here only the work is checked.
-    const [many] = voxtaItems(membersOf(zip(files(clash(10_000)))));
-    expect(Object.keys(many!.binaries.assets)).toHaveLength(10_000);
+    // The timing of this work is final-wave.test.ts's (a generous bound); here only the work is checked.
+    const [many] = voxtaItems(membersOf(zip(files(clash(1_000)))));
+    expect(Object.keys(many!.binaries.assets)).toHaveLength(1_000);
   });
   test("a thumbnail with PNG's name but not its bytes is an icon file, not the picture", () => {
     const [got] = voxtaItems(membersOf(zip({ "Characters/c/character.json": { $type: "character", Id: "c" }, "Characters/c/thumbnail.png": JPEG })));
