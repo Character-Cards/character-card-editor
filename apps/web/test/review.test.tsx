@@ -23,7 +23,7 @@ async function setup() {
   const workspace = await openWorkspace();
   const card = v2Card();
   const book = (card.data as { character_book: { entries: { content: string }[] } }).character_book;
-  book.entries[1]!.content = "@@depth 2\nThe tower."; // gives a mechanical change with two strings
+  book.entries[1]!.content = "@@depth 2\n\n@@role system\nThe tower."; // gives a mechanical change with two strings (§13.4 step 8 drops the empty line)
   const id = await importCard(workspace, card);
   await renderWithWorkspace(workspace, <Shell id={id} />);
   const user = userEvent.setup();
@@ -45,7 +45,7 @@ describe("Review panel", () => {
     const gather = screen.getByRole("region", { name: "Step lorebook.decorators-gather" });
     const details = gather.querySelector("details")!;
     expect(details.open).toBe(false);
-    expect(details.querySelector(".diff ins")?.textContent).toBe("\n\n");
+    expect(details.querySelector(".diff del")?.textContent).toMatch(/^\n+$/);
     expect(screen.getByText("1 judgement waits for a decision.")).toBeTruthy();
   });
 

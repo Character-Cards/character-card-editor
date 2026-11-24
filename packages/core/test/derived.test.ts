@@ -36,29 +36,31 @@ describe("the lift records what it derived", () => {
   });
   test("SillyTavern's entry settings: each entry whose run they give names decorators", () => {
     const entries = entriesOf(liftJson(stCard()).doc);
-    expect(entries.map((e) => e.content)).toEqual(["@@depth 2\n@@role user\n\ndeep lore", "@@probability 40\n@@activate_only_after 3\n\nrare lore", "plain lore"]);
+    expect(entries.map((e) => e.content)).toEqual(["@@depth 2\n@@role user\ndeep lore", "@@probability 40\n@@activate_only_after 3\nrare lore", "plain lore"]);
     expect(entries.map((e) => cceditOf(e)?.derived)).toEqual([["decorators"], ["decorators"], undefined]);
   });
-  test("with Appendix F off nothing is derived and nothing is recorded", () => {
+  test("with extras off only a run §13.4 step 6 builds from every setting the entry has is recorded", () => {
     expect(cceditOf(dataOf(liftJson(risuCard(), { extras: false }).doc))).toBeUndefined();
-    for (const e of entriesOf(liftJson(stCard(), { extras: false }).doc)) expect(cceditOf(e)).toBeUndefined();
+    // The first entry's run is step 6's whole; the second's delay is left to Appendix F, so its run is not derived.
+    expect(entriesOf(liftJson(stCard(), { extras: false }).doc).map((e) => cceditOf(e))).toEqual([{ derived: ["decorators"] }, undefined, undefined]);
   });
   test("rejecting the SillyTavern judgement takes the record away with the decorators", () => {
     const { doc, report } = liftJson(stCard());
-    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/0")!;
+    expect(report.changes.some((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/0")).toBe(false);
+    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/1")!;
     const rejected = applyDecisions(doc, report, { [decisionKey(judgement)]: { kind: "reject" } }).doc;
     const [first, second] = entriesOf(rejected);
-    expect(first!.content).toBe("deep lore");
-    expect(first!.extensions).toEqual({ position: 4, depth: 2, role: 1, other: "kept" });
-    expect(cceditOf(second!)!.derived).toEqual(["decorators"]);
+    expect(second!.content).toBe("@@probability 40\nrare lore");
+    expect(second!.extensions).toEqual({ useProbability: true, probability: 40, delay: 3 });
+    expect(cceditOf(first!)!.derived).toEqual(["decorators"]);
   });
   test("editing that judgement still sets the entry's content (editPath skips the record's op) and keeps the record", () => {
     const { doc, report } = liftJson(stCard());
-    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/0")!;
-    expect(editPath(judgement)).toBe("/data/character_book/entries/0/content");
-    const edited = applyDecisions(doc, report, { [decisionKey(judgement)]: { kind: "edit", value: "@@depth 9\n\ndeep lore" } }).doc;
-    expect(entriesOf(edited)[0]!.content).toBe("@@depth 9\n\ndeep lore");
-    expect(cceditOf(entriesOf(edited)[0]!)!.derived).toEqual(["decorators"]);
+    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/1")!;
+    expect(editPath(judgement)).toBe("/data/character_book/entries/1/content");
+    const edited = applyDecisions(doc, report, { [decisionKey(judgement)]: { kind: "edit", value: "@@activate_only_after 9\nrare lore" } }).doc;
+    expect(entriesOf(edited)[1]!.content).toBe("@@activate_only_after 9\nrare lore");
+    expect(cceditOf(entriesOf(edited)[1]!)!.derived).toEqual(["decorators"]);
   });
   test("re-reading the V3.1 export records the same (its run is already in the content)", () => {
     const first = liftJson(stCard()).doc;
@@ -172,49 +174,51 @@ describe("fix round 1", () => {
   });
 });
 
-describe("a plain conversion's V3.1 output is byte-identical to master 15f4b37's", () => {
+describe("a plain conversion's V3.1 output is unchanged by the derived record", () => {
   // sha256 (first 16 hex digits) of writeCard(liftFileItems(file)[i].doc, binaries, "json", { target: "v31", provenance })
-  // with Appendix F on, recorded on master 15f4b37 before the derived record existed.
+  // with Appendix F on, recorded on master 15f4b37 before the derived record existed. Re-recorded in phase 10 (task 2)
+  // for each file with a lorebook entry whose §13.4 conversion changed: no blank line after the decorator run
+  // (step 8), new ids as whole numbers (step 2), and the steps 3-6 and 9 lines and order of the spec.
   const MASTER: Record<string, string> = {
-    "golden/inputs/v2-card.json": "dbf747ebc90e9c0e",
+    "golden/inputs/v2-card.json": "1ca9e9758ca50025",
     "golden/inputs/v2-labelled-31.json": "ed352d1de66959ea",
     "golden/inputs/v3-assets.json": "0cc5d98b86e43b70",
-    "golden/inputs/v3-book-fields.json": "41b497033067dfa5",
-    "golden/inputs/v3-lorebook-decorators.json": "6133a29f2e3a5706",
-    "golden/inputs/v3-lorebook-ids.json": "9ba7f5907e4fb82e",
-    "golden/inputs/v3-lorebook-locales.json": "c9415af6358749b3",
-    "golden/inputs/v3-lorebook-position.json": "0025ac9dbe4e1e87",
-    "golden/inputs/v3-lorebook-secondary.json": "dac443f19aa00486",
+    "golden/inputs/v3-book-fields.json": "18f07503e2fff317",
+    "golden/inputs/v3-lorebook-decorators.json": "b6b9429a1dd98b5a",
+    "golden/inputs/v3-lorebook-ids.json": "369db9ba4d349a80",
+    "golden/inputs/v3-lorebook-locales.json": "a6d8b3dd4b1e0f43",
+    "golden/inputs/v3-lorebook-position.json": "814f41bcf0775336",
+    "golden/inputs/v3-lorebook-secondary.json": "52f7217d17fb1893",
     "golden/inputs/v3-minimal.json": "25805622b387eed2",
     "golden/inputs/v3-notes-multilingual.json": "457b3bb04d7944bd",
     "golden/inputs/v3-notes-with-locales.json": "89bdaab5ecd238db",
     "golden/inputs/v3-nulls-and-types.json": "ccb0fa9cc874a576",
     "golden/inputs/v3-placeholders.json": "8a82c0794aefd623",
-    "golden/inputs/v3-st-risu-extensions.json": "3f659ba332a4a296",
+    "golden/inputs/v3-st-risu-extensions.json": "1189b0dd601cb3ba",
     "golden/inputs/v3-tags-no-key.json": "6680fab01b190ad2",
     "golden/inputs/v3-tags.json": "1802ab738406b5d3",
     "golden/inputs/v3-talkativeness-bad.json": "be6e92e92a7b9e79",
     "golden/inputs/v31-keys.json": "a5f6863c80deb198",
-    "world-info/saltmarsh.json": "a6de235381d27088",
+    "world-info/saltmarsh.json": "c3710798321ae75e",
     "apps/agnai/character-attributes.json": "7727fd027f719414",
     "apps/agnai/character-boostyle.json": "6116dee994ba3545",
     "apps/agnai/character-sbf.json": "8b42e707cc4ccf03",
     "apps/agnai/character-text.json": "8fd02115aebe8e42",
-    "apps/agnai/character-wpp.json": "113053f7e72187cf",
-    "apps/agnai/memory-book.json": "43ae5ced0433b04d",
+    "apps/agnai/character-wpp.json": "0511b89234fc5930",
+    "apps/agnai/memory-book.json": "024680914b4d7eb4",
     "apps/agnai/textgen.json": "5c5b1724da6aab69",
-    "apps/risu/harbour-rules.json": "7b18b07542da7e75",
-    "apps/risu/saltmarsh-lore.json": "e8e267adf26f4869",
-    "apps/risu/tidewatch.module.charx": "44e98e60a886f854",
-    "apps/risu/tidewatch.risum": "78fd46a09c71ee9d",
-    "apps/voxta/harbour-export.zip#7c2e3a4f-0000-4000-8000-000000000003": "83d16f8ae854c9e3",
-    "apps/voxta/harbour-export.zip#6b1d2f3e-0000-4000-8000-000000000002": "39620137ea68c962",
-    "apps/voxta/harbour-export.zip#8d3f4b5a-0000-4000-8000-000000000004": "ef9b634d8f2fbe30",
-    "apps/voxta/harbour-export.zip#9e4a5c6b-0000-4000-8000-000000000005": "776090d167d18b2a",
-    "apps/voxta/harbour.voxpkg#6b1d2f3e-0000-4000-8000-000000000002": "f519d999498ae7ce",
-    "apps/voxta/harbour.voxpkg#7c2e3a4f-0000-4000-8000-000000000003": "26ca0b5f3c1a4bd0",
-    "apps/voxta/harbour.voxpkg#8d3f4b5a-0000-4000-8000-000000000004": "a8aaa95d66034435",
-    "apps/voxta/harbour.voxpkg#9e4a5c6b-0000-4000-8000-000000000005": "59cf1f1adfd21e3f",
+    "apps/risu/harbour-rules.json": "5d4e880ade0add66",
+    "apps/risu/saltmarsh-lore.json": "ac9dc2cc56b5906e",
+    "apps/risu/tidewatch.module.charx": "a670972529ad6ebb",
+    "apps/risu/tidewatch.risum": "70e98226e5d18101",
+    "apps/voxta/harbour-export.zip#7c2e3a4f-0000-4000-8000-000000000003": "f6f026a5c3293e2d",
+    "apps/voxta/harbour-export.zip#6b1d2f3e-0000-4000-8000-000000000002": "f00104945f453dbe",
+    "apps/voxta/harbour-export.zip#8d3f4b5a-0000-4000-8000-000000000004": "7929c070bfd47ecf",
+    "apps/voxta/harbour-export.zip#9e4a5c6b-0000-4000-8000-000000000005": "ef8eab1151818c77",
+    "apps/voxta/harbour.voxpkg#6b1d2f3e-0000-4000-8000-000000000002": "aab62e4ed044d9db",
+    "apps/voxta/harbour.voxpkg#7c2e3a4f-0000-4000-8000-000000000003": "43c925d42354f747",
+    "apps/voxta/harbour.voxpkg#8d3f4b5a-0000-4000-8000-000000000004": "1b7af9b99319dec9",
+    "apps/voxta/harbour.voxpkg#9e4a5c6b-0000-4000-8000-000000000005": "cb7bd7e1c81aa2c1",
   };
   const fixtures = new URL("../../../fixtures/", import.meta.url);
   const files = [

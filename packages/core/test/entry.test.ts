@@ -6,28 +6,28 @@ import { Recorder } from "../src/recorder.ts";
 import { clone, isObject, type Json, type JsonObject } from "../src/json.ts";
 
 const ctx = (over: Partial<EntryContext> = {}): EntryContext => ({
-  taken: new Set(), spoken: new Set(), n: 1, path: "/data/character_book/entries/0", rec: new Recorder(), fromV4: false, ...over,
+  newId: 0, path: "/data/character_book/entries/0", at: "/data/character_book/entries/0", rec: new Recorder(), fromV4: false, ...over,
 });
 
-describe("v4Entry matches card_v4.py", () => {
-  test("gathering, second keys with escapes, position", () => {
+describe("v4Entry follows §13.4", () => {
+  test("gathering, second keys with escapes; position adds no line beside the entry's own placement (step 3)", () => {
     const e = { keys: ["a", 1], content: "@@depth 3\n\n@@role system\nText", secondary_keys: ["x, y", "b\\c"], selective: true, position: "after_char" };
     expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
-      content: "@@depth 3\n@@role system\n@@additional_keys x\\, y,b\\\\c\n@@position after_char\n\nText",
-      enabled: true, extensions: {}, id: "entry-1", insertion_order: 0, keys: ["a"], use_regex: false,
+      content: "@@depth 3\n@@role system\n@@additional_keys x\\, y,b\\\\c\nText",
+      enabled: true, extensions: {}, id: 0, insertion_order: 0, keys: ["a"], use_regex: false,
     });
   });
-  test("@@end after @@depth, slug id, @@priority after body stays text", () => {
+  test("@@end after @@depth: the @@depth line becomes @@depth 0 where it stands (step 9); new id from step 2; @@priority after body stays text", () => {
     const e = { content: "@@depth 2\n@@end\nhi\n@@priority 4", comment: "Old Keep!" };
     expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
-      comment: "Old Keep!", content: "@@depth 0\n\nhi\n@@priority 4", enabled: true, extensions: {}, id: "old-keep",
+      comment: "Old Keep!", content: "@@depth 0\nhi\n@@priority 4", enabled: true, extensions: {}, id: 0,
       insertion_order: 0, keys: [], use_regex: false,
     });
   });
   test("@@end before @@depth, first @@priority wins, regex entry drops second keys", () => {
     const e = { content: "@@end\n@@depth 2\n@@priority 2.5\n@@priority 9\nbody", name: "N", secondary_keys: "a, b", selective: false, use_regex: true };
     expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
-      content: "@@depth 2\n\nbody", enabled: true, extensions: {}, id: "n", insertion_order: 0, keys: [], name: "N",
+      content: "@@depth 2\nbody", enabled: true, extensions: {}, id: 0, insertion_order: 0, keys: [], name: "N",
       priority: 2.5, use_regex: true,
     });
   });
@@ -36,21 +36,21 @@ describe("v4Entry matches card_v4.py", () => {
       content: "@@additional_keys z\nbody", secondary_keys: ["q"], selective: true, id: 5,
       extensions: { localizations: { fr: { content: "@@depth 1\n\n<BOT> fr", secondary_keys: ["fq"] } }, other: null },
     };
-    expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
-      content: "@@additional_keys q\n@@additional_keys z\n\nbody", enabled: true, extensions: { other: null }, id: 5,
+    expect(withoutOwn(v4Entry(e, ctx({ newId: undefined })))).toEqual({
+      content: "@@additional_keys q\n@@additional_keys z\nbody", enabled: true, extensions: { other: null }, id: 5,
       insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "{{char}} fr" } }, use_regex: false,
     });
   });
-  test("taken id gets a new one; placeholders", () => {
+  test("the id step 2 gave (book.ts); placeholders", () => {
     const e = { content: "plain <USER>", id: "a" };
-    expect(withoutOwn(v4Entry(e, ctx({ taken: new Set(["a"]), n: 7 })))).toEqual({
-      content: "plain {{user}}", enabled: true, extensions: {}, id: "entry-7", insertion_order: 0, keys: [], use_regex: false,
+    expect(withoutOwn(v4Entry(e, ctx({ newId: 7 })))).toEqual({
+      content: "plain {{user}}", enabled: true, extensions: {}, id: 7, insertion_order: 0, keys: [], use_regex: false,
     });
   });
   test("existing @@position wins; null and wrong-typed defaults", () => {
     const e = { content: "@@position before_char\nx", position: "before_char", enabled: null, insertion_order: true };
     expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
-      content: "@@position before_char\n\nx", enabled: true, extensions: {}, id: "entry-1", insertion_order: 0, keys: [], use_regex: false,
+      content: "@@position before_char\nx", enabled: true, extensions: {}, id: 0, insertion_order: 0, keys: [], use_regex: false,
     });
   });
 });
@@ -77,7 +77,7 @@ describe("losses are kept and recorded", () => {
     expect((a.extensions as JsonObject).ccedit).toEqual({ original: { "/secondary_keys": 7, "/selective": true } });
     const d = ctx();
     const b = v4Entry({ content: "x", secondary_keys: ["q", 3, null], selective: true }, d);
-    expect(b.content).toBe("@@additional_keys q\n\nx");
+    expect(b.content).toBe("@@additional_keys q\nx");
     expect((b.extensions as JsonObject).ccedit).toEqual({ original: { "/secondary_keys": [3, null] } });
     expect(d.rec.changes.filter((ch) => ch.kind === "loss")).toHaveLength(1);
   });
@@ -94,7 +94,12 @@ describe("losses are kept and recorded", () => {
       },
     });
     const losses = c.rec.changes.filter((ch) => ch.kind === "loss").map((ch) => ch.step);
-    expect(losses).toEqual(["lorebook.defaults", "lorebook.secondary-keys", "lorebook.position", "lorebook.risu-decorators"]);
+    // In the order of §13.4's steps: 1, 3, 5, 9.
+    expect(losses).toEqual(["lorebook.defaults", "lorebook.position", "lorebook.secondary-keys", "lorebook.risu-decorators"]);
+    expect(c.rec.sortedSpecLosses()).toEqual([
+      { pointer: "/data/character_book/entries/0/position", kind: "dropped", rule: "§13.4 step 3" },
+      { pointer: "/data/character_book/entries/0/secondary_keys", kind: "dropped", rule: "§13.4 step 5" },
+    ]);
   });
   test("input is not mutated", () => {
     const e = { keys: ["a"], content: "<BOT>", extensions: { localizations: { fr: { content: "x" } } } };
@@ -110,11 +115,14 @@ describe("fromV4", () => {
   });
   test("only reader duties and removed fields", () => {
     const e = { id: "x", keys: [], content: "@@end\n\n@@depth 2\n<BOT>", position: "before_char", extensions: { localizations: { a: 1 } } };
-    const out = withoutOwn(v4Entry(e, ctx({ fromV4: true })));
+    // The run is §9.1's (the leading @@end, a placement decorator), so the removed position adds no line (step 3).
+    const out = withoutOwn(v4Entry(e, ctx({ fromV4: true, newId: undefined })));
     expect(out).toEqual({
-      id: "x", keys: [], content: "@@end\n@@position before_char\n\n@@depth 2\n<BOT>", use_regex: false, enabled: true,
+      id: "x", keys: [], content: "@@end\n\n@@depth 2\n<BOT>", use_regex: false, enabled: true,
       insertion_order: 0, extensions: { localizations: { a: 1 } },
     });
+    const added = withoutOwn(v4Entry({ ...e, content: "@@scan_depth 2\n\n<BOT>" }, ctx({ fromV4: true, newId: undefined }))) as JsonObject;
+    expect(added.content).toBe("@@scan_depth 2\n@@position before_char\n\n<BOT>");
   });
 });
 
@@ -132,7 +140,8 @@ describe("convertBook", () => {
       entries: [{ keys: ["a"], content: "A", comment: "The Keep" }, { id: "the-keep", keys: ["b"], content: "B" }, "junk", { id: true, keys: [], content: "F", comment: "" }],
     };
     const out = convertBook(book, rec, "/data/character_book", false);
-    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual(["the-keep-2", "the-keep", "entry-3"]);
+    // Step 2: each new id counts up from the entry's place in the source list (the junk entry keeps its place).
+    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual([0, "the-keep", 3]);
     expect("name" in out).toBe(false);
     expect("scan_depth" in out).toBe(false);
     expect(out.token_budget).toBe(500);
@@ -145,16 +154,21 @@ describe("convertBook", () => {
     const rec = new Recorder();
     const out = convertBook({ entries: [{ id, keys: ["a"], content: "A", comment: "Keep" }] } as JsonObject, rec, "/data/character_book", false);
     const entry = (out.entries as JsonObject[])[0]!;
-    expect(entry.id).toBe("keep");
+    expect(entry.id).toBe(0);
     expect(((entry.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/id": id });
     const change = rec.changes.find((c) => c.step === "lorebook.ids")!;
-    expect([change.kind, change.path, change.before, change.after]).toEqual(["loss", "/data/character_book/entries/0/id", id, "keep"]);
+    expect([change.kind, change.path, change.before, change.after]).toEqual(["loss", "/data/character_book/entries/0/id", id, 0]);
   });
   test("a taken or missing id is renamed mechanically, with nothing to keep", () => {
     const rec = new Recorder();
     const out = convertBook({ entries: [{ id: "x", keys: [], content: "A" }, { id: "x", keys: [], content: "B", comment: "B" }, { keys: [], content: "C", comment: "C" }] } as JsonObject, rec, "/b", false);
-    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual(["x", "b", "c"]);
+    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual(["x", 1, 2]);
     expect(rec.changes.filter((c) => c.step === "lorebook.ids").map((c) => c.kind)).toEqual(["mechanical", "mechanical"]);
     expect((out.entries as JsonObject[]).every((e) => !("ccedit" in (e.extensions as JsonObject)))).toBe(true);
+  });
+  test("spec losses point into the source: a bare V2 lorebook's entries sit at /entries", () => {
+    const rec = new Recorder();
+    convertBook({ entries: ["junk", { id: 1, keys: [], content: "A", position: "x" }] } as JsonObject, rec, "/data", false, "");
+    expect(rec.sortedSpecLosses()).toEqual([{ pointer: "/entries/1/position", kind: "dropped", rule: "§13.4 step 3" }]);
   });
 });

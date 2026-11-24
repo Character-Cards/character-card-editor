@@ -86,7 +86,8 @@ describe("importFiles", () => {
     await ws.importFiles([{ name: "saltmarsh.json", bytes }]);
     const stored = await ws.card("id-1");
     expect(stored?.kind).toBe("lorebook");
-    expect(stored?.summary).toMatchObject({ kind: "lorebook", form: "st-world-info", errors: 0, pending: 5 });
+    // Four Appendix F judgements: the fifth entry's settings are §13.4 step 6's, a mechanical change.
+    expect(stored?.summary).toMatchObject({ kind: "lorebook", form: "st-world-info", errors: 0, pending: 4 });
   });
 
   test("a file already in the workspace is a duplicate, also within one batch", async () => {

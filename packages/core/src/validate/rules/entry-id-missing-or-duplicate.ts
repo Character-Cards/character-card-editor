@@ -34,8 +34,8 @@ export const entryIdMissingOrDuplicate: LintRule = {
     }
     return out.sort((a, b) => a.path.localeCompare(b.path, "en", { numeric: true }));
   },
-  /** Gives the entry a fresh id the way the lift does (§13.4 step 2): from its comment or name, else `entry-<n>`,
-   * unique among the book's ids. */
+  /** Gives the entry a fresh id from its comment or name, else `entry-<n>`, unique among the book's ids. (The lift's
+   * §13.4 step 2 gives a whole number from the entry's place instead; this fix names an entry a person is editing.) */
   fix(doc, kind, d) {
     const at = entriesAt(kind);
     const match = new RegExp(`^${pointer(...at)}/(\\d+)/id$`).exec(d.path);

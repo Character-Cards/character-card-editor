@@ -11,7 +11,8 @@ test("inspect reads SillyTavern World Info", async () => {
   const text = await cliKeeping([fixture], "inspect", fixture);
   expect(text.code).toBe(0);
   expect(text.out).toContain("form       st-world-info");
-  expect(text.out).toMatch(/5 judgements/);
+  // Four Appendix F judgements; one entry's settings are §13.4 step 6's (mechanical).
+  expect(text.out).toMatch(/4 judgements/);
   const json = await cliKeeping([fixture], "inspect", "--json", fixture);
   expect(JSON.parse(json.out)[0]).toMatchObject({ file: fixture, form: "st-world-info" });
 });
@@ -20,7 +21,7 @@ test("upgrade writes a V4 lorebook that validates and re-reads with nothing to c
   const w = await workspace();
   const skipped = await cliKeeping([fixture], "upgrade", fixture, "-o", w.outDir);
   expect(skipped.code).toBe(2);
-  expect(skipped.out + skipped.err).toMatch(/saltmarsh\.json: skipped, 5 judgements/);
+  expect(skipped.out + skipped.err).toMatch(/saltmarsh\.json: skipped, 4 judgements/);
   const r = await cliKeeping([fixture], "upgrade", fixture, "-o", w.outDir, "--guesses", "accept");
   expect(r.code).toBe(0);
   const out = join(w.outDir, "saltmarsh.v4.json");
@@ -38,6 +39,11 @@ test("upgrade writes a V4 lorebook that validates and re-reads with nothing to c
 
 test("inspect says losses, not losss", async () => {
   const text = await cliKeeping([fixture], "inspect", fixture);
-  expect(text.out).toMatch(/\d+ losses/);
+  // One loss (§13.4 step 3: an at-depth entry's position field, removed with no line), so the singular.
+  expect(text.out).toMatch(/\b1 loss\b/);
+  const many = fileURLToPath(new URL("../../../fixtures/golden/inputs/v3-lorebook-ids.json", import.meta.url));
+  const other = await cliKeeping([many], "inspect", many);
+  expect(other.out).toMatch(/\d+ losses/);
+  expect(other.out).not.toContain("losss");
   expect(text.out).not.toContain("losss");
 });

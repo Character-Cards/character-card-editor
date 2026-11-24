@@ -4,7 +4,7 @@ import {
   decoratorName, decoratorValue, gatherV3, joinContent, joinList, splitList, splitV4, withoutDecorators,
 } from "../src/decorators.ts";
 
-describe("gatherV3 + joinContent (card_v4.py v4_entry)", () => {
+describe("gatherV3 + joinContent (§13.4 step 8: what follows the run is kept as it was)", () => {
   test.each([[" "], ["\n\t"], ["  \n  "]])("whitespace-only content %j with no decorators is kept whole (every V3 entry, Voxta, Agnai and RisuAI alike)", (content) => {
     expect(gatherV3(content)).toEqual({ run: [], body: content });
   });
@@ -13,10 +13,12 @@ describe("gatherV3 + joinContent (card_v4.py v4_entry)", () => {
     return joinContent(run, body);
   };
   test.each([
-    ["@@depth 2\n\n@@role system\nText\n@@scan_depth 3", "@@depth 2\n@@role system\n\nText\n@@scan_depth 3"],
-    ["\n\n@@activate\n@@@dont_activate\n  \nbody  ", "@@activate\n@@@dont_activate\n\nbody  "],
-    ["@@depth 1   \r\nbody", "@@depth 1\n\nbody"],
+    ["@@depth 2\n\n@@role system\nText\n@@scan_depth 3", "@@depth 2\n@@role system\nText\n@@scan_depth 3"],
+    ["\n\n@@activate\n@@@dont_activate\n  \nbody  ", "@@activate\n@@@dont_activate\n  \nbody  "],
+    ["@@depth 1   \r\nbody", "@@depth 1\nbody"],
     ["@@depth 3", "@@depth 3"],
+    ["@@depth 3\n", "@@depth 3\n"],
+    ["@@depth 3\n\nText", "@@depth 3\n\nText"],
     ["plain text", "plain text"],
     ["x\n@@depth 2", "x\n@@depth 2"],
   ])("%j", (input, expected) => expect(roundTrip(input)).toBe(expected));

@@ -59,7 +59,7 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObj
     rec.add({ step: "label", kind: "mechanical", path: "/spec", before: src.spec ?? null, after: "lorebook_v4", specRef: "§8, §13.4",
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
-  const data = convertBook(book, rec, "/data", form === "lorebook-v4");
+  const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "");
   if (wrapped) keepTopLevel(src, data, rec);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
 }

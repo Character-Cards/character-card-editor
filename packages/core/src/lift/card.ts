@@ -271,9 +271,10 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder)
   }
 }
 
-function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean): void {
+/** `base` is where the card's data sits in the source file ("/data", or "" for a V1 card), for spec losses. */
+function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data"): void {
   const book = data.character_book;
-  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4);
+  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4, `${base}/character_book`);
   else if (book !== undefined) {
     keep(data, "/character_book", book);
     delete data.character_book;
@@ -403,7 +404,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   const info = ext.asset_info;
   delete ext.asset_info;
   placeAssetInfo(data, info, rec);
-  convertCardBook(data, rec, false);
+  convertCardBook(data, rec, false, base);
 
   rewritePlaceholders(data, locales, rec);
   return { spec: "chara_card_v4", spec_version: "4.0", data };

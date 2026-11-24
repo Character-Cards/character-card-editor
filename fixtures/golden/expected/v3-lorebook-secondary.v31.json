@@ -9,23 +9,23 @@
           "keys": [
             "k"
           ],
-          "content": "@@additional_keys tower\\, old,back\\\\slash\n\nx",
+          "content": "@@additional_keys tower\\, old,back\\\\slash\nx",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-1"
+          "id": 0
         },
         {
           "keys": [
             "k"
           ],
-          "content": "@@additional_keys a,b\n\ny",
+          "content": "@@additional_keys a,b\ny",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-2"
+          "id": 1
         },
         {
           "keys": [
@@ -36,29 +36,29 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-3"
+          "id": 2
         },
         {
           "keys": [
             "/k/"
           ],
-          "content": "r",
-          "use_regex": true,
+          "content": "@@additional_keys q\nr",
+          "use_regex": false,
           "extensions": {},
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-4"
+          "id": 3
         },
         {
           "keys": [
             "k"
           ],
-          "content": "@@additional_keys first\n@@additional_keys z\n\nbody",
+          "content": "@@additional_keys first\n@@additional_keys z\nbody",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-5"
+          "id": 4
         },
         {
           "keys": [
@@ -69,7 +69,7 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-6"
+          "id": 5
         }
       ],
       "extensions": {}

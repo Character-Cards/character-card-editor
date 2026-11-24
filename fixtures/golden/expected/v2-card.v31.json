@@ -11,12 +11,12 @@
           "keys": [
             "x"
           ],
-          "content": "@@position after_char\n\nlore",
+          "content": "@@position after_char\nlore",
           "enabled": true,
           "insertion_order": 10,
           "extensions": {},
           "use_regex": false,
-          "id": "entry-1"
+          "id": 0
         }
       ],
       "extensions": {}

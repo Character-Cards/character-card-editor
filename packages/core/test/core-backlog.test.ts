@@ -258,9 +258,10 @@ describe("7. World Info edge cases (tests of today's behaviour)", () => {
   test("entries without uid whose keys collide (7 and 007) are renamed and recorded", () => {
     const { doc, report } = liftJson({ entries: { 7: { key: ["a"], content: "x" }, "007": { key: ["b"], content: "y" } } }, { fileName: "w.json" });
     const entries = (doc.data as JsonObject).entries as JsonObject[];
-    expect(entries.map((e) => [e.id, e.keys])).toEqual([[7, ["b"]], ["entry-2", ["a"]]]);
+    // §13.4 step 2: the second entry with id 7 gets its place in the list, 1.
+    expect(entries.map((e) => [e.id, e.keys])).toEqual([[7, ["b"]], [1, ["a"]]]);
     expect(report.changes.filter((c) => c.step === "lorebook.ids").map((c) => [c.path, c.before, c.after, c.message])).toEqual([
-      ["/data/entries/1/id", 7, "entry-2", "The entry's id was taken, and it was given a new one."],
+      ["/data/entries/1/id", 7, 1, "An earlier entry has this id, so the entry was given a new one."],
     ]);
   });
   test("a V1-like object with a string name and an empty entries object is World Info, losing nothing", () => {

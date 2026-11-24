@@ -263,14 +263,15 @@ describe("memory book", () => {
     expect(validate(doc, "lorebook").filter((d) => d.severity === "error")).toEqual([]);
     const entries = dataOf(doc).entries as JsonObject[];
     expect(entries.map((e) => [e.id, e.comment, e.enabled, e.insertion_order, e.priority])).toEqual([
-      ["the-shrine", "The Shrine", true, 5, 10], [7, "The village below", true, 3, 0], ["old-road", "Old Road", false, 1, 0],
+      [0, "The Shrine", true, 5, 10], [7, "The village below", true, 3, 0], [2, "Old Road", false, 1, 0],
     ]);
     expect(entries[0]!.content).toBe("The shrine sits above the village. {{char}} tends its lantern.");
-    expect(entries[1]!.content).toBe("@@exclude_keys market\n@@position after_char\n@@probability 40\n@@no_recursive_search\n\nThe village trades in lamp oil.");
+    expect(entries[1]!.content).toBe("@@position after_char\n@@exclude_keys market\n@@probability 40\n@@no_recursive_search\nThe village trades in lamp oil.");
     expect(report.changes[0]).toMatchObject({ step: "agnai-memory", kind: "mechanical", message: "Read as an Agnai memory book" });
     expect(report.changes.filter((c) => c.kind === "judgement").map((c) => [c.step, c.path])).toEqual([["appendix-f.sillytavern-entry", "/data/entries/1"]]);
     const plain = applyGuesses(doc, report, "reject");
-    expect((dataOf(plain).entries as JsonObject[])[1]!.content).toBe("@@additional_keys market\n@@position after_char\n\nThe village trades in lamp oil.");
+    // selectiveLogic 2 and the probability are §13.4 steps 5 and 6 now; only exclude_recursion is Appendix F's.
+    expect((dataOf(plain).entries as JsonObject[])[1]!.content).toBe("@@position after_char\n@@exclude_keys market\n@@probability 40\nThe village trades in lamp oil.");
   });
   test("the book's own extensions are kept; its own extensions.agnai object is merged, anything else kept aside", () => {
     const merged = agnaiMemoryAsV2({ kind: "memory", entries: [], extensions: { st: 1, agnai: { mine: 2, kind: "old" } } }, new Recorder());

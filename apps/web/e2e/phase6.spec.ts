@@ -29,7 +29,8 @@ test("a SillyTavern World Info file is listed as a lorebook read from st-world-i
   await importFiles(page, [{ name: "saltmarsh.json", mimeType: "application/json", buffer }], []);
   const row = cardList(page).getByRole("button").filter({ hasText: "st-world-info → V4 · lorebook" });
   await expect(row).toHaveCount(1);
-  await expect(row.getByText("5 to review")).toBeVisible();
+  // Four Appendix F judgements; one entry's settings are §13.4 step 6's (mechanical).
+  await expect(row.getByText("4 to review")).toBeVisible();
   await expect(row.getByText(/error/)).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Source form" }).locator("option", { hasText: "st-world-info" })).toHaveCount(1);
   expect(errors).toEqual([]);

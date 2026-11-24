@@ -198,11 +198,12 @@ describe("the lifted fixtures", () => {
   test("the lorebook: the existing steps take over (ids, @@end, second keys)", () => {
     const { doc, report } = liftJson(jsonOf("saltmarsh-lore.json"), { fileName: "saltmarsh-lore.json" });
     const entries = entriesOf(doc);
-    expect(entries.map((e) => e.id)).toEqual(["places", "harbour", "lighthouse", "lighthouse-at-night", "tide-tables", "smugglers"]);
-    expect(entries[2]!.content).toBe("@@additional_keys storm,gale\n\nThe lighthouse keeper is {{char}}'s aunt.");
-    expect(entries[4]!.content).toBe("@@depth 0\n\nHigh tide is at noon.");
-    expect(report.changes).toContainEqual(expect.objectContaining({ step: "lorebook.ids", path: "/data/entries/3/id", before: "lighthouse", after: "lighthouse-at-night",
-      message: "The entry's id was taken, and it was given a new one." }));
+    // §13.4 step 2: a new id is the entry's place in the list (or the first free number above it).
+    expect(entries.map((e) => e.id)).toEqual([0, "harbour", "lighthouse", 3, 4, 5]);
+    expect(entries[2]!.content).toBe("@@additional_keys storm,gale\nThe lighthouse keeper is {{char}}'s aunt.");
+    expect(entries[4]!.content).toBe("@@depth 0\nHigh tide is at noon.");
+    expect(report.changes).toContainEqual(expect.objectContaining({ step: "lorebook.ids", path: "/data/entries/3/id", before: "lighthouse", after: 3,
+      message: "An earlier entry has this id, so the entry was given a new one." }));
     expect(extOf(entries[3]!).risu_child_of).toBe("lighthouse");
   });
   test("a module's own type key is kept, not written over risuai.type", () => {
@@ -272,7 +273,8 @@ describe("nothing lost (property)", () => {
             case "content": return typeof e.content === "string" && e.content.endsWith(v as string);
             case "alwaysActive": return e.constant === (v === true || raw.mode === "constant");
             case "insertorder": return e.insertion_order === v;
-            case "useRegex": return e.use_regex === v;
+            // §13.4 step 4 turns use_regex off when a key isn't /pattern/flags (a recorded change).
+            case "useRegex": return e.use_regex === v || recorded("lorebook.use-regex");
             case "secondkey": case "selective": return recorded("lorebook.secondary-keys") || /@@additional_keys/.test(e.content as string);
             case "id": return e.id === v || recorded("lorebook.ids");
             case "loreCache": return recorded("risu-lorebook");

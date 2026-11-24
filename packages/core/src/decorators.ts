@@ -14,16 +14,34 @@ export function decoratorValue(line: string): string | undefined {
   return DECORATOR.exec(line)?.[2];
 }
 
-/** §13.4 step 6 (V3 reading, as card_v4.py v4_entry): the `@@` lines before the first other non-empty line,
- * each with trailing whitespace removed; the body is everything from that line on. */
-export function gatherV3(content: string): ContentParts {
+/** A content split at its run of decorators: `body` is the text after the separator that ends the run's last line,
+ * exactly as it was, or null when nothing follows (no line break after the run, or an empty content). */
+export interface RunParts {
+  run: string[];
+  body: string | null;
+}
+
+/** §13.4 step 8 (V3 reading): the lines starting with `@@` before the first other line that isn't empty, each with
+ * trailing whitespace removed; empty lines before and between them are dropped, and what follows the last of them is
+ * kept as it was. Without such lines the whole content is the body. */
+export function gatherV3(content: string): RunParts {
   const lines = content.split("\n");
-  let first = lines.findIndex((l) => l.trim() !== "" && !l.startsWith("@@"));
-  // Whitespace-only content with no decorators is kept as it is: there is no text to find, and nothing is dropped.
-  if (first < 0 && !lines.some((l) => l.startsWith("@@"))) return { run: [], body: content };
-  if (first < 0) first = lines.length;
-  const run = lines.slice(0, first).filter((l) => l.startsWith("@@")).map((l) => l.replace(/\s+$/u, ""));
-  return { run, body: lines.slice(first).join("\n") };
+  const first = lines.findIndex((l) => l.trim() !== "" && !l.startsWith("@@"));
+  const end = first < 0 ? lines.length : first;
+  let last = -1;
+  for (let i = 0; i < end; i++) if (lines[i]!.startsWith("@@")) last = i;
+  if (last < 0) return { run: [], body: content === "" ? null : content };
+  const run = lines.slice(0, end).filter((l) => l.startsWith("@@")).map((l) => l.replace(/\s+$/u, ""));
+  return { run, body: last + 1 < lines.length ? lines.slice(last + 1).join("\n") : null };
+}
+
+/** The unbroken run of `@@` lines at the very start of a V4 content, and exactly what follows it (as gatherV3). */
+export function leadingRun(content: string): RunParts {
+  const lines = content.split("\n");
+  let i = 0;
+  while (i < lines.length && lines[i]!.startsWith("@@")) i++;
+  if (i === 0) return { run: [], body: content === "" ? null : content };
+  return { run: lines.slice(0, i), body: i < lines.length ? lines.slice(i).join("\n") : null };
 }
 
 /** §9.1 (V4 reading): the unbroken run of `@@` lines at the very start, then any empty lines after it. */
@@ -36,10 +54,10 @@ export function splitV4(content: string): ContentParts {
   return { run: lines.slice(0, i), body: lines.slice(j).join("\n") };
 }
 
-/** The content card_v4.py writes: the run, a blank line when there is body text, then the body. */
-export function joinContent(run: readonly string[], body: string): string {
-  if (run.length === 0) return body;
-  return run.join("\n") + (body.trim() !== "" ? "\n\n" : "") + body.replace(/^\n+/, "");
+/** §13.4 step 8: the run at the start, then what followed it, unchanged (no blank line is added). */
+export function joinContent(run: readonly string[], body: string | null): string {
+  if (run.length === 0) return body ?? "";
+  return run.join("\n") + (body === null ? "" : `\n${body}`);
 }
 
 /** without_decorators: a translated content without its leading run and the empty lines after it (§8.6). */

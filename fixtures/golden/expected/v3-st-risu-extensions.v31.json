@@ -9,7 +9,7 @@
           "keys": [
             "gate"
           ],
-          "content": "The gate",
+          "content": "@@depth 3\n@@role system\n@@probability 80\nThe gate",
           "extensions": {
             "position": 4,
             "depth": 3,
@@ -25,7 +25,7 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-1"
+          "id": 0
         }
       ],
       "extensions": {

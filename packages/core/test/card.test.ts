@@ -17,7 +17,7 @@ const sample = {
   },
 };
 
-describe("v3 → v4 (card_v4.py parity)", () => {
+describe("v3 → v4 (§13)", () => {
   const { doc, report } = liftJson(sample);
   test("document", () => {
     expect(withoutOwn(doc)).toEqual({
@@ -26,9 +26,10 @@ describe("v3 → v4 (card_v4.py parity)", () => {
         name: "A", tags: ["NSFW", "male pov"], description: "{{char}} meets {{user}}",
         character_book: {
           entries: [
-            { keys: ["k"], content: "@@additional_keys a,b\\\\\\\\,c\n@@position before_char\n\nx\n@@depth 2", comment: "The Keep",
-              use_regex: false, enabled: true, insertion_order: 0, extensions: {}, id: "the-keep-2" },
-            { id: "the-keep", keys: [], content: "@@depth 0\n\nhi", use_regex: false, enabled: true, insertion_order: 0, extensions: {} },
+            // §13.4: the lines of steps 3 and 5 in that order (step 8), no blank line added; a new id from step 2.
+            { keys: ["k"], content: "@@position before_char\n@@additional_keys a,b\\\\\\\\,c\nx\n@@depth 2", comment: "The Keep",
+              use_regex: false, enabled: true, insertion_order: 0, extensions: {}, id: 0 },
+            { id: "the-keep", keys: [], content: "@@depth 0\nhi", use_regex: false, enabled: true, insertion_order: 0, extensions: {} },
           ],
           extensions: {},
         },
@@ -120,7 +121,7 @@ describe("v4 reader duties", () => {
   test("decorators and placeholders left as written; removed forms converted", () => {
     const entry = ((data.character_book as JsonObject).entries as JsonObject[])[0]!;
     expect(entry.content).toBe("@@end\n<BOT>");
-    expect(entry.id).toBe("entry-1");
+    expect(entry.id).toBe(0);
     expect((data.assets as JsonObject[])[0]!.type).toBe("inline");
     expect("creator_notes_multilingual" in data).toBe(false);
     expect(report.changes.some((c) => c.kind === "info" && c.step === "version")).toBe(true);
@@ -129,7 +130,7 @@ describe("v4 reader duties", () => {
 
 describe("lorebook files", () => {
   const entry = { keys: ["a"], content: "<BOT>", secondary_keys: ["b"], selective: true };
-  const expected = { keys: ["a"], content: "@@additional_keys b\n\n{{char}}", use_regex: false, enabled: true, insertion_order: 0, extensions: {}, id: "entry-1" };
+  const expected = { keys: ["a"], content: "@@additional_keys b\n{{char}}", use_regex: false, enabled: true, insertion_order: 0, extensions: {}, id: 0 };
   test.each([
     [{ spec: "lorebook_v3", data: { entries: [entry] } }, {}],
     [{ entries: [entry], name: "Book" }, { name: "Book" }],

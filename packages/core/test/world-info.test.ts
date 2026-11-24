@@ -164,28 +164,30 @@ describe("the lifted fixture", () => {
       [3, "Harbour", true, 80, false],
       [4, "Smugglers (unused)", false, 100, undefined],
     ]);
+    // §13.4 step 8: the lines of steps 3, 5 and 6 in that order, then Appendix F's; no blank line added.
     expect(entries.map((e) => e.content)).toEqual([
-      "@@exclude_keys night\n@@position before_char\n@@no_recursive_search\n\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.",
-      "@@depth 2\n@@role user\n@@probability 40\n@@match_full_word\n\nMira keeps the toll house and knows every boat by its sail.",
-      "@@position after_char\n@@unrecursive\n@@activate_only_after 3\n\nThe old road crosses the marsh on a stone causeway. At high tide {{user}} must wait at the toll house.",
-      "@@additional_keys ship\n@@additional_keys boat\n@@match_partial_word\n\nThe harbour silts up every spring; only flat-bottomed boats can reach the quay.",
+      "@@position before_char\n@@exclude_keys night\n@@no_recursive_search\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.",
+      "@@depth 2\n@@role user\n@@probability 40\n@@match_full_word\nMira keeps the toll house and knows every boat by its sail.",
+      "@@position after_char\n@@unrecursive\n@@activate_only_after 3\nThe old road crosses the marsh on a stone causeway. At high tide {{user}} must wait at the toll house.",
+      "@@additional_keys ship\n@@additional_keys boat\n@@match_partial_word\nThe harbour silts up every spring; only flat-bottomed boats can reach the quay.",
       "Nobody in Saltmarsh admits to knowing the smugglers.",
     ]);
     expect(extOf(entries[4]!)).toMatchObject({ position: 7, outlet_name: "rumours", ignore_budget: true, character_filter: { isExclude: true, names: ["Mira"], tags: [] } });
     expect(extOf(doc.data as JsonObject)).toEqual({ originalData: fixture().originalData! });
   });
-  test("the change record: world-info first, one Appendix F judgement per changed entry", () => {
+  test("the change record: world-info first, one Appendix F judgement per entry it changes (Mira's settings are §13.4 step 6's)", () => {
     const { report } = liftJson(fixture());
     expect(report.changes[0]).toMatchObject({ step: "world-info", kind: "mechanical" });
     expect(report.changes.filter((c) => c.step === "world-info")).toHaveLength(2);
     const f = report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry");
-    expect(f.map((c) => [c.kind, c.path])).toEqual([0, 1, 2, 3, 4].map((i) => ["judgement", `/data/entries/${i}`]));
-    expect(f[4]!.message).toMatch(/extensions.position 7 has no V4 equivalent/);
+    expect(f.map((c) => [c.kind, c.path])).toEqual([0, 2, 3, 4].map((i) => ["judgement", `/data/entries/${i}`]));
+    expect(f[3]!.message).toMatch(/extensions.position 7 has no V4 equivalent/);
+    expect(report.changes.find((c) => c.step === "lorebook.st-settings" && c.path === "/data/entries/1/content")).toMatchObject({ kind: "mechanical", specRef: "§13.4 step 6" });
   });
   test("rejecting the Appendix F judgements gives the plain §13 conversion", () => {
     const { doc, report } = liftJson(fixture());
     const plain = applyGuesses(doc, report, "reject");
-    expect(entriesOf(plain)[0]!.content).toBe("@@additional_keys night\n@@position before_char\n\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.");
+    expect(entriesOf(plain)[0]!.content).toBe("@@position before_char\n@@exclude_keys night\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.");
     expect(liftJson(fixture(), { extras: false }).doc).toEqual(plain);
   });
 });

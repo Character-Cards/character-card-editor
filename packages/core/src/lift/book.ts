@@ -1,12 +1,12 @@
-import { clone, dictOf, isIdLike, isObject, listed, own, withoutNulls, type JsonObject } from "../json.ts";
+import { clone, dictOf, isObject, listed, own, withoutNulls, type JsonObject } from "../json.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
-import { v4Entry } from "./entry.ts";
+import { entryIds, v4Entry } from "./entry.ts";
 
 const BOOK_FIELDS = ["name", "description", "scan_depth", "token_budget", "recursive_scanning", "localizations"];
 
-/** A V3 (or V4) lorebook converted entry by entry (card_v4.py:333-345). `path` points at the book. Returns a new
- * object. */
-export function convertBook(source: JsonObject, rec: Recorder, path: string, fromV4: boolean): JsonObject {
+/** A V3 (or V4) lorebook converted entry by entry (§13.4). `path` points at the book in the V4 document, `at` in the
+ * source (for spec losses). Returns a new object. */
+export function convertBook(source: JsonObject, rec: Recorder, path: string, fromV4: boolean, at: string = path): JsonObject {
   const book: JsonObject = { ...source };
   const ext0 = book.extensions;
   book.extensions = isObject(ext0) ? clone(ext0) : {};
@@ -16,7 +16,8 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
       message: "This lorebook's extensions weren't an object and were read as empty." });
   }
   const raw = listed(book.entries);
-  const rows = raw.filter(isObject);
+  // Each object entry with its place in the source list.
+  const rows = raw.flatMap((e, place) => (isObject(e) ? [{ e, place }] : []));
   if (rows.length !== raw.length) {
     const dropped = raw.filter((e) => !isObject(e));
     raw.forEach((e, i) => {
@@ -25,9 +26,9 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/entries`, before: dropped, after: undefined, specRef: "§8.2",
       message: `${dropped.length} lorebook entries weren't objects and were left out.` });
   }
-  const spoken = new Set(rows.flatMap((e) => (isIdLike(e.id) ? [String(e.id)] : [])));
-  const taken = new Set<string>();
-  book.entries = rows.map((e, i) => v4Entry(e, { taken, spoken, n: i + 1, path: `${path}/entries/${i}`, rec, fromV4 }));
+  const ids = entryIds(rows.map(({ e, place }) => ({ id: e.id, place })));
+  book.entries = rows.map(({ e, place }, i) =>
+    v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4 }));
   for (const key of BOOK_FIELDS) {
     if (!(key in book)) continue;
     const v = book[key]!;

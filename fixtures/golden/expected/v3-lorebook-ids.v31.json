@@ -15,7 +15,7 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "the-keep-2"
+          "id": 0
         },
         {
           "id": "the-keep",
@@ -38,7 +38,7 @@
           "insertion_order": 0
         },
         {
-          "id": "dup",
+          "id": 3,
           "keys": [],
           "content": "D",
           "name": "Dup",
@@ -54,10 +54,10 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-5"
+          "id": 4
         },
         {
-          "id": "entry-6",
+          "id": 6,
           "keys": [],
           "content": "F",
           "comment": "",

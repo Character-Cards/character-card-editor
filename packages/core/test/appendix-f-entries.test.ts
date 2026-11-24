@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { liftJson } from "../src/lift/lift.ts";
 import type { JsonObject } from "../src/json.ts";
+import type { UpgradeReport } from "../src/model.ts";
 import { applyGuesses } from "../src/lift/file.ts";
 import { expectDisjointJudgements } from "./helpers/judgements.ts";
 
@@ -11,17 +12,22 @@ const card = (...entries: JsonObject[]) => ({
 const entriesOf = (doc: JsonObject) =>
   ((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[];
 const contents = (doc: JsonObject) => entriesOf(doc).map((e) => e.content);
+const judgements = (report: UpgradeReport) =>
+  report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry" && c.kind === "judgement");
 
-describe("selectiveLogic", () => {
+// selectiveLogic is §13.4 step 5 now: a mechanical change of the base conversion, not an Appendix F judgement.
+describe("selectiveLogic (§13.4 step 5, mechanical with extras on)", () => {
   test.each([
-    [0, "@@additional_keys a,b\n\nlore"],
-    [1, "@@exclude_keys_all a,b\n\nlore"],
-    [2, "@@exclude_keys a,b\n\nlore"],
-    [3, "@@additional_keys a\n@@additional_keys b\n\nlore"],
+    [0, "@@additional_keys a,b\nlore"],
+    [1, "@@exclude_keys_all a,b\nlore"],
+    [2, "@@exclude_keys a,b\nlore"],
+    [3, "@@additional_keys a\n@@additional_keys b\nlore"],
   ])("logic %i", (logic, expected) => {
     const input = card({ content: "lore", secondary_keys: ["a", "b"], selective: true, extensions: { selectiveLogic: logic } });
-    const { doc } = liftJson(input);
+    const { doc, report } = liftJson(input);
     expect(contents(doc)).toEqual([expected]);
+    expect(judgements(report)).toEqual([]);
+    expect(report.changes.find((c) => c.step === "lorebook.secondary-keys")).toMatchObject({ kind: "mechanical", specRef: "§13.4 step 5" });
   });
   test("logic 1 moves a locale's second keys out", () => {
     const input = card({
@@ -46,13 +52,16 @@ describe("selectiveLogic", () => {
 });
 
 describe("placement", () => {
-  test("extensions.position 4 wins over the field", () => {
-    const { doc } = liftJson(card({ content: "lore", position: "before_char", extensions: { position: 4, depth: 2, role: 1 } }));
-    expect(contents(doc)).toEqual(["@@depth 2\n@@role user\n\nlore"]);
+  test("extensions.position 4 wins over the field: §13.4 steps 3 and 6, mechanical with extras on", () => {
+    const { doc, report } = liftJson(card({ content: "lore", position: "before_char", extensions: { position: 4, depth: 2, role: 1 } }));
+    expect(contents(doc)).toEqual(["@@depth 2\n@@role user\nlore"]);
+    expect(judgements(report)).toEqual([]);
+    expect(report.changes.find((c) => c.step === "lorebook.st-settings")).toMatchObject({ kind: "mechanical", specRef: "§13.4 step 6" });
   });
-  test("extensions.position 0 and defaults for 4", () => {
-    const { doc } = liftJson(card({ content: "a", extensions: { position: 0 } }, { content: "b", extensions: { position: 4 } }));
-    expect(contents(doc)).toEqual(["@@position before_char\n\na", "@@depth 4\n@@role system\n\nb"]);
+  test("extensions.position 0 is still a judgement; the defaults for 4 are step 6's", () => {
+    const { doc, report } = liftJson(card({ content: "a", extensions: { position: 0 } }, { content: "b", extensions: { position: 4 } }));
+    expect(contents(doc)).toEqual(["@@position before_char\na", "@@depth 4\n@@role system\nb"]);
+    expect(judgements(report).map((c) => c.path)).toEqual(["/data/character_book/entries/0"]);
   });
   test("no equivalent removes the field's line", () => {
     const { doc, report } = liftJson(card({ content: "a", position: "after_char", extensions: { position: 2 } }));
@@ -61,28 +70,34 @@ describe("placement", () => {
   });
   test("a non-standard field reads as after_char", () => {
     const { doc } = liftJson(card({ content: "a", position: 1 }, { content: "b", position: "" }, { content: "c", position: "3" }));
-    expect(contents(doc)).toEqual(["@@position after_char\n\na", "@@position after_char\n\nb", "@@position after_char\n\nc"]);
+    expect(contents(doc)).toEqual(["@@position after_char\na", "@@position after_char\nb", "@@position after_char\nc"]);
   });
   test("the author's own placement wins", () => {
     const { doc } = liftJson(card({ content: "@@depth 1\na", extensions: { position: 0 } }));
-    expect(contents(doc)).toEqual(["@@depth 1\n\na"]);
+    expect(contents(doc)).toEqual(["@@depth 1\na"]);
   });
 });
 
-test("other settings", () => {
-  const { doc } = liftJson(card({
+test("other settings: probability and word matching are §13.4 step 6's (mechanical); recursion and delay stay Appendix F judgements", () => {
+  const { doc, report } = liftJson(card({
     content: "lore",
     extensions: { useProbability: true, probability: 40, exclude_recursion: true, prevent_recursion: true, match_whole_words: false, delay: 3 },
   }));
-  expect(contents(doc)).toEqual(["@@probability 40\n@@no_recursive_search\n@@unrecursive\n@@match_partial_word\n@@activate_only_after 3\n\nlore"]);
+  expect(contents(doc)).toEqual(["@@probability 40\n@@match_partial_word\n@@no_recursive_search\n@@unrecursive\n@@activate_only_after 3\nlore"]);
+  expect(report.changes.find((c) => c.step === "lorebook.st-settings" && c.kind === "mechanical")!.after).toEqual(["@@probability 40", "@@match_partial_word"]);
+  const [j, ...more] = judgements(report);
+  expect(more).toEqual([]);
+  expect(j!.before).toBe("@@probability 40\n@@match_partial_word\nlore");
+  expect(j!.message).toBe("SillyTavern's settings of this entry were read: exclude_recursion became @@no_recursive_search; prevent_recursion became @@unrecursive; delay became @@activate_only_after 3.");
 });
 
-test("a decorator the entry already has is not added again", () => {
-  const { doc } = liftJson(card({
+test("a decorator the entry already has is not added again (§13.4 step 6: the entry's own line wins)", () => {
+  const { doc, report } = liftJson(card({
     content: "@@probability 10\n@@match_full_word\nlore",
     extensions: { useProbability: true, probability: 40, match_whole_words: false },
   }));
-  expect(contents(doc)).toEqual(["@@probability 10\n@@match_full_word\n\nlore"]);
+  expect(contents(doc)).toEqual(["@@probability 10\n@@match_full_word\nlore"]);
+  expect(judgements(report)).toEqual([]);
 });
 
 test("rejecting every judgement gives the §13 result; judgements are disjoint", () => {
@@ -98,7 +113,7 @@ test("rejecting every judgement gives the §13 result; judgements are disjoint",
   expect(applyGuesses(on.doc, on.report, "reject")).toEqual(off.doc);
 });
 
-describe("agreeing settings record nothing but the derived record (phase 8 §2)", () => {
+describe("agreeing settings record nothing but the derived record (phase 8 §2), which the base path makes too", () => {
   test.each([
     ["position before_char with extensions.position 0", { content: "a", position: "before_char", extensions: { position: 0 } }, ["decorators"]],
     ["position after_char with extensions.position 1", { content: "a", position: "after_char", extensions: { position: 1 } }, ["decorators"]],
@@ -108,7 +123,6 @@ describe("agreeing settings record nothing but the derived record (phase 8 §2)"
     const off = liftJson(card(entry as JsonObject), { extras: false });
     const ext = entriesOf(on.doc)[0]!.extensions as JsonObject;
     expect((ext.ccedit as JsonObject | undefined)?.derived).toEqual(derived);
-    delete ext.ccedit;
     expect(on.doc).toEqual(off.doc);
     expect(on.report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry")).toEqual([]);
   });
@@ -135,10 +149,10 @@ describe("kept locale keys", () => {
   });
 });
 
-test("an existing @@role is named in the message and the judgement owns only what it changed", () => {
-  const { report } = liftJson(card({ content: "@@role user\nl", extensions: { position: 4 } }));
-  const j = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry")!;
-  expect(j.message).toMatch(/@@depth 4 \(the entry's own @@role stays\)/);
+test("an existing @@role: §13.4 step 6 adds only @@depth, mechanically, and nothing is derived", () => {
+  const { doc, report } = liftJson(card({ content: "@@role user\nl", extensions: { position: 4 } }));
+  expect(contents(doc)).toEqual(["@@role user\n@@depth 4\nl"]);
+  expect(judgements(report)).toEqual([]);
   // the author's own @@role overrides the fields, so nothing is derived and no record is made (phase 8 §2)
-  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content"]);
+  expect((entriesOf(doc)[0]!.extensions as JsonObject).ccedit).toBeUndefined();
 });

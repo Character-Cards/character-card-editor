@@ -7,40 +7,30 @@
       "entries": [
         {
           "keys": [],
-          "content": "@@depth 2\n@@role system\n\nText\n@@scan_depth 3",
+          "content": "@@depth 2\n@@role system\nText\n@@scan_depth 3",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-1"
+          "id": 0
         },
         {
           "keys": [],
-          "content": "@@depth 0\n\nhi",
+          "content": "@@depth 0\nhi",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-2"
+          "id": 1
         },
         {
           "keys": [],
-          "content": "@@depth 2\n\nhi",
+          "content": "@@depth 2\nhi",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-3"
-        },
-        {
-          "keys": [],
-          "content": "x",
-          "extensions": {},
-          "use_regex": false,
-          "enabled": true,
-          "insertion_order": 0,
-          "priority": 5,
-          "id": "entry-4"
+          "id": 2
         },
         {
           "keys": [],
@@ -49,8 +39,8 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "priority": 2.5,
-          "id": "entry-5"
+          "id": 3,
+          "priority": 5
         },
         {
           "keys": [],
@@ -59,25 +49,35 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-6"
+          "id": 4,
+          "priority": 2.5
         },
         {
           "keys": [],
-          "content": "@@activate\n@@@dont_activate\n\nbody  ",
+          "content": "x",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-7"
+          "id": 5
         },
         {
           "keys": [],
-          "content": "@@depth 1\n\nbody",
+          "content": "@@activate\n@@@dont_activate\n  \nbody  ",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-8"
+          "id": 6
+        },
+        {
+          "keys": [],
+          "content": "@@depth 1\nbody",
+          "extensions": {},
+          "use_regex": false,
+          "enabled": true,
+          "insertion_order": 0,
+          "id": 7
         },
         {
           "keys": [],
@@ -86,7 +86,7 @@
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": "entry-9"
+          "id": 8
         }
       ],
       "extensions": {}

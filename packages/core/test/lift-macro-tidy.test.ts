@@ -50,17 +50,18 @@ describe("upgrade tidies macros", () => {
   });
 
   test("a V2 entry that Appendix F changes gets case fixes only; no two judgements overlap", () => {
+    // position 4 is §13.4 step 6's (mechanical); exclude_recursion is what Appendix F still judges.
     const stEntry = { keys: ["k"], content: "Hi {{User}} and {user}", enabled: true, insertion_order: 0,
-      extensions: { position: 4, depth: 2, role: 1 } };
+      extensions: { position: 4, depth: 2, role: 1, exclude_recursion: true } };
     const v2 = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", character_book: { entries: [stEntry], extensions: {} } } };
     const { doc, report } = liftJson(v2);
     const content = (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.content as string;
-    expect(content).toBe("@@depth 2\n@@role user\n\nHi {{user}} and {user}");
+    expect(content).toBe("@@depth 2\n@@role user\n@@no_recursive_search\nHi {{user}} and {user}");
     expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
     expect(report.changes.some((c) => c.step === "appendix-f.sillytavern-entry" && c.kind === "judgement")).toBe(true);
     expectDisjointJudgements(report);
     const rejected = applyGuesses(doc, report, "reject");
-    expect((((rejected.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.content).toBe("Hi {{user}} and {user}");
+    expect((((rejected.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.content).toBe("@@depth 2\n@@role user\nHi {{user}} and {user}");
   });
 
   test("a lorebook-v4 input is not rewritten", () => {
@@ -86,13 +87,13 @@ describe("upgrade tidies macros", () => {
 
 test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 3,000 ms", () => {
   const entries = Array.from({ length: 20_000 }, (_, i) => ({ keys: [`key ${i}`], content: `{{User}} {user} ${i}`,
-    enabled: true, insertion_order: i, extensions: { position: 4, depth: 2, role: 1 } }));
+    enabled: true, insertion_order: i, extensions: { position: 4, depth: 2, role: 1, exclude_recursion: true } }));
   const v2 = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", character_book: { entries, extensions: {} } } };
   const start = performance.now();
   const { doc, report } = liftJson(v2);
   const took = performance.now() - start;
   const first = (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!;
-  expect(first.content).toBe("@@depth 2\n@@role user\n\n{{user}} {user} 0");
+  expect(first.content).toBe("@@depth 2\n@@role user\n@@no_recursive_search\n{{user}} {user} 0");
   expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
   // About 730 ms alone; the full parallel suite slows it (the quadratic overlap check took 34 s).
   expect(took).toBeLessThan(3000);
