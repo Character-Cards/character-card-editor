@@ -214,7 +214,7 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
 }
 
 /** §13.2 step 4, shared by V3 conversion and V4 reading. `locales` is filled in place. */
-function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder): void {
+function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = "/data"): void {
   if (!("creator_notes_multilingual" in data)) return;
   const notes = data.creator_notes_multilingual!;
   delete data.creator_notes_multilingual;
@@ -227,17 +227,25 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder): void {
     const ownLang = (typeof data.language === "string" ? data.language : "").split("-")[0]!;
     const lifted = liftedNotes(notes, ownLang);
     Object.assign(locales, lifted.locales);
-    if (lifted.shown !== undefined && lifted.shown !== data.creator_notes) data.creator_notes = lifted.shown;
+    if (lifted.shown !== undefined && lifted.shown !== data.creator_notes) {
+      // The text a reader of the map showed replaces creator_notes, which that reader never showed.
+      if (typeof data.creator_notes === "string" && data.creator_notes !== "") {
+        keep(data, "/creator_notes", data.creator_notes);
+        rec.specLoss(`${base}/creator_notes`, "dropped", "§13.2 step 4");
+      }
+      data.creator_notes = lifted.shown;
+    }
     rec.add({ step: "notes-multilingual", kind: "mechanical", path: "/data/localizations", before: notes, after: lifted.locales,
       specRef: "§13.2 step 4", message: "creator_notes_multilingual became locales holding creator_notes." });
   } else {
     keep(data, "/creator_notes_multilingual", notes);
+    rec.specLoss(`${base}/creator_notes_multilingual`, "dropped", "§13.2 step 4");
     rec.add({ step: "notes-multilingual", kind: "loss", path: "/data", before: notes, after: undefined, specRef: "§13.2 step 4",
       message: "creator_notes_multilingual was removed: the card has locales, and a reader of such a card doesn't read the map." });
   }
 }
 
-function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder): void {
+function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder, base = "/data"): void {
   const assets = Array.isArray(data.assets) ? data.assets : [];
   assets.forEach((a, i) => {
     if (isObject(a) && a.type === "x-risu-asset") {
@@ -248,15 +256,18 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder)
   });
   if (info === undefined) return;
   const unplaced: Json[] = Array.isArray(info) ? [] : [info];
-  for (const about of listed(info)) {
+  const lose = (i: number) => rec.specLoss(`${base}/extensions/asset_info${Array.isArray(info) ? `/${i}` : ""}`, "dropped", "§13.3");
+  for (const [i, about] of listed(info).entries()) {
     if (!isObject(about)) {
       unplaced.push(about);
+      lose(i);
       continue;
     }
     const kind = about.type === "x-risu-asset" ? "inline" : about.type;
     const index = assets.findIndex((a) => isObject(a) && a.type === kind && a.name === about.name);
     if (index < 0) {
       unplaced.push(about);
+      lose(i);
       continue;
     }
     const asset = assets[index] as JsonObject;
@@ -269,6 +280,49 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder)
     rec.add({ step: "v31-keys", kind: "loss", path: "/data/assets", before: unplaced, after: undefined, specRef: "§13.3",
       message: "asset_info items that name no asset of the card were dropped." });
   }
+}
+
+/** §13.3: a copied `talkativeness` and `depth_prompt` are made valid as a V4 reader reads them (§5.2, §5.5). `std` holds
+ * the 3.1 keys that moved, so the original is kept, and a loss pointed, where the value came from. */
+function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base: string): void {
+  const talk = data.talkativeness;
+  if (typeof talk === "number" && (talk < 0 || talk > 1)) {
+    const clamped = talk < 0 ? 0 : 1;
+    keep(data, std.talkativeness !== undefined ? "/extensions/talkativeness" : "/talkativeness", talk);
+    data.talkativeness = clamped;
+    rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/talkativeness", before: talk, after: clamped, specRef: "§13.3, §5.5",
+      message: `talkativeness ${talk} was made ${clamped}: V4 reads a value below 0 as 0 and one above 1 as 1.` });
+  }
+  const dp = data.depth_prompt;
+  if (!isObject(dp)) return;
+  const from = std.depth_prompt !== undefined ? "/extensions/depth_prompt" : "/depth_prompt";
+  const next: JsonObject = { ...dp };
+  if (typeof dp.prompt !== "string") {
+    if (dp.prompt !== undefined && dp.prompt !== null) keep(data, `${from}/prompt`, dp.prompt);
+    next.prompt = "";
+  }
+  const depth = dp.depth;
+  if (depth !== undefined) {
+    if (typeof depth !== "number") {
+      // §5.2: a depth that is not a number is read as the default (4); the key is left out so the default applies.
+      keep(data, `${from}/depth`, depth);
+      delete next.depth;
+      rec.specLoss(`${base}${from}/depth`, "dropped", "§13.3");
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt/depth", before: depth, after: undefined, specRef: "§13.3, §5.2",
+        message: "depth_prompt.depth wasn't a number and was dropped; V4 reads it as the default, 4." });
+    } else {
+      const whole = Math.floor(depth);
+      const valid = whole < 0 ? 0 : whole;
+      if (valid !== depth) {
+        keep(data, `${from}/depth`, depth);
+        next.depth = valid;
+        if (whole !== depth) rec.specLoss(`${base}${from}/depth`, "changed", "§13.3");
+        rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/depth_prompt/depth", before: depth, after: valid, specRef: "§13.3, §5.2",
+          message: `depth_prompt.depth ${depth} was made ${valid}: V4 rounds it down, and reads a negative one as 0.` });
+      }
+    }
+  }
+  data.depth_prompt = next;
 }
 
 /** `base` is where the card's data sits in the source file ("/data", or "" for a V1 card), for spec losses. */
@@ -372,6 +426,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
       delete data.talkativeness;
     } else data.talkativeness = n;
   }
+  readFieldsValid(data, std, rec, base);
 
   // The older forms 3.1 keeps beside its keys (§13.3): read once; the tags stay tags.
   const tags = data.tags as string[];
@@ -379,6 +434,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     const before = data.rating;
     data.rating = "adult";
     if (before !== "adult") {
+      if (before !== undefined) rec.specLoss(`${base}${std.rating !== undefined ? "/extensions" : ""}/rating`, "changed", "§13.3");
       rec.add({ step: "tags-rating", kind: "judgement", path: "/data/rating", before, after: "adult", specRef: "§13.3",
         message: "The nsfw tag was read as rating: adult. The tag stays a tag.",
         alternatives: [{ label: before === undefined ? "Leave the rating unset" : `Keep the rating ${JSON.stringify(before)}`,
@@ -391,6 +447,9 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   if (pov !== undefined) {
     data.user_pov = pov;
     if (!deepEqual(pov, povBefore)) {
+      if (isObject(povBefore) && povBefore.genders !== undefined) {
+        rec.specLoss(`${base}${std.user_pov !== undefined ? "/extensions" : ""}/user_pov/genders`, "changed", "§13.3");
+      }
       rec.add({ step: "tags-pov", kind: "judgement", path: "/data/user_pov", before: povBefore, after: pov, specRef: "§13.3",
         message: "The point-of-view tags were read into user_pov.genders. The tags stay tags.",
         alternatives: [{ label: povBefore === undefined ? "Leave user_pov unset" : "Keep user_pov as the card had it",
@@ -398,12 +457,12 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     }
   }
 
-  liftNotes(data, locales, rec);
+  liftNotes(data, locales, rec, base);
   if (Object.keys(locales).length) data.localizations = locales;
 
   const info = ext.asset_info;
   delete ext.asset_info;
-  placeAssetInfo(data, info, rec);
+  placeAssetInfo(data, info, rec, base);
   convertCardBook(data, rec, false, base);
 
   rewritePlaceholders(data, locales, rec);
