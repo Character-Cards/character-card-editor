@@ -134,14 +134,26 @@ describe("4. card folders", () => {
     const back = packFolder(set(files, FOLDER_META, meta));
     expect(Object.keys(back.binaries.assets)).toEqual(["__asset:m.png", "embeded://a/first.png", "embeded://z/last.png"]);
   });
-  test("an assets entry that is not under assets/, names no file, or repeats is a bad-meta problem", () => {
+  test("an assets entry that is not under assets/ or repeats is a bad-meta problem; one naming no file is only left out", () => {
     const meta = read(base(), FOLDER_META);
     const listed = meta.assets as string[];
     const withList = (list: Json) => problems(set(base(), FOLDER_META, { ...meta, assets: list })).map((p) => [p.path, p.code]);
     expect(withList([...listed, "card.json"])).toEqual([[FOLDER_META, "bad-meta"]]);
-    expect(withList([...listed, "assets/none.png"])).toEqual([[FOLDER_META, "bad-meta"]]);
+    expect(withList([...listed, "assets/none.png"])).toEqual([]);
     expect(withList([listed[0]!, ...listed])).toEqual([[FOLDER_META, "bad-meta"]]);
     expect(withList(listed)).toEqual([]);
+  });
+  test("deleting an asset file from the folder packs, in the order of the rest", () => {
+    const files = base();
+    files.delete("assets/a/first.png");
+    // the card still lists it: its own missing-file check reports that, not the order list
+    expect(problems(files).map((p) => [p.path, p.code]).filter(([path]) => path === FOLDER_META)).toEqual([]);
+    const c = read(files, "card.json");
+    const data = c.data as JsonObject;
+    data.assets = (data.assets as JsonObject[]).filter((a) => a.uri !== "embeded://a/first.png");
+    set(files, "card.json", c);
+    const back = packFolder(files);
+    expect(Object.keys(back.binaries.assets)).toEqual(["embeded://z/last.png", "__asset:m.png"]);
   });
   test("a card with no assets writes no list (its folder is as before)", () => {
     expect(Object.keys(read(unpackCard(card(), "card", { assets: {} }, { container: "json" }), FOLDER_META))).toEqual(["format", "kind", "container"]);
@@ -175,6 +187,25 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
       found(card({ description: text }), ID);
       expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(2000);
     }
+  });
+  test("adversarial 200 KB inputs with stray quotes and nested tags finish quickly", () => {
+    const inputs = [
+      `<img a="${"<img ".repeat(199)}" `.repeat(300),
+      `<img =${" ".repeat(300)}"${"<img ".repeat(100)}"`.repeat(300),
+      `<img a='${`<img "`.repeat(30)}' `.repeat(2000),
+      "<img ".repeat(40_000),
+      `<img src="//h.example/${"a".repeat(2000)}`.repeat(90),
+    ];
+    for (const text of inputs) {
+      const t = Date.now();
+      found(card({ description: text }), ID);
+      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(1000);
+    }
+  });
+  test("an <img> inside a quoted value is not a tag of its own; a later tag is still read", () => {
+    expect(found(card({ first_mes: `<img alt="<img src=https://a.example/x.png>">` }), ID)).toEqual([]);
+    expect(found(card({ first_mes: `<img alt="<img src=https://a.example/x.png>"> <img src=https://b.example/y.png>` }), ID)).toHaveLength(1);
+    expect(found(card({ first_mes: `<img alt=" <img src=https://a.example/x.png>` }), ID)).toHaveLength(1);
   });
   test("src inside a quoted value is not the tag's src; a > outside quotes still ends it", () => {
     expect(found(card({ first_mes: `<img alt="src=https://h.example/x.png">` }), ID)).toEqual([]);

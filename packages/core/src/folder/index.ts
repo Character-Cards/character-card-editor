@@ -444,7 +444,8 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   const sorted = [...files.keys()].sort();
   const seenListed = new Set<string>();
   for (const p of assetOrder) {
-    if (!p.startsWith(ASSETS) || !files.has(p)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets", which is not a file under ${ASSETS}.`);
+    // A listed path with no file (deleted or renamed in the folder) is only left out of the order.
+    if (!p.startsWith(ASSETS)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets", which is not under ${ASSETS}.`);
     else if (seenListed.has(p)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets" more than once.`);
     seenListed.add(p);
   }
