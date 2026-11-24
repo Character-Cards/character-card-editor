@@ -36,7 +36,7 @@ describe("golden: v4AsV3 of the lifted corpus equals the frozen V3.1 output (CCE
   for (const file of inputs) {
     const name = file.replace(/\.json$/, "");
     test(file, () => {
-      const v4 = liftJson(read(`inputs/${file}`), { appendixF: false }).doc;
+      const v4 = liftJson(read(`inputs/${file}`), { extras: false }).doc;
       const { doc, changes } = v4AsV3(v4, "card");
       const actual = withoutOwn(doc);
       if (UPDATE) {

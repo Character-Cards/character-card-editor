@@ -59,7 +59,7 @@ describe("History", () => {
 
 test("withDecisionStates puts pending and decisions back in report order", () => {
   const change = (id: string) => ({ id, step: "s", kind: "judgement" as const, path: `/${id}`, before: undefined, after: 1, specRef: "", message: "" });
-  const sidecar: UpgradeSidecar = { report: { form: "v3", specVersion: [3, 0], changes: [change("a"), change("b")] }, pending: ["b"], decisions: { a: { kind: "reject" } } };
+  const sidecar: UpgradeSidecar = { report: { form: "v3", specVersion: [3, 0], changes: [change("a"), change("b")], specLosses: [] }, pending: ["b"], decisions: { a: { kind: "reject" } } };
   const steps = [{ changeId: "a", before: { pending: true, decision: undefined }, after: { pending: false, decision: { kind: "reject" as const } } }];
   const undone = withDecisionStates(sidecar, steps, "before");
   expect(undone).toEqual({ report: sidecar.report, pending: ["a", "b"], decisions: {} });

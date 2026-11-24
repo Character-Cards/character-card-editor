@@ -5,7 +5,7 @@ import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
-import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
+import { appendixDWith, keepTopLevel, readV4, v3AsV4 } from "./card.ts";
 import { tidyBrokenMacros, tidyDocMacros } from "../macro-tidy.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
@@ -16,8 +16,9 @@ import { risuModuleAsV2 } from "./risu-module.ts";
 import { voxtaBookAsV3, voxtaCharacterAsV3 } from "./voxta.ts";
 
 export interface LiftOptions {
-  /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
-  appendixF?: boolean;
+  /** The readings beyond the spec: Appendix F's judgements (SillyTavern and RisuAI settings), the point-of-view
+   * tags and the macro tidy. Default true; false is the spec's base path. */
+  extras?: boolean;
   /** The source file's name: a World Info book with no name of its own is named from it. */
   fileName?: string;
 }
@@ -81,13 +82,13 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
       rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
         message: "A V2 card: read as V3 (group_only_greetings and use_regex get their defaults)." });
     }
-    doc = form === "v1" ? v3AsV4(v1AsV3(src, rec), rec, "") : v3AsV4(src, rec);
+    doc = v3AsV4(appendixDWith(src, form, rec), rec, form === "v1" ? "" : "/data", options.extras !== false);
   }
   const fromV4 = form === "v4" || form === "lorebook-v4";
   // Case fixes first, so Appendix F's alternatives restore case-fixed text; broken ones after it, on the texts no
   // judgement of Appendix F patches (phase 9 §8). Documents that are already V4 are not rewritten.
-  if (!fromV4) tidyDocMacros(doc, detected.kind, rec, "lift");
-  if (options.appendixF !== false && !fromV4) {
+  if (!fromV4 && options.extras !== false) tidyDocMacros(doc, detected.kind, rec, "lift");
+  if (options.extras !== false && !fromV4) {
     const sourceBook = detected.kind === "lorebook"
       ? (form === "lorebook-v2" ? src : dictOf(src.data))
       : dictOf(dictOf(src.data).character_book);
@@ -97,13 +98,13 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
       applySillyTavernEntries(rows, book.entries as JsonObject[], detected.kind === "lorebook" ? "/data/entries" : "/data/character_book/entries", rec);
     }
   }
-  if (options.appendixF !== false && detected.kind === "card" && form !== "v4") {
+  if (options.extras !== false && detected.kind === "card" && form !== "v4") {
     applyAppendixFCard(doc.data as JsonObject, rec);
   }
   if (!fromV4) {
-    tidyBrokenMacros(doc, detected.kind, rec);
+    if (options.extras !== false) tidyBrokenMacros(doc, detected.kind, rec);
     // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
     restoreKeptV4(doc, detected.kind, rec);
   }
-  return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
+  return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
 }

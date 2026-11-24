@@ -1,10 +1,11 @@
 import { isObject, listed, type Json, type JsonObject } from "./json.ts";
-import type { Change } from "./model.ts";
+import type { Change, SpecLoss } from "./model.ts";
 
 /** Collects the changes a lift makes. Ids are stable within a report: `step:path`, then `#2`, `#3`. */
 export class Recorder {
   readonly changes: Change[] = [];
   #seen = new Map<string, number>();
+  readonly #specLosses: SpecLoss[] = [];
 
   add(change: Omit<Change, "id">): Change {
     const base = `${change.step}:${change.path}`;
@@ -13,6 +14,24 @@ export class Recorder {
     const full: Change = { id: n === 1 ? base : `${base}#${n}`, ...change };
     this.changes.push(full);
     return full;
+  }
+
+  /** A spec-shaped loss, recorded where the step decides (phase 10 §2.3). `pointer` is into the source document. */
+  specLoss(pointer: string, kind: SpecLoss["kind"], rule: string): void {
+    this.#specLosses.push({ pointer, kind, rule });
+  }
+
+  /** Sorted by pointer (plain string order), duplicates removed. */
+  sortedSpecLosses(): SpecLoss[] {
+    const seen = new Set<string>();
+    return this.#specLosses
+      .filter((l) => {
+        const k = `${l.pointer}\u0000${l.kind}\u0000${l.rule}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((a, b) => (a.pointer < b.pointer ? -1 : a.pointer > b.pointer ? 1 : 0));
   }
 }
 

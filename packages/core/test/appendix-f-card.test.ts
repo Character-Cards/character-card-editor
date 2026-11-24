@@ -100,7 +100,7 @@ describe("in liftJson", () => {
   });
   test("rejecting restores the §13 result, except mechanical variables and their derived record", () => {
     const on = liftJson(input);
-    const off = liftJson(input, { appendixF: false });
+    const off = liftJson(input, { extras: false });
     const rejected = applyGuesses(on.doc, on.report, "reject") as JsonObject;
     delete (rejected.data as JsonObject).variables;
     const ext = (rejected.data as JsonObject).extensions as JsonObject;
@@ -117,7 +117,7 @@ describe("in liftJson", () => {
     expect(on.report.changes.find((c) => c.step === "appendix-f.scripts-flag")?.path).toBe("/data/extensions/risuai/customScripts/0/flag");
     // The kept copy survives a reject (the loss stays in the report), so only ccedit differs from the §13 result.
     const rejected = applyGuesses(on.doc, on.report, "reject") as JsonObject;
-    const off = liftJson(withFlag, { appendixF: false }).doc as JsonObject;
+    const off = liftJson(withFlag, { extras: false }).doc as JsonObject;
     delete (rejected.data as JsonObject & { extensions: JsonObject }).extensions.ccedit;
     expect(rejected).toEqual(off);
   });

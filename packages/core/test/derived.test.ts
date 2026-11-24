@@ -40,8 +40,8 @@ describe("the lift records what it derived", () => {
     expect(entries.map((e) => cceditOf(e)?.derived)).toEqual([["decorators"], ["decorators"], undefined]);
   });
   test("with Appendix F off nothing is derived and nothing is recorded", () => {
-    expect(cceditOf(dataOf(liftJson(risuCard(), { appendixF: false }).doc))).toBeUndefined();
-    for (const e of entriesOf(liftJson(stCard(), { appendixF: false }).doc)) expect(cceditOf(e)).toBeUndefined();
+    expect(cceditOf(dataOf(liftJson(risuCard(), { extras: false }).doc))).toBeUndefined();
+    for (const e of entriesOf(liftJson(stCard(), { extras: false }).doc)) expect(cceditOf(e)).toBeUndefined();
   });
   test("rejecting the SillyTavern judgement takes the record away with the decorators", () => {
     const { doc, report } = liftJson(stCard());

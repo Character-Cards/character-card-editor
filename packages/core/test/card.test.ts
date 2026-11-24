@@ -18,7 +18,7 @@ const sample = {
 };
 
 describe("v3 → v4 (card_v4.py parity)", () => {
-  const { doc, report } = liftJson(sample, { appendixF: false });
+  const { doc, report } = liftJson(sample);
   test("document", () => {
     expect(withoutOwn(doc)).toEqual({
       spec: "chara_card_v4", spec_version: "4.0",

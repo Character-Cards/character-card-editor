@@ -93,7 +93,7 @@ test("rejecting every judgement gives the §13 result; judgements are disjoint",
     { content: "z", secondary_keys: ["s"], selective: true, extensions: { selectiveLogic: 1, localizations: { fr: { secondary_keys: ["q"] } } } },
   );
   const on = liftJson(input);
-  const off = liftJson(input, { appendixF: false });
+  const off = liftJson(input, { extras: false });
   expectDisjointJudgements(on.report);
   expect(applyGuesses(on.doc, on.report, "reject")).toEqual(off.doc);
 });
@@ -105,7 +105,7 @@ describe("agreeing settings record nothing but the derived record (phase 8 §2)"
     ["selectiveLogic 3 with one second key", { content: "a", secondary_keys: ["k"], selective: true, extensions: { selectiveLogic: 3 } }, undefined],
   ])("%s", (_name, entry, derived) => {
     const on = liftJson(card(entry as JsonObject));
-    const off = liftJson(card(entry as JsonObject), { appendixF: false });
+    const off = liftJson(card(entry as JsonObject), { extras: false });
     const ext = entriesOf(on.doc)[0]!.extensions as JsonObject;
     expect((ext.ccedit as JsonObject | undefined)?.derived).toEqual(derived);
     delete ext.ccedit;

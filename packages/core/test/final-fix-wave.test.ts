@@ -41,7 +41,7 @@ describe("a derived record in a file that is not a V4 card is foreign", () => {
   });
   test("no ST settings to derive from: nothing is left, and the export does not rewrite a field", () => {
     const src = v3({ character_book: { entries: [{ keys: ["x"], content: "lore", extensions: { depth: 2, ccedit: { derived: ["decorators"] } } }] } });
-    const { doc, report } = liftJson(src, { appendixF: false });
+    const { doc, report } = liftJson(src, { extras: false });
     const own = (entryOf(doc).extensions as JsonObject).ccedit as JsonObject;
     expect(own.derived).toBeUndefined();
     expect(own.original).toEqual({ "/extensions/ccedit/derived": ["decorators"] });
@@ -51,7 +51,7 @@ describe("a derived record in a file that is not a V4 card is foreign", () => {
     expect((((down.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.extensions).toMatchObject({ depth: 2 });
   });
   test("the card's own derived is dropped too", () => {
-    const { doc, report } = liftJson(v3({ extensions: { ccedit: { derived: ["variables"] }, risuai: { defaultVariables: "" } } }), { appendixF: false });
+    const { doc, report } = liftJson(v3({ extensions: { ccedit: { derived: ["variables"] }, risuai: { defaultVariables: "" } } }), { extras: false });
     expect((((doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject).derived).toBeUndefined();
     expect(report.changes.some((c) => c.path === "/data/extensions/ccedit/derived" && c.kind === "info")).toBe(true);
   });

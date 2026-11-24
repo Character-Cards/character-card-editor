@@ -2,10 +2,12 @@ import {
   clone, deepEqual, dictOf, indexedNulls, INDEXED_LISTS, isObject, listed, own, withoutNulls, type Json, type JsonObject,
 } from "../json.ts";
 import { pointer, setOrRemove } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginal, Recorder } from "../recorder.ts";
 import { macros, parseNumber } from "../text.ts";
 import { convertBook } from "./book.ts";
 import { liftedNotes, readPov } from "./pov.ts";
+import { detect } from "../detect.ts";
+import type { SourceForm, UpgradeReport } from "../model.ts";
 
 export const V4_STANDARD = ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"] as const;
 const STANDARD_EXT = new Set<string>([...V4_STANDARD, "localizations", "asset_info"]);
@@ -28,22 +30,93 @@ const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes"
 /** The top-level keys of a V2, V3 or V4 card file the converter defines; any other is kept (F10). */
 const WRAPPER_KEYS = ["spec", "spec_version", "data"];
 
-/** Appendix D: a V1 card's six fields into data; its other top-level keys kept. */
-export function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
+/** The required fields (§2.3) a V1 card lacks, with their defaults. */
+const V1_DEFAULTS: readonly (readonly [string, () => Json])[] = [
+  ["extensions", () => ({})], ["creator", () => ""], ["character_version", () => ""], ["system_prompt", () => ""],
+  ["post_history_instructions", () => ""], ["creator_notes", () => ""], ["tags", () => []], ["alternate_greetings", () => []],
+];
+
+/** V3 cards Appendix D made, and added group_only_greetings to: the V3 → V4 step puts that key where a default of
+ * its own would have gone, so a card's key order is the one it had before Appendix D was a step of its own. */
+const GROUP_ADDED = new WeakSet<JsonObject>();
+
+/** Appendix D, V1: the six fields into data, the remaining required fields defaulted, the V2 steps after. Any other
+ * top-level field is dropped, kept in extensions.ccedit, and reported. */
+function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const data: JsonObject = {};
   for (const [k, v] of Object.entries(card)) {
     if (V1_FIELDS.includes(k)) own(data, k, clone(v));
-    else keepOriginal(data, pointer(k), clone(v));
+    else {
+      keepOriginal(data, pointer(k), clone(v));
+      rec.specLoss(pointer(k), "dropped", "Appendix D");
+    }
   }
   rec.add({ step: "v1-to-v2", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. D",
     message: "A V1 card: its six fields were moved into data; any other top-level keys are kept in extensions.ccedit." });
-  return { spec: "chara_card_v3", spec_version: "3.0", data };
+  const defaulted: string[] = [];
+  for (const [k, make] of V1_DEFAULTS) {
+    if (Object.hasOwn(data, k)) continue;
+    own(data, k, make());
+    defaulted.push(k);
+  }
+  if (defaulted.length) {
+    rec.add({ step: "defaults", kind: "mechanical", path: "/data", before: undefined,
+      after: Object.fromEntries(defaulted.map((k) => [k, data[k]!])), specRef: "§2.3, §5",
+      message: `Missing required fields were given their defaults: ${defaulted.join(", ")}.` });
+  }
+  data.group_only_greetings = [];
+  const v3: JsonObject = { spec: "chara_card_v3", spec_version: "3.0", data };
+  GROUP_ADDED.add(v3);
+  return v3;
+}
+
+/** Appendix D, V2 (also a V1 file that has a data object, and a V2 label with 3.1's keys): `spec` and `spec_version`
+ * relabelled, group_only_greetings added, use_regex: false on each lorebook entry without one; the rest copied. A
+ * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
+function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
+  const data = clone(dictOf(card.data));
+  const added = !Array.isArray(data.group_only_greetings);
+  if (added) data.group_only_greetings = [];
+  const book = data.character_book;
+  let regexAdded = 0;
+  if (isObject(book) && Array.isArray(book.entries)) {
+    for (const e of book.entries) {
+      if (isObject(e) && !Object.hasOwn(e, "use_regex")) {
+        e.use_regex = false;
+        regexAdded++;
+      }
+    }
+  }
+  if (added || regexAdded) {
+    rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
+      message: `A V2 card was read as V3: ${[added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean).join(", and ")}.` });
+  }
+  keepTopLevel(card, data, rec, "Appendix D");
+  const v3: JsonObject = { spec: "chara_card_v3", spec_version: "3.0", data };
+  if (added) GROUP_ADDED.add(v3);
+  return v3;
+}
+
+/** Appendix D: a V1 or V2 card as the V3 card it describes (`chara_card_v3`, `"3.0"`). Any other input is returned
+ * unchanged. */
+export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeReport } {
+  const detected = detect(json);
+  const rec = new Recorder();
+  const doc = appendixDWith(json as JsonObject, detected.form, rec);
+  return { doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
+}
+
+/** appendixD inside a lift: the changes and losses go to the lift's recorder. */
+export function appendixDWith(card: JsonObject, form: SourceForm, rec: Recorder): JsonObject {
+  if (form === "v1") return v1AsV3(card, rec);
+  if (form === "v2" || form === "v2-labelled+3.1") return v2AsV3(card, rec);
+  return clone(card);
 }
 
 /** F10: top-level keys of the source file that the converter doesn't define are kept under `holder`'s
  * extensions.ccedit.original, keyed by their pointer from the source root, and recorded as a loss. A V1 field
  * that repeats its data counterpart (SillyTavern's V2 duplicates) is only noted. */
-export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder): void {
+export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder, rule?: string): void {
   const srcData = dictOf(src.data);
   const same: string[] = [];
   for (const k of Object.keys(src)) {
@@ -53,6 +126,7 @@ export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder)
       continue;
     }
     keepOriginal(holder, pointer(k), clone(src[k]!));
+    if (rule) rec.specLoss(pointer(k), "dropped", rule);
     rec.add({ step: "unknown-keys", kind: "loss", path: pointer(k), before: src[k]!, after: undefined, specRef: "§13.2",
       message: `The top-level key ${k} has no place in V4 and was removed. It is kept in extensions.ccedit.` });
   }
@@ -235,7 +309,7 @@ function keepUnreadLocalizations(data: JsonObject, raw: Json | undefined, rec: R
 }
 
 /** v3_as_v4 (card_v4.py:278-357): a V3 card (with 3.1's keys) as Card V4, recording each change. */
-export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObject {
+export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras = true): JsonObject {
   rec.add({ step: "label", kind: "mechanical", path: "/spec", before: card.spec ?? null, after: "chara_card_v4", specRef: "§13.2 step 1",
     message: "The card is labelled chara_card_v4, spec_version 4.0." });
   const data = copyData(dictOf(card.data), rec, base);
@@ -255,6 +329,11 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObj
   data.extensions = ext;
 
   tidy(data, rec, extensionsMissing ? ["extensions"] : []);
+  if (GROUP_ADDED.has(card)) {
+    const added = data.group_only_greetings!;
+    delete data.group_only_greetings;
+    data.group_only_greetings = added;
+  }
   keepTopLevel(card, data, rec);
 
   // §13.3: the keys move to their fields.
@@ -304,7 +383,8 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data"): JsonObj
     }
   }
   const povBefore = data.user_pov;
-  const pov = readPov(tags, povBefore);
+  // §13.3: on a card without user_pov a converter MAY read the tags; that part is an extra.
+  const pov = extras || isObject(povBefore) ? readPov(tags, povBefore) : undefined;
   if (pov !== undefined) {
     data.user_pov = pov;
     if (!deepEqual(pov, povBefore)) {

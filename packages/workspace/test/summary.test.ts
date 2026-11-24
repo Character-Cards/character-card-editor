@@ -15,7 +15,7 @@ const base = { form: "v3" as const, hasImage: true, updatedAt: "2026-11-22T10:00
 test("a valid card: name, creator, no errors, pending from the sidecar", () => {
   const card = liftJson(v3Card()).doc;
   const s = summarize(
-    { id: "a", kind: "card", card, upgrade: { report: { form: "v3", specVersion: [3, 0], changes: [] }, pending: ["c1", "c2"], decisions: {} } },
+    { id: "a", kind: "card", card, upgrade: { report: { form: "v3", specVersion: [3, 0], changes: [], specLosses: [] }, pending: ["c1", "c2"], decisions: {} } },
     base,
   );
   expect(s).toEqual({ id: "a", kind: "card", name: "Kaylee", creator: "sam", form: "v3", pending: 2, errors: 0, updatedAt: base.updatedAt, hasImage: true });

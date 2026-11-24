@@ -24,7 +24,7 @@ describe("a __proto__ key survives the lift as an own property", () => {
   const lorebook = JSON.parse(`{"spec": "lorebook_v3", "data": {"__proto__": {"book": 6}, "entries": [{"id": "e", "keys": [], "content": "c", "__proto__": {"entry": 7}}]}}`);
 
   test("card", () => {
-    const { doc } = liftJson(v3, { appendixF: false });
+    const { doc } = liftJson(v3, { extras: false });
     const data = P(doc.data);
     expect(proto(data)).toEqual({ field: 2 });
     expect(proto(data.extensions)).toEqual({ ext: 3 });
@@ -42,7 +42,7 @@ describe("a __proto__ key survives the lift as an own property", () => {
   });
 
   test("lorebook", () => {
-    const { doc } = liftJson(lorebook, { appendixF: false });
+    const { doc } = liftJson(lorebook, { extras: false });
     const data = P(doc.data);
     expect(proto(data)).toEqual({ book: 6 });
     expect(proto(P((data.entries as unknown[])[0]))).toEqual({ entry: 7 });

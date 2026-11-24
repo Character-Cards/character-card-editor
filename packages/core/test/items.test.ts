@@ -45,9 +45,9 @@ describe("liftFileItems", () => {
   test("liftFile's result has no item key", () => {
     expect("item" in liftFile(json, "c.json")).toBe(false);
   });
-  test("options reach every item (appendixF, maxExpanded)", () => {
+  test("options reach every item (extras, maxExpanded)", () => {
     const tagged = enc(JSON.stringify({ spec: "chara_card_v2", data: { name: "T", tags: ["nsfw"] } }));
-    expect(liftFileItems(tagged, "t.json", { appendixF: false })[0]!.doc).toEqual(liftFile(tagged, "t.json", { appendixF: false }).doc);
+    expect(liftFileItems(tagged, "t.json", { extras: false })[0]!.doc).toEqual(liftFile(tagged, "t.json", { extras: false }).doc);
     expect(() => liftFileItems(charx, "c.charx", { maxExpanded: 1 })).toThrow(/expands to more than the limit/);
   });
   test("a multi-item file: one lifted item per item, each with its ref, binaries and the whole file's source", () => {

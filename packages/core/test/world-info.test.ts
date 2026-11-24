@@ -186,7 +186,7 @@ describe("the lifted fixture", () => {
     const { doc, report } = liftJson(fixture());
     const plain = applyGuesses(doc, report, "reject");
     expect(entriesOf(plain)[0]!.content).toBe("@@additional_keys night\n@@position before_char\n\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.");
-    expect(liftJson(fixture(), { appendixF: false }).doc).toEqual(plain);
+    expect(liftJson(fixture(), { extras: false }).doc).toEqual(plain);
   });
 });
 

@@ -14,6 +14,7 @@ export * from "./container/rpack.ts";
 export * from "./container/risum.ts";
 export * from "./container/voxpkg.ts";
 export * from "./detect.ts";
+export { appendixD } from "./lift/card.ts";
 export { liftJson, type LiftOptions, type LiftResult } from "./lift/lift.ts";
 export { readPov, povTags, liftedNotes } from "./lift/pov.ts";
 export * from "./assets.ts";

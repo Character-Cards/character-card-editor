@@ -415,7 +415,7 @@ describe("a __proto__ key stays an own property (own())", () => {
   test("character, book and entry", () => {
     const raw = JSON.parse(`{"kind": "character", "name": "A", "__proto__": {"top": 1},
       "characterBook": {"__proto__": {"book": 2}, "entries": [{"name": "E", "entry": "x", "keywords": [], "__proto__": {"entry": 3}}]}}`);
-    const data = dataOf(liftJson(raw, { appendixF: false }).doc);
+    const data = dataOf(liftJson(raw, { extras: false }).doc);
     expect(proto(agnaiOf(data))).toEqual({ top: 1 });
     const book = data.character_book as JsonObject;
     expect(proto(agnaiOf(book))).toEqual({ book: 2 });

@@ -30,10 +30,14 @@ export interface Change {
   alternatives?: Candidate[];
 }
 
+/** One entry of the spec's loss report (character-card-specs fixtures/README.md): a pointer into the INPUT. */
+export interface SpecLoss { pointer: string; kind: "dropped" | "kept" | "changed"; rule: string }
+
 export interface UpgradeReport {
   form: SourceForm;
   specVersion: [number, number] | null;
   changes: Change[];
+  specLosses: SpecLoss[];
 }
 
 /** What a card object can't hold but PNG/CHARX output needs (spec §4.2). */
