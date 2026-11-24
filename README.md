@@ -48,7 +48,7 @@ ccedit inspect  <file|dir>… [--json] [-r]
 ccedit validate <file|dir>… [--json] [-r]
 ccedit upgrade  <file|dir>… -o <dir> [--format same|json|png|charx|folder] [--target v4|v4+v31|v31]
                 [--v4-only keep|drop] [--decisions file.json] [--guesses fail|accept|reject] [--image pic.png]
-                [--report out.json|out.md] [--no-provenance] [-r] [--force]
+                [--report out.json|out.md] [--loss-report file.json|dir] [--no-provenance] [-r] [--force]
 ccedit export   <file|dir>… -o <dir> [--target v4|v4+v31|v31] [--format same|json|png|charx|folder]
                 [--v4-only keep|drop] [--tidy-macros yes|no] [--image pic.png] [--report out.json|out.md]
                 [--no-provenance] [-r] [--force]
@@ -66,6 +66,11 @@ ccedit diff     <a> <b> [--json]
   container, except that an `.apng` input is written as PNG; lorebooks are always written as JSON. The upgrade
   writes `{{User}}`-style macros as `{{user}}`, and rewrites broken spellings such as `{user}` as a judgement you can
   reject.
+- **`--loss-report <file.json|dir>`** (upgrade only) also writes what the spec's conversion rules (§13 of
+  character-card-specs) drop, keep or change, as a JSON list of `{ pointer, kind, rule }` (the form of the spec
+  fixtures' `losses.json`). With one card written the name is the file; with several it is a folder, and each report
+  is `<output name>.losses.json` in it. It always describes the spec's base path, even where ccedit's extras convert
+  more (see `docs/BEYOND-SPEC.md`). Without the flag nothing extra is written.
 - **Targets** (`--target`, for `upgrade` and `export`):
   - `v4`: Card V4 only (a PNG gets a `ccv4` chunk; a CHARX gets `card_v4.json`).
   - `v4+v31`: V4 with a V3.1 companion for readers that know only V3 (a PNG gets a `ccv4` and a `ccv3` chunk; a
@@ -177,8 +182,8 @@ converter version), unless you pass `--no-provenance`.
   at all. Keep the originals for them.
 - **Most real SillyTavern regex scripts stay unconverted.** A script with `runOnEdit: true` has no V4 equivalent
   (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
-- Differences between this converter and the Python reference that were accepted on purpose are listed in
-  `fixtures/golden/DIFFERENCES.md`.
+- What ccedit does beyond the spec's conversion rules (the extras, `extensions.ccedit`, stricter parsing) is listed in
+  `docs/BEYOND-SPEC.md`.
 
 ## Imports from other apps
 
@@ -506,7 +511,7 @@ packages/core/src/
                                rule), schemas.generated.ts and validators.generated.ts (generated)
   write/write.ts               writeV4, writeCard (targets v4, v4+v31, v31), defaultTarget
   index.ts                     the public API; the core has no DOM and no Node APIs
-packages/core/test/            unit, golden and property tests; helpers/ holds shared test builders
+packages/core/test/            unit, spec-suite and property tests; helpers/ holds shared test builders
 packages/cli/src/              main.ts, args.ts, io.ts, inputs.ts, safety.ts (also writeFolder), report.ts, image.ts
                                (--image), folder.ts (reads card folders, never through a link),
                                commands/{inspect,validate,convert,upgrade,export,unpack,pack,diff}.ts
@@ -516,23 +521,26 @@ packages/workspace/src/        the editor's behaviour without a DOM: stores (Ind
 apps/web/                      React UI: src/ (components; the validation and pattern-tester Workers), test/ (jsdom
                                component tests, no-write-back and CSP checks), e2e/ (Playwright),
                                vite.config.ts and vite.offline.config.ts
-fixtures/golden/               inputs/, expected/ (from the Python converter), MANIFEST.json, DIFFERENCES.md,
-                               fingerprint-texts.json
-schemas/                       vendored V4 JSON Schemas
-tools/                         golden/gen_golden.py, vendor-schemas.mjs
+fixtures/spec/                 the spec's fixtures, vendored (convert/, valid/, invalid/, containers/)
+fixtures/golden/               ccedit's own frozen corpus: inputs/, expected/ (its own output), fingerprint-texts.json
+schemas/                       vendored JSON Schemas, v1 to v4
+tools/                         vendor-specs.mjs
 ```
 
 ## Maintenance
 
-Neither script writes to the repository it reads.
+`pnpm vendor-specs` reads the character-card-specs repository and writes nothing to it.
 
-- `pnpm golden` regenerates `fixtures/golden/expected/` by running `companion/card_v4.py` from the chatbot
-  repository (`--chatbot <dir>`, else `CCEDIT_CHATBOT`, else `../chatbot`) over `fixtures/golden/inputs/`. The
-  TypeScript converter must match it (`packages/core/test/golden.test.ts`).
-- `pnpm vendor-schemas` copies `schemas/v4/card.schema.json` and `lorebook.schema.json` from the character-card-specs
-  repository (`--specs <dir>`, else `CCEDIT_SPECS`, else `../character-card-specs`) into `schemas/`, records its
-  commit in `schemas/SOURCE.md`, and regenerates `packages/core/src/validate/schemas.generated.ts` and
-  `validators.generated.ts`.
+- `pnpm vendor-specs` copies `schemas/` (v1 to v4), `fixtures/` (to `fixtures/spec/`) and the licence from the
+  character-card-specs repository (`--specs <dir>`, else `CCEDIT_SPECS`, else `../character-card-specs`), records its
+  commit (`6574236`) in `schemas/SOURCE.md` and `fixtures/spec/SOURCE.md`, and regenerates
+  `packages/core/src/validate/schemas.generated.ts` and `validators.generated.ts` from the V4 schemas.
+- Three spec suites run every vendored fixture: `spec-convert.test.ts` (each conversion case: the V4 output and its
+  loss report), `spec-validate.test.ts` (each valid file, and each invalid file with an expected result, against the
+  schema) and `spec-containers.test.ts` (each container case).
+- `fixtures/golden/` is ccedit's own frozen corpus: inputs and the output ccedit gave them, which tests compare with
+  no other converter. A deliberate change to the V3.1 export is frozen again with `CCEDIT_UPDATE_DOWN=1` (see
+  `fixtures/golden/README.md`).
 
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
 Playwright suite too).
@@ -568,4 +576,6 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - Imports from Agnai, RisuAI and Voxta (phase 7): `docs/superpowers/specs/2026-11-23-ccedit-phase7-design.md`
 - V3.1 round trip, lint off the autosave path and the backlog (phase 8):
   `docs/superpowers/specs/2026-11-23-ccedit-phase8-design.md`
+- Conforming to character-card-specs, `--loss-report`, and what ccedit does beyond the spec (phase 10):
+  `docs/superpowers/specs/2026-11-24-ccedit-phase10-design.md`, `docs/BEYOND-SPEC.md`
 - Card V4: `specs/v4/SPEC.md` in character-card-specs (`../character-card-specs`); V3.1: `specs/v3.1/SPEC.md` there

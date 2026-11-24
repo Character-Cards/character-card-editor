@@ -6,8 +6,12 @@ holds unless this document changes it.
 
 ## 1. Goal and scope
 
-ccedit's core follows character-card-specs (`../character-card-specs`, commit `21e7efe`; "spec §" below means its
+ccedit's core follows character-card-specs (`../character-card-specs`, commit `6574236`; "spec §" below means its
 `specs/v4/SPEC.md`), and that repository's `fixtures/` are the test of it.
+
+*The spec moved during the phase.* Planning began at `21e7efe`; the phase's own work (Task 2, on the way) re-vendored at
+`6574236`, which adds the cases `entry-probability-below-zero`, `entry-null-key-pointers` and
+`v31-genders-without-tags`. Every doc and `SOURCE.md` names `6574236`.
 
 **User decisions (2026-11-24):**
 - The spec fixtures are the only reference. The chatbot comparison (`card_v4.py`, `pnpm golden`) is retired.
@@ -158,3 +162,38 @@ only; the V1–3.1 schemas are used in tests (Ajv, already a dev dependency). Te
 
 None blocking. When the spec changes, its author's session messages this one; a re-vendor and the spec tests show
 what moved.
+
+## 6. Plan rulings
+
+Where the spec left a detail open, the plan ruled (header of `docs/superpowers/plans/2026-11-24-ccedit-phase10.md`):
+
+- `fixtures/golden/` stays where it is as ccedit's own frozen corpus (12 test files read `inputs/`; validators.test
+  reads `expected/*.v4.json`). Removed: `tools/golden/`, `pnpm golden`, `MANIFEST.json`, and `golden.test.ts`'s lift
+  comparison (its fingerprint check moves to `fingerprint.test.ts`). `golden-down.test.ts` compares against frozen
+  ccedit output. §3.3's "move to fixtures/down/" is replaced by this, to avoid touching 12 tests for a rename.
+- The golden lift comparison is removed in Task 0 (not last), because Tasks 2-3 change the lift on purpose.
+- "Extras on by default" (§3.2) is shown in core (Task 1) and the CLI (Task 6). The web app calls `liftFile` with no
+  options, so no separate web test is added.
+- Frozen down outputs that change because of Tasks 2-3 are regenerated with `CCEDIT_UPDATE_DOWN=1` and each changed
+  file's diff is checked by hand against the spec and named in the task report.
+
+Rulings made during execution:
+
+- Invalid v1-3.1 files with no `reader_accepts` get no test: the plan gives no assertion for them (ccedit validates V4
+  only), and "one test per file" means files with an assertion. Cost if wrong: one trivial test per file.
+- Frozen v31 files are accepted as the old `asTs` value: the old test passed on that exact value at `ca9252f`, then
+  was rewritten from the same output. Cost if wrong: a frozen file hides a pre-existing difference.
+- The frozen golden-down file `v3-tags-no-key.v31.json` is regenerated: the frozen down corpus runs the base path
+  (`extras: false`), and the spec base path adds no `user_pov` from tags (fixture `v31-pov-tags-without-user-pov`).
+  Cost if wrong: the frozen file stops covering the pov-derived `user_pov` export (still covered by extras-on unit
+  tests).
+- `extras: false` still compares an existing `user_pov` with the tags: that comparison is §13.3 base path (fixtures
+  `v31-pov-tags-differ`, `-nonbinary-stays`, `-any-alone`); only reading tags into a missing `user_pov` is the MAY
+  extra. Cost if wrong: the base path does one reading too many.
+- The re-vendor to character-card-specs `6574236` happened inside Task 2 (`p10-impl-2` was told mid-task);
+  `entry-probability-below-zero` and `entry-null-key-pointers` join Task 2, `v31-genders-without-tags` joins Task 3.
+  Spec authority moved and the new cases fit the same steps. Cost if wrong: Task 2 grows by two cases.
+- `--loss-report` writes `report.specLosses`, which always describes the spec base path (§13) even when extras
+  convert more; the README and `docs/BEYOND-SPEC.md` say so in one sentence each. Loss reports stay comparable with
+  the spec fixtures and the reference library. Cost if wrong: a user reads `kept` for a setting an accepted extra
+  converted.

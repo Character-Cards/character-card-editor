@@ -5,7 +5,7 @@ against the vendored `fixtures/spec/` (see `spec-convert.test.ts`); nothing here
 
 - `inputs/*.json`: ccedit's own cards and lorebooks (V1 cards are covered by unit tests, not here).
 - `expected/*.v31.json`: ccedit's V3.1 export of each input, frozen. `golden-down.test.ts` lifts the input
-  (`liftJson(input, { appendixF: false })`, renamed `extras: false` later), writes it down with `v4AsV3(…, "card")`,
+  (`liftJson(input, { extras: false })`), writes it down with `v4AsV3(…, "card")`,
   removes `extensions.ccedit` from every `extensions` object and compares the result with the file, with no transform.
 - `expected/*.v4.json`: frozen V4 documents `validators.test.ts` checks against the schemas.
 - `expected/fingerprints.json` and `fingerprint-texts.json`: text fingerprints `fingerprint.test.ts` checks.

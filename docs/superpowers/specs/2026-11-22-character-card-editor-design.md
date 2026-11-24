@@ -242,15 +242,11 @@ Each step is a pure function `(card, ctx) → { card, changes }`. Steps run in t
 | 9 | `placeholders` | `<BOT>`, `<CHAR>`, `<USER>` (any case) → `{{char}}`, `{{user}}` in every text field, greeting and entry | 13.2 | mechanical |
 | 10 | `lorebook.ids` | assign missing or duplicate entry `id`s | 8.2, 13.4 | mechanical |
 | 11 | `lorebook.defaults` | `use_regex` false, `enabled` true, `insertion_order` 0 | 8.2 | mechanical |
-| 12 | `lorebook.decorators-gather` | gather decorators into one leading run | 9.1, 13.4 | mechanical |
-| 13 | `lorebook.position` | `before_char` / `after_char` → `@@position` line | 13.4 | mechanical; judgement for numeric positions (App. F) |
-| 14 | `lorebook.secondary-keys` | `secondary_keys` + `selective` → first `@@additional_keys`, with `\,` / `\\` escaping; ST `selectiveLogic` per App. F | 13.4 | mechanical for spec V3 semantics; judgement where ST's logic is read; loss when V3 ignores the keys |
-| 15 | `lorebook.risu-decorators` | `@@end` → `@@depth 0`; `@@priority N` → `priority` | 13.4 | mechanical |
-| 16 | `lorebook.entry-locales` | entry `extensions.localizations` → `localizations`; `secondary_keys` → `additional_keys` | 8.6 | mechanical |
-| 17 | `assets` | `x-risu-asset` → `inline`; `asset_info` → `lang`/`variant_of`; PNG-chunk assets stored as embedded assets | 7.3, 7.6, 4.2 | mechanical |
-| 18 | `scripts` | ST `extensions.regex_scripts` and Risu `customScripts` → `scripts` where they fit (App. F); the rest stays where it was | 11 | judgement |
-| 19 | `variables` | Risu `defaultVariables` → `variables` | 12 | mechanical |
-| 20 | `label` | `spec: "chara_card_v4"`, `spec_version: "4.0"` | 3.1 | mechanical |
+| 12 | `lorebook.entries` | an entry's conversion exactly as spec §13.4 steps 2–9 say (character-card-specs `specs/v4/SPEC.md`, in its order; not restated here), with its spec losses | 13.4 | mechanical for the spec's steps; judgement for the readings beyond them (`docs/BEYOND-SPEC.md`) |
+| 13 | `assets` | `x-risu-asset` → `inline`; `asset_info` → `lang`/`variant_of`; PNG-chunk assets stored as embedded assets | 7.3, 7.6, 4.2 | mechanical |
+| 14 | `scripts` | ST `extensions.regex_scripts` and Risu `customScripts` → `scripts` where they fit (App. F); the rest stays where it was | 11 | judgement |
+| 15 | `variables` | Risu `defaultVariables` → `variables` | 12 | mechanical |
+| 16 | `label` | `spec: "chara_card_v4"`, `spec_version: "4.0"` | 3.1 | mechanical |
 
 Step 18 never runs a pattern. Patterns are only compiled (§9.3 of this document).
 
@@ -482,6 +478,10 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
 
 ### 12.1 Golden fixtures from the Python converter
 
+*Superseded in phase 10: conversion is tested against the spec's own fixtures (`fixtures/spec/`, vendored by
+`pnpm vendor-specs`), and `fixtures/golden/` is ccedit's own frozen corpus. The paragraphs below are the phase 1
+design.*
+
 - A script in this repo, `tools/golden/gen_golden.py`, imports `companion/card_v4.py` from a chatbot checkout given
   on the command line (nothing in chatbot is changed), runs `v3_as_v4` and `v4_as_v3` (and `fingerprint`) over the
   input corpus in `fixtures/golden/inputs/`, and writes `{name}.v4.json` and `{name}.v31.json` to
@@ -573,6 +573,13 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    the export's **Tidy macros** option (`--tidy-macros yes|no`, on by default) tidies case spellings in the written
    file only; six lint rules: `macro-spelling`, `entry-never-triggers`, `entry-key-too-common`,
    `examples-without-start`, `greeting-empty` and `entry-empty`. Detailed in `2026-11-24-ccedit-phase9-design.md`.
+
+10. **Conform to character-card-specs.** The core follows the spec's conversion rules (§13.2, §13.3, §13.4 steps 1–9,
+   Appendix D) at commit `6574236` and is tested against the spec's own fixtures (`pnpm vendor-specs`, three spec
+   suites); the chatbot comparison is retired. `extras` (default on) switches the readings beyond the spec; `extras:
+   false` is the spec's base path. `report.specLosses` is the spec-shaped loss report, which `ccedit upgrade
+   --loss-report` writes; V3/3.1 export is checked against the spec's schemas. `docs/BEYOND-SPEC.md` lists what ccedit
+   does beyond the spec. Detailed in `2026-11-24-ccedit-phase10-design.md`.
 
 Each phase gets its own implementation plan.
 

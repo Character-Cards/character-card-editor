@@ -26,6 +26,9 @@ input files are never written, replaced, renamed or deleted.
                                    A lorebook, JSON output or a CHARX without a ccdefault: icon can't take it
   --guesses fail|accept|reject     cards with judgement changes left: skip them (default), keep the readings, or undo them
   --report <file.json|file.md>     write the report
+  --loss-report <file.json|folder> write what the spec's conversion rules (§13) drop, keep or change, as the
+                                   spec's loss report; with several cards a folder, one <output name>.losses.json
+                                   each. Always the spec's base path, even where ccedit's extras convert more
   --no-provenance                  leave out extensions.ccedit.source
   -r, --recursive                  read directories recursively (card folders found there are not read)
   --force                          replace earlier outputs (never inputs)

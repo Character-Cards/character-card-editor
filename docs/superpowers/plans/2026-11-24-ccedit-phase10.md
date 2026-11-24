@@ -13,7 +13,7 @@ each step decides. §13.4's entry steps are rewritten to the current nine.
 **Tech Stack:** TypeScript 7 strict ESM, pnpm workspace, Vitest 5, Ajv 2020 (dev), Node 26.
 
 **Spec:** `docs/superpowers/specs/2026-11-24-ccedit-phase10-design.md` (and character-card-specs `specs/v4/SPEC.md`
-at `21e7efe`, the normative text: §13.2, §13.3, §13.4 steps 1–9, Appendix D, §4.2; `fixtures/README.md` for the
+at `6574236`, the normative text: §13.2, §13.3, §13.4 steps 1–9, Appendix D, §4.2; `fixtures/README.md` for the
 loss-report convention).
 
 ## Global Constraints
@@ -77,7 +77,7 @@ with today's failures listed as expected; the chatbot lift comparison is gone an
 
 **Acceptance Criteria:**
 - [ ] `node tools/vendor-specs.mjs --specs ../character-card-specs` from the main checkout reproduces the committed
-      files byte for byte (re-running gives no git diff); `schemas/SOURCE.md` and `fixtures/spec/SOURCE.md` name `21e7efe`.
+      files byte for byte (re-running gives no git diff); `schemas/SOURCE.md` and `fixtures/spec/SOURCE.md` name `6574236`.
 - [ ] The generated validators are unchanged apart from the header comment (they still build from `schemas/v4/`).
 - [ ] `spec-convert.test.ts` has one test per case directory (39); `spec-validate.test.ts` one per file in `valid/`
       and `invalid/` (`.expect.json` excluded); `spec-containers.test.ts` one per `containers/*.expect.json`.
@@ -196,7 +196,7 @@ export function containerCases(): ContainerCase[] {
   `git commit -m "test: vendor character-card-specs schemas and fixtures; spec suites with known failures; golden lift comparison retired"`.
 
 ```json:metadata
-{"files": ["tools/vendor-specs.mjs", "schemas/", "fixtures/spec/", "packages/core/test/helpers/spec-fixtures.ts", "packages/core/test/spec-convert.test.ts", "packages/core/test/spec-validate.test.ts", "packages/core/test/spec-containers.test.ts", "packages/core/test/fingerprint.test.ts", "packages/core/test/golden-down.test.ts", "fixtures/golden/README.md", "package.json"], "verifyCommand": "pnpm typecheck && pnpm test", "acceptanceCriteria": ["vendor-specs reproduces committed files; SOURCE.md names 21e7efe", "generated validators unchanged but header", "one test per fixture in three suites", "expected-failure lists exact, run as test.fails", "pnpm test green; golden-down frozen with CCEDIT_UPDATE_DOWN"], "modelTier": "standard"}
+{"files": ["tools/vendor-specs.mjs", "schemas/", "fixtures/spec/", "packages/core/test/helpers/spec-fixtures.ts", "packages/core/test/spec-convert.test.ts", "packages/core/test/spec-validate.test.ts", "packages/core/test/spec-containers.test.ts", "packages/core/test/fingerprint.test.ts", "packages/core/test/golden-down.test.ts", "fixtures/golden/README.md", "package.json"], "verifyCommand": "pnpm typecheck && pnpm test", "acceptanceCriteria": ["vendor-specs reproduces committed files; SOURCE.md names 6574236", "generated validators unchanged but header", "one test per fixture in three suites", "expected-failure lists exact, run as test.fails", "pnpm test green; golden-down frozen with CCEDIT_UPDATE_DOWN"], "modelTier": "standard"}
 ```
 
 ---

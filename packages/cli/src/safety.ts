@@ -82,6 +82,8 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
       const text = decoder.decode(bytes);
       if (/^# ccedit (?:upgrade|export|unpack|pack) report\n/.test(text)) return true;
       const parsed: unknown = JSON.parse(text);
+      // A spec loss report (upgrade --loss-report): an array of { pointer, kind, rule }.
+      if (Array.isArray(parsed)) return parsed.every((l) => isObject(l) && typeof l.pointer === "string" && typeof l.kind === "string" && typeof l.rule === "string");
       return isObject(parsed) && parsed.tool === "ccedit" && Array.isArray(parsed.items);
     }
     const doc = unpack(bytes).chosen.json;

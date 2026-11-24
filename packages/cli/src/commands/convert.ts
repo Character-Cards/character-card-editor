@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import {
   applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, FolderError, itemFileName, provenanceOf, OUTPUT_TARGETS,
   outputName, parseDecisionsFile, PatchError, unpackCard, validate, writeCard, WriteError,
-  type Binaries, type Decision, type FolderMeta, type ItemRef, type LiftedFile, type LiftedItem, type OutputFormat, type Target as CardTarget,
+  type Binaries, type Decision, type FolderMeta, type ItemRef, type LiftedFile, type LiftedItem, type OutputFormat, type SpecLoss, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
@@ -44,6 +44,8 @@ interface Item extends ReportItem {
   kind?: "card" | "lorebook";
   /** Judgements the decisions file didn't decide (left to --guesses). */
   open?: string[];
+  /** The spec loss report of the item (upgrade --loss-report), taken when the item is written. */
+  specLosses?: SpecLoss[];
 }
 
 /** The format a card is written in: lorebooks JSON, else --format, else its own container (APNG as PNG). */
@@ -118,6 +120,7 @@ function checkOptions(opts: ConvertArgs, command: ConvertCommand["name"]): strin
   if (opts.format === "folder" && opts.target !== undefined && opts.target !== "v4") return "a folder holds V4; pack it with --target to write V3.1";
   if (command === "upgrade" && !["fail", "accept", "reject"].includes(opts.guesses)) return `--guesses ${opts.guesses} is not one of fail, accept, reject`;
   if (opts.report && ![".json", ".md"].includes(extname(opts.report))) return "--report must end in .json or .md";
+  if (opts.lossReport === "") return "--loss-report needs a file or folder name";
   return undefined;
 }
 
@@ -248,6 +251,17 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     ? { path: underDir(opts.out!, i.under ?? "", folderName(outputBase(i.input, i.item))), kind: "folder", from: itemTitle(i) }
     : { path: underDir(opts.out!, i.under ?? "", outputName(outputBase(i.input, i.item), i.kind!, i.format!, i.target!)), kind: "card", from: itemTitle(i),
       source: basename(i.input), ...(i.item ? { item: i.item.id } : {}) });
+  // --loss-report: one file for one card written, else (or when the name is a folder) a folder of <output stem>.losses.json.
+  const lossAt: { item: Item; n: number }[] = [];
+  if (opts.lossReport !== undefined) {
+    const folder = ready.length > 1 || (await stat(opts.lossReport).catch(() => undefined))?.isDirectory() === true;
+    for (const i of ready) {
+      const outName = basename(targets[ready.indexOf(i)]!.path);
+      const lossStem = i.format === "folder" ? outName : stem(outName);
+      lossAt.push({ item: i, n: targets.length });
+      targets.push({ path: folder ? join(opts.lossReport, `${lossStem}.losses.json`) : opts.lossReport, kind: "report", from: `the loss report of ${itemTitle(i)}` });
+    }
+  }
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
@@ -280,6 +294,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       if (!lifted) throw new SafetyError("input changed during the run; not written");
       const { binaries, changes } = pictured(lifted);
       item.changes = changes;
+      item.specLosses = lifted.report.specLosses;
       const replayed = replay(lifted);
       const doc = applyGuesses(replayed.doc, lifted.report, opts.guesses === "reject" ? "reject" : "accept", new Set(replayed.decided));
       if (item.format === "folder") {
@@ -324,7 +339,18 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   }
 
   // 4. Report and summary.
-  const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, format: _f, target: _t, kind: _k, open: _o, ...rest }) => rest);
+  for (const { item, n } of lossAt) {
+    if (item.status !== "written") continue;
+    try {
+      await writeOutput(guard, planned[n]!, new TextEncoder().encode(`${JSON.stringify(item.specLosses ?? [], null, 2)}\n`));
+    } catch (e) {
+      const message = e instanceof SafetyError ? e.message : readFailure(e);
+      if (message === null) throw e;
+      failed = true;
+      io.err(`${command.name}: the loss report of ${itemTitle(item)} was not written: ${message}\n`);
+    }
+  }
+  const plain: ReportItem[] = items.map(({ under: _u, sha256: _s, specLosses: _l, format: _f, target: _t, kind: _k, open: _o, ...rest }) => rest);
   if (opts.report) {
     const text = opts.report.endsWith(".md") ? reportMarkdown(plain, earlierOutputs, command.name, notV4) : reportJson(plain, earlierOutputs, notV4);
     try {
