@@ -1,12 +1,12 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { liftFile } from "../../../packages/core/src/index.ts";
 import { writeServiceWorker } from "../precache.ts";
+import { makeTmp } from "../../../packages/core/test/helpers/tmp.ts";
 import { expect, STATIC_ORIGIN, test as base } from "./fixtures.ts";
 import { actions, bytesOf, cardList, importFiles, json, watchErrors } from "./helpers.ts";
 import { guardNetwork } from "./net-guard.ts";
@@ -102,7 +102,7 @@ test.describe("installable app (static build)", () => {
   });
 
   test("a rebuilt folder shows the update banner; Reload switches version and keeps an edit made just before", async ({ browser, browserName, served }) => {
-    const root = mkdtempSync(join(tmpdir(), "ccedit-pwa-"));
+    const root = makeTmp("ccedit-pwa-");
     try {
       const v1 = join(root, "v1");
       const v2 = join(root, "v2");

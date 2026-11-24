@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readChunks, textChunk, writeChunks } from "../../../packages/core/src/index.ts";
+import { makeTmp } from "../../../packages/core/test/helpers/tmp.ts";
 import { expect, test } from "./fixtures.ts";
 import { cardList, importFiles, json, watchErrors } from "./helpers.ts";
 
@@ -57,7 +57,7 @@ test("the card list sorts by name by default; another order is remembered", asyn
 
 test("import a folder: cards at any depth; a .DS_Store and a card folder skipped and counted", async ({ page, appUrl }) => {
   const errors = watchErrors(page);
-  const root = mkdtempSync(join(tmpdir(), "ccedit-e2e-folder-"));
+  const root = makeTmp("ccedit-e2e-folder-");
   try {
     const lib = join(root, "lib");
     mkdirSync(join(lib, "sub", "deeper"), { recursive: true });

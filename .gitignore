@@ -5,3 +5,4 @@ coverage/
 dist-offline/
 test-results/
 playwright-report/
+.tmp/

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { makeTmp } from "../../core/test/helpers/tmp.ts";
 import { join, relative, sep } from "node:path";
-import { expect } from "vitest";
+import { rmSync } from "node:fs";
+import { afterAll, expect } from "vitest";
 import { liftJson, writeV4 } from "@ccedit/core";
 import { cardChunk, makePng } from "../../core/test/helpers/png.ts";
 import { run } from "../src/main.ts";
@@ -16,9 +17,16 @@ export async function cli(...argv: string[]) {
 
 export const v3 = (data: Record<string, unknown>) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "C", ...data } });
 
+/** Every workspace() root made in this test file; removed after the file's tests. */
+const roots: string[] = [];
+afterAll(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+
 /** A temp dir with in/plain.json (no judgements), in/adult.json (one judgement) and in/pic.png (ccv3 chunk). */
 export async function workspace() {
-  const root = await mkdtemp(join(tmpdir(), "ccedit-test-"));
+  const root = makeTmp("ccedit-test-");
+  roots.push(root);
   const inDir = join(root, "in");
   await mkdir(inDir);
   const files = {

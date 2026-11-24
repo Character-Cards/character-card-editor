@@ -7,6 +7,8 @@ const workspace = fileURLToPath(new URL("./packages/workspace/src/index.ts", imp
 // Each project sets its own alias (`extends: false`), so nothing leaks between the node and jsdom runs.
 export default defineConfig({
   test: {
+    // Fails the run if a test leaves a temp folder behind (packages/core/test/helpers/tmp.ts).
+    globalSetup: ["./tools/vitest-tmp-guard.ts"],
     projects: [
       {
         extends: false,

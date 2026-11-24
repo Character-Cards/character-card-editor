@@ -532,6 +532,9 @@ variable, else `../chatbot`. Nothing in chatbot is ever written.
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
 Playwright suite too).
 
+Test temp folders go under the repo's git-ignored `.tmp/`, on disk rather than in a RAM-backed `/tmp`; set
+`CCEDIT_TMPDIR` to use another folder. Each test removes its own, and `pnpm test` fails if one is left behind.
+
 ### Releasing
 
 Nothing in the repository publishes on its own; publishing is a manual step.

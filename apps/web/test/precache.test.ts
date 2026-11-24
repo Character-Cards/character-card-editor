@@ -1,18 +1,25 @@
 // @vitest-environment node
-import { describe, expect, test } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, describe, expect, test } from "vitest";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeTmp } from "../../../packages/core/test/helpers/tmp.ts";
 import { listFiles, precacheOf, SW_FILE, writeServiceWorker, type Precache } from "../precache.ts";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const MISSING = "run `pnpm build:web && pnpm build:offline` first (the root `release-check` script does)";
 const bytes = (s: string) => new TextEncoder().encode(s);
 
+/** Every fakeDist() folder; removed after this file's tests. */
+const dists: string[] = [];
+afterAll(() => {
+  for (const d of dists.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
 /** A folder shaped like a static build. */
 function fakeDist(files: Record<string, string> = { "index.html": "<!doctype html>", "assets/index-a1.js": "1", "assets/w.worker-b2.js": "2", "icons/icon-192.png": "png" }): string {
-  const dir = mkdtempSync(join(tmpdir(), "ccedit-precache-"));
+  const dir = makeTmp("ccedit-precache-");
+  dists.push(dir);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);

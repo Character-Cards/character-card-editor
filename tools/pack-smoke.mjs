@@ -5,18 +5,18 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
+import { makeTmp } from "../packages/core/test/helpers/tmp.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const cliDir = join(root, "packages/cli");
 /** §5.2's `files`, plus the package.json npm always packs. */
 const EXPECTED_FILES = ["package/LICENSE", "package/README.md", "package/dist/ccedit.js", "package/dist/ccedit.js.map", "package/package.json"];
 
-const tmp = await mkdtemp(join(tmpdir(), "ccedit-pack-smoke-"));
+const tmp = makeTmp("ccedit-pack-smoke-");
 // Removed on every exit: success, fail() and any other throw.
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
 function fail(message) {
