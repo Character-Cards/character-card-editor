@@ -13,6 +13,8 @@ interface Ask { need: number; free: number; answer: (go: boolean) => void }
 const isEditable = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [contenteditable='true']") !== null);
 
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 interface Read { name: string; path: string; bytes: Uint8Array }
@@ -57,6 +59,8 @@ export function ImportZone() {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>();
+  /** Files found so far while a dropped folder is walked (before any is imported); undefined otherwise. */
+  const [reading, setReading] = useState<number | undefined>();
   const [summary, setSummary] = useState<string | undefined>();
   const [asking, setAsking] = useState<Ask | undefined>();
   const cancelled = useRef(false);
@@ -190,8 +194,21 @@ export function ImportZone() {
   };
 
   const fromDrop = (entries: { entry: FileSystemEntry | null; name: string }[]) => exclusive(async () => {
-    const { files, failed } = await readDropped(entries);
-    await fromFolder(files, failed);
+    // Walking a big folder takes a while: show the count, and let Cancel stop it before anything is imported.
+    cancelled.current = false;
+    setSummary(undefined);
+    setReading(0);
+    let walked: Awaited<ReturnType<typeof readDropped>>;
+    try {
+      walked = await readDropped(entries, { onFile: setReading, cancelled: () => cancelled.current });
+    } finally {
+      setReading(undefined);
+    }
+    if (cancelled.current) {
+      setSummary("Cancelled while reading the folder. Nothing was imported.");
+      return;
+    }
+    await fromFolder(walked.files, walked.failed);
   });
 
   const fromDroppedFiles = (list: FileList) => exclusive(() => fromFiles(list));
@@ -246,16 +263,16 @@ export function ImportZone() {
 
   return (
     <div className="import-zone">
-      <button type="button" onClick={() => input.current?.click()} disabled={readOnly || busy}>
+      <button type="button" onClick={() => input.current?.click()} disabled={readOnly || busy || reading !== undefined}>
         {busy ? "Importing…" : "Import"}
       </button>
       <input ref={input} type="file" multiple hidden data-testid="import-input" aria-label="Import card files"
         accept=".json,.png,.apng,.charx,.risum,.voxpkg,.zip,application/json,image/png"
         onChange={(e) => { const files = e.target.files; void exclusive(() => fromFiles(files)).then(() => { e.target.value = ""; }); }} />
-      <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy}>Import folder…</button>
+      <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy || reading !== undefined}>Import folder…</button>
       {/* webkitdirectory picks a folder read-only; React has no prop for it, so it is set as an attribute. */}
       <input ref={(el) => { folderInput.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden
-        data-testid="import-folder-input" aria-label="Import a folder of cards" disabled={readOnly || busy}
+        data-testid="import-folder-input" aria-label="Import a folder of cards" disabled={readOnly || busy || reading !== undefined}
         onChange={(e) => {
           const target = e.target;
           const found = [...(target.files ?? [])].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
@@ -263,13 +280,19 @@ export function ImportZone() {
           void exclusive(() => fromFolder(found));
         }} />
       <span className="hint">or drop files or folders anywhere, or paste card JSON</span>
+      {reading !== undefined && (
+        <p role="status" className="import-progress">
+          Reading the folder… {count(reading, "file", "files")}{" "}
+          <button type="button" onClick={() => { cancelled.current = true; }}>Cancel</button>
+        </p>
+      )}
       {progress !== undefined && (
         <p role="status" className="import-progress">
           Importing {progress.done} of {progress.total}…{" "}
           <button type="button" onClick={() => { cancelled.current = true; }}>Cancel</button>
         </p>
       )}
-      {summary !== undefined && progress === undefined && (
+      {summary !== undefined && progress === undefined && reading === undefined && (
         <p role="status" className="import-summary">
           <span>{summary}</span>{" "}
           <button type="button" className="link" onClick={() => setSummary(undefined)}>Dismiss</button>

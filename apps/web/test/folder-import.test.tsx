@@ -205,6 +205,57 @@ describe("dropping a folder", () => {
   });
 });
 
+describe("reading a dropped folder", () => {
+  /** A file entry whose file() answers only when `gate` is released; `read` records that it was asked. */
+  const gated = (path: string, file: File, gate: Promise<void>, read: string[]): Fake => ({
+    isFile: true, isDirectory: false, name: file.name, fullPath: `/${path}`,
+    file: (ok: (f: File) => void) => { read.push(path); void gate.then(() => ok(file)); },
+  });
+
+  test("shows how many files it has read so far, and finishes into the normal import", async () => {
+    const { workspace } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const read: string[] = [];
+    const folder = dirEntry("lib", [
+      fileEntry("lib/a.json", plain("a.json", v1Card("Ay"))),
+      gated("lib/b.json", plain("b.json", v1Card("Bee")), gate, read),
+    ]);
+    drop([{ entry: folder, file: new File([], "lib") }]);
+    const status = await screen.findByText(/^Reading the folder… 1 file/);
+    expect(within(status.closest("p")!).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Import folder…" })).toHaveProperty("disabled", true);
+    act(() => release());
+    expect((await summary()).textContent).toBe("Imported 2 cards; 0 already in the workspace; 0 failed; 0 other files skipped");
+    expect(screen.queryByText(/^Reading the folder/)).toBeNull();
+    expect((await workspace.summaries()).map((s) => s.name).sort()).toEqual(["Ay", "Bee"]);
+  });
+
+  test("Cancel stops the walk where it is, imports nothing and says so", async () => {
+    const { workspace, user } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const read: string[] = [];
+    const folder = dirEntry("lib", [
+      fileEntry("lib/a.json", plain("a.json", v1Card("Ay"))),
+      gated("lib/b.json", plain("b.json", v1Card("Bee")), gate, read),
+      fileEntry("lib/c.json", plain("c.json", v1Card("Cee"))),
+      dirEntry("lib/sub", [fileEntry("lib/sub/d.json", plain("d.json", v1Card("Dee")))]),
+    ]);
+    drop([{ entry: folder, file: new File([], "lib") }]);
+    await screen.findByText(/^Reading the folder… 1 file/);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    act(() => release());
+    expect((await screen.findByText("Cancelled while reading the folder. Nothing was imported.")).closest("p")!.getAttribute("role")).toBe("status");
+    expect(screen.queryByText(/^Reading the folder/)).toBeNull();
+    expect(await workspace.summaries()).toEqual([]);
+    expect(read).toEqual(["lib/b.json"]);
+    // Imports work again afterwards.
+    drop([{ entry: dirEntry("lib2", [fileEntry("lib2/e.json", plain("e.json", v1Card("Eee")))]), file: new File([], "lib2") }]);
+    expect((await summary()).textContent).toBe("Imported 1 card; 0 already in the workspace; 0 failed; 0 other files skipped");
+  });
+});
+
 describe("overlapping imports and a lost lock", () => {
   const manyFiles = () => Array.from({ length: 45 }, (_, i) => card(`many/c${String(i).padStart(2, "0")}.json`, `Card ${i}`));
 
