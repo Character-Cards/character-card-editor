@@ -1,11 +1,12 @@
-import { liftFile, OUTPUT_TARGETS } from "@ccedit/core";
+import { liftFileItems, OUTPUT_TARGETS } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { convert, type ConvertCommand } from "./convert.ts";
 
 const HELP = `ccedit upgrade <file|dir>… -o <dir> [options]
 
-Converts cards to Card V4 and writes them as new files named <name>.<target>.<ext>. The input files are never
-written, replaced, renamed or deleted.
+Converts cards to Card V4 and writes them as new files named <name>.<target>.<ext>. A file holding several items
+(a Voxta package's characters and books) gives one output per item, named <name>.<item>.<target>.<ext>. The
+input files are never written, replaced, renamed or deleted.
 
   -o, --out <dir>                  where to write (required; created if missing; may be the inputs' folder).
                                    Files found in a directory keep their sub-folders under <dir>; earlier
@@ -33,7 +34,7 @@ written, replaced, renamed or deleted.
 const UPGRADE: ConvertCommand = {
   name: "upgrade",
   help: HELP,
-  read: (bytes, fileName) => liftFile(bytes, fileName),
+  read: (bytes, fileName) => liftFileItems(bytes, fileName),
   // Every target: an in-place re-run must never read any earlier output as a card to upgrade.
   earlierTargets: async () => OUTPUT_TARGETS,
 };

@@ -41,6 +41,9 @@ describe("json", () => {
   });
   test("an imported card's provenance is unchanged", () => {
     expect(provenanceOf({ sha256: "ab", fileName: "x.png", form: "v3" })).toEqual({ sha256: "ab", fileName: "x.png", form: "v3", converter: CORE_VERSION });
+    // Phase 7 §2.4: an item of a multi-item file records its id.
+    expect(provenanceOf({ sha256: "ab", fileName: "h.voxpkg", form: "voxta-character", item: "g-1" }))
+      .toEqual({ sha256: "ab", fileName: "h.voxpkg", form: "voxta-character", item: "g-1", converter: CORE_VERSION });
   });
 });
 

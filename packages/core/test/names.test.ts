@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import fc from "fast-check";
 import { basename, extname } from "node:path";
-import { baseNameFor, OUTPUT_TARGETS, outputName } from "../src/names.ts";
+import { baseNameFor, itemFileName, OUTPUT_TARGETS, outputName } from "../src/names.ts";
 
 describe("outputName", () => {
   test.each([
@@ -77,5 +77,28 @@ describe("baseNameFor", () => {
   test("an output name from it: <base>.<target>.<ext>", () => {
     expect(outputName(baseNameFor("Kaylee Frye"), "card", "png")).toBe("Kaylee-Frye.v4.png");
     expect(outputName(baseNameFor("v1.2 world"), "lorebook", "json", "v31")).toBe("v1-2-world.v31.json");
+  });
+});
+
+describe("itemFileName (phase 7 §2.4)", () => {
+  test.each([
+    ["harbour.voxpkg", "Mira", "harbour.Mira.voxpkg", "harbour.Mira.v4.charx"],
+    ["harbour.zip", "Mira's memories", "harbour.Mira-s-memories.zip", "harbour.Mira-s-memories.v4.charx"],
+    ["/in/harbour.voxpkg", "", "harbour.untitled.voxpkg", "harbour.untitled.v4.charx"],
+    ["noext", "Mira", "noext.Mira.", "noext.Mira.v4.charx"],
+    [".voxpkg", "Mira", ".voxpkg.Mira.", ".voxpkg.Mira.v4.charx"],
+  ] as const)("%s, %s → %s → %s", (fileName, label, named, output) => {
+    expect(itemFileName(fileName, label)).toBe(named);
+    expect(outputName(itemFileName(fileName, label), "card", "charx")).toBe(output);
+  });
+
+  test("outputName keeps <base>.<slug> whole, for any file name and label", () => {
+    fc.assert(
+      fc.property(fc.string({ unit: fc.constantFrom("a", ".", "/", "b"), maxLength: 8 }), fc.string({ maxLength: 12 }), (fileName, label) => {
+        const name = fileName.slice(fileName.lastIndexOf("/") + 1);
+        const base = basename(name, extname(name));
+        expect(outputName(itemFileName(fileName, label), "lorebook", "json")).toBe(`${base}.${baseNameFor(label)}.v4.json`);
+      }),
+    );
   });
 });

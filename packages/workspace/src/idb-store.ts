@@ -206,9 +206,13 @@ export class IdbStore implements Store {
     return (await this.#db.get("binaries", [id, IMAGE_KEY]))?.bytes;
   }
 
-  async findBySha256(sha256: string): Promise<CardId | undefined> {
-    const key = await this.#db.getKeyFromIndex("originals", "bySha256", sha256);
-    return key;
+  async findBySha256(sha256: string, item?: string): Promise<CardId | undefined> {
+    // Every original of the file, in id order; the one of the same item (or, without one, with none) answers.
+    const index = this.#db.transaction("originals").store.index("bySha256");
+    for (let cursor = await index.openCursor(sha256); cursor; cursor = await cursor.continue()) {
+      if (cursor.value.item?.id === item) return cursor.primaryKey;
+    }
+    return undefined;
   }
 
   /** Run `body` in one readwrite transaction over cards, originals and binaries; if it throws, abort so none of it is kept. Await

@@ -27,3 +27,13 @@ export function baseNameFor(name: string): string {
   const cut = [...slug].slice(0, MAX_BASE).join("").replace(/-+$/, "");
   return cut === "" ? "untitled" : cut;
 }
+
+/** The file name an item of a multi-item file (phase 7 §2.4) is named by: `<base>.<slug>.<ext>`, the slug
+ * baseNameFor(label), so outputName gives `<base>.<slug>.<target>.<ext>`. `<base>` and `<ext>` split the bare name as
+ * outputName does; a name without an extension gets a trailing "." (outputName then keeps `<base>.<slug>` whole). */
+export function itemFileName(fileName: string, label: string): string {
+  const name = fileName.slice(fileName.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  const split = dot > 0 && name !== "..";
+  return `${split ? name.slice(0, dot) : name}.${baseNameFor(label)}${split ? name.slice(dot) : "."}`;
+}

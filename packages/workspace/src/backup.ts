@@ -4,7 +4,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isObject } from "@ccedit/core";
 import { binariesFrom, binaryEntries } from "./store.ts";
 import { summarize } from "./summary.ts";
-import { authoredForm, originOf, type CardId, type CardRecord, type OriginalRecord, type StoredCard, type UpgradeSidecar } from "./types.ts";
+import { authoredForm, originOf, summaryItemOf, type CardId, type CardRecord, type OriginalRecord, type StoredCard, type UpgradeSidecar } from "./types.ts";
 
 /** 2: records may have an origin and, when made in the editor, no original. Format 1 backups still restore. */
 export const BACKUP_FORMAT = 2;
@@ -169,7 +169,9 @@ function readCard(files: Record<string, Uint8Array>, id: string): StoredCard {
   const plain = { ...rest, ...(upgrade ? { upgrade } : {}) };
   const updatedAt = typeof old.updatedAt === "string" ? old.updatedAt : typeof original?.importedAt === "string" ? original.importedAt : "";
   const rev = old.imageRev;
+  const item = summaryItemOf(original);
   const summary = summarize(plain, {
+    ...(item ? { item } : {}),
     form: original ? original.form : authoredForm(record.kind),
     hasImage: binaries.image !== undefined,
     updatedAt,
@@ -183,6 +185,10 @@ function readOriginal(files: Record<string, Uint8Array>, dir: string, value: unk
   const meta = (isObject(value) ? value : {}) as unknown as Omit<OriginalRecord, "bytes">;
   if (typeof meta.fileName !== "string" || typeof meta.sha256 !== "string") throw new Error("card.json has no original file name or fingerprint.");
   if (typeof meta.form !== "string") throw new Error("card.json has no source form for the original.");
+  const item = meta.item as unknown;
+  if (item !== undefined && (!isObject(item) || typeof item.id !== "string" || typeof item.label !== "string")) {
+    throw new Error("card.json has an original item that isn't an id and a label.");
+  }
   const bytes = files[`${dir}original/${originalName(meta.fileName)}`];
   if (!bytes) throw new Error("The original file is missing.");
   if (bytesToHex(sha256(bytes)) !== meta.sha256) throw new Error("The original file doesn't match its fingerprint.");

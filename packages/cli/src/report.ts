@@ -1,4 +1,4 @@
-import { CORE_VERSION, type Change, type Diagnostic, type SourceForm } from "@ccedit/core";
+import { CORE_VERSION, type Change, type Diagnostic, type ItemRef, type SourceForm } from "@ccedit/core";
 
 /** The commands that write a report. */
 export type ReportCommand = "upgrade" | "export" | "unpack" | "pack";
@@ -6,6 +6,8 @@ const DONE: Record<ReportCommand, string> = { upgrade: "upgraded", export: "expo
 
 export interface ReportItem {
   input: string;
+  /** For an item of a file that holds several (phase 7 §2.4): which one. Absent for a single-item file. */
+  item?: ItemRef;
   status: "written" | "skipped" | "failed";
   output?: string;
   error?: string;
@@ -28,6 +30,9 @@ export function reportJson(items: readonly ReportItem[], earlierOutputs: readonl
 
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
+/** How a report and the summary name an item: its input, and for an item of a multi-item file its label. */
+export const itemTitle = (item: Pick<ReportItem, "input" | "item">): string => (item.item ? `${item.input} (${item.item.label})` : item.input);
+
 export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: readonly string[] = [], command: ReportCommand = "upgrade", notV4: readonly string[] = []): string {
   const parts = [`# ccedit ${command} report\n\nccedit ${CORE_VERSION}\n`];
   if (!items.length) parts.push(`Nothing was ${DONE[command]}.\n`);
@@ -38,7 +43,7 @@ export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: rea
     parts.push("## Skipped: not V4 cards (run ccedit upgrade)\n", ...notV4.map((p) => `- ${p}`), "");
   }
   for (const item of items) {
-    parts.push(`## ${item.input}\n`);
+    parts.push(`## ${itemTitle(item)}\n`);
     parts.push(`- status: ${item.status}${item.output ? ` → ${item.output}` : ""}${item.error ? ` (${item.error})` : ""}`);
     if (item.form) parts.push(`- source form: ${item.form}`);
     for (const p of item.problems ?? []) parts.push(`- problem ${p.path}: ${p.message} [${p.code}]`);

@@ -1,4 +1,4 @@
-import type { Binaries, Decision, Json, JsonObject, PayloadSummary, SourceForm, UpgradeReport } from "@ccedit/core";
+import type { Binaries, Decision, ItemRef, Json, JsonObject, PayloadSummary, SourceForm, UpgradeReport } from "@ccedit/core";
 
 export type CardId = string;
 
@@ -13,6 +13,19 @@ export interface OriginalRecord {
   payloads: PayloadSummary[];
   converter: string;
   importedAt: string;
+  /** For an item of a file that holds several (phase 7 §2.4): which one this record is. `bytes` is still the whole
+   * file; re-upgrade and reset pick this item out of it again. Absent for a single-item file. */
+  item?: ItemRef;
+}
+
+/** The item a list row comes from, and the file holding it (phase 7 §2.4: the list shows "from ‹file›"). */
+export interface SummaryItem extends ItemRef {
+  fileName: string;
+}
+
+/** The list row's item for an original: present only when the original is an item of its file. */
+export function summaryItemOf(original: Pick<OriginalRecord, "fileName" | "item"> | undefined): SummaryItem | undefined {
+  return original?.item ? { id: original.item.id, label: original.item.label, fileName: original.fileName } : undefined;
 }
 
 /** A judgement's decision; core's, so a decisions file means the same to the CLI. */
@@ -54,6 +67,8 @@ export interface CardSummary {
   imageRev?: number;
   /** The record's origin; absent reads as "imported" (originOf). */
   origin?: Origin;
+  /** For an item of a multi-item file: the item and the file (summaryItemOf). Absent otherwise. */
+  item?: SummaryItem;
 }
 
 export interface CardRecord {

@@ -3,8 +3,9 @@ import { dirname, extname, join, relative } from "node:path";
 import { FOLDER_META, ReadError } from "@ccedit/core";
 import type { Io } from "./io.ts";
 
-/** Files a directory walk picks up: cards, lorebooks and RisuAI modules (.risum). */
-export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx", ".risum"]);
+/** Files a directory walk picks up: cards, lorebooks, RisuAI modules (.risum) and Voxta packages (.voxpkg). A Voxta
+ * .zip export is read when named as an operand (a directory's other zips are not cards). */
+export const CARD_EXTENSIONS = new Set([".png", ".apng", ".json", ".charx", ".risum", ".voxpkg"]);
 
 export interface ExpandProblem {
   path: string;

@@ -56,6 +56,8 @@ export interface Target {
   from?: string;
   /** Cards: the input's file name. --force replaces an existing file only when its provenance names this file. */
   source?: string;
+  /** Cards from an item of a multi-item file: the item id, which the provenance must name too (phase 7 §2.4). */
+  item?: string;
 }
 
 export interface Planned {
@@ -68,8 +70,10 @@ export interface Planned {
 
 const decoder = new TextDecoder();
 
-/** Whether the file at `path` is something an earlier run of ccedit wrote (so --force may replace it). */
-export async function isEarlierOutput(path: string, kind: "card" | "report", source?: string | ((fileName: unknown) => boolean)): Promise<boolean> {
+/** Whether the file at `path` is something an earlier run of ccedit wrote (so --force may replace it). A `source`
+ * file name must be the provenance's, and then `item` (absent for a single-item file) must be its item id too; a
+ * function gets the provenance's fileName and item. */
+export async function isEarlierOutput(path: string, kind: "card" | "report", source?: string | ((fileName: unknown, item: unknown) => boolean), item?: string): Promise<boolean> {
   try {
     if (!(await stat(path)).isFile()) return false;
     const bytes = new Uint8Array(await readFile(path));
@@ -86,7 +90,7 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
     // A document made in the editor records an origin and no fileName (phase 4 §2.5): it is no input's output.
     if (typeof own.source.fileName !== "string") return false;
     if (source === undefined) return true;
-    return typeof source === "function" ? source(own.source.fileName) : own.source.fileName === source;
+    return typeof source === "function" ? source(own.source.fileName, own.source.item) : own.source.fileName === source && own.source.item === item;
   } catch {
     return false;
   }
@@ -124,7 +128,7 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
   const planned: Planned[] = [];
   const seen = new Map<string, { plan: Planned; from: string }[]>();
   for (const t of targets) {
-    const { path: p, kind, from, source } = typeof t === "string" ? { path: t, kind: "card" as const, from: undefined, source: undefined } : t;
+    const { path: p, kind, from, source, item } = typeof t === "string" ? { path: t, kind: "card" as const, from: undefined, source: undefined, item: undefined } : t;
     let full: string;
     try {
       full = await resolveTarget(p);
@@ -181,8 +185,8 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       problems.push(`${full}: exists (use --force to replace an earlier output)`);
       continue;
     }
-    if (await isEarlierOutput(full, kind as "card" | "report", source)) plan.replaces = { dev: entry.dev, ino: entry.ino };
-    else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}`}; not replaced`;
+    if (await isEarlierOutput(full, kind as "card" | "report", source, item)) plan.replaces = { dev: entry.dev, ino: entry.ino };
+    else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}${item === undefined ? "" : ` (item ${item})`}`}; not replaced`;
   }
   const folders = targets.flatMap((t, n) => (typeof t !== "string" && t.kind === "folder" ? [planned[n]!.path] : []));
   for (const p of planned) {

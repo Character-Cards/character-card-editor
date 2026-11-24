@@ -1,4 +1,4 @@
-import { detect, unpack, validate as validateDoc, type Diagnostic } from "@ccedit/core";
+import { detect, unpackItems, validate as validateDoc, type Diagnostic } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseReadOnlyArgs } from "../args.ts";
 import { gatherInputs, readBytes, readFailure } from "../inputs.ts";
@@ -29,7 +29,14 @@ export async function validate(args: readonly string[], io: Io): Promise<number>
   }
   for (const file of files) {
     try {
-      const json = unpack(await readBytes(file)).chosen.json;
+      // No V4 file holds several items (phase 7 §2.4): a Voxta package's characters and books are upgraded first.
+      const items = unpackItems(await readBytes(file));
+      if (items.length > 1) {
+        failed = true;
+        results.push({ file, diagnostics: [], error: `not a V4 file (it holds ${items.length} items: characters and books); run ccedit upgrade first` });
+        continue;
+      }
+      const json = items[0]!.chosen.json;
       const d = detect(json);
       if (d.form !== "v4" && d.form !== "lorebook-v4") {
         failed = true;

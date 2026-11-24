@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import {
-  applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, FolderError, liftFile, provenanceOf, OUTPUT_TARGETS,
+  applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, FolderError, itemFileName, provenanceOf, OUTPUT_TARGETS,
   outputName, parseDecisionsFile, PatchError, unpackCard, validate, writeCard, WriteError,
-  type Binaries, type Decision, type FolderMeta, type LiftedFile, type OutputFormat, type Target as CardTarget,
+  type Binaries, type Decision, type FolderMeta, type ItemRef, type LiftedFile, type LiftedItem, type OutputFormat, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { parseConvertArgs, type ConvertArgs } from "../args.ts";
 import { pictureRefusal, readImageOption, withImage } from "../image.ts";
 import { gatherInputs, readBytes, readFailure, type InputFile } from "../inputs.ts";
-import { reportJson, reportMarkdown, type ReportItem } from "../report.ts";
+import { itemTitle, reportJson, reportMarkdown, type ReportItem } from "../report.ts";
 import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeFolder, writeOutput, type Planned, type Target } from "../safety.ts";
 
 /** What upgrade and export do differently; everything else (guard, two passes, expansion, collisions, report) is
@@ -18,9 +18,10 @@ import { guardInputs, isEarlierOutput, planOutputs, SafetyError, writeFolder, wr
 export interface ConvertCommand {
   name: "upgrade" | "export" | "unpack";
   help: string;
-  /** Pass-1 and pass-2 reading. Throws CardError (or ReadError) to fail that card only; a CardError for a file
-   * found by expanding a directory skips it instead (one line, not a failure). */
-  read(bytes: Uint8Array, fileName: string): LiftedFile;
+  /** Pass-1 and pass-2 reading: one entry per item of the file (phase 7 §2.4; most files hold one, `item` null).
+   * Throws CardError (or ReadError) to fail that file only; a CardError for a file found by expanding a directory
+   * skips it instead (one line, not a failure). */
+  read(bytes: Uint8Array, fileName: string): LiftedItem[];
   /** The targets whose output names make a directory-found file an earlier output (with provenance) to skip. */
   earlierTargets(path: string, opts: ConvertArgs): Promise<readonly CardTarget[]>;
 }
@@ -66,6 +67,18 @@ const stemOf = (outputFile: string) => outputFile.replace(outputNamePattern(OUTP
 
 /** A card folder's name (phase 5 §4): `<base>.v4`, <base> as outputName computes it. */
 export const folderName = (fileName: string): string => outputName(fileName, "card", "json", "v4").slice(0, -".json".length);
+
+/** The name an input's output is made from: the input's own, or for an item of a multi-item file core itemFileName,
+ * so the output is `<base>.<item slug>.<target>.<ext>` (a folder `<base>.<item slug>.v4/`). */
+export const outputBase = (input: string, item: ItemRef | undefined): string =>
+  item ? itemFileName(basename(input), item.label) : basename(input);
+
+/** Whether an output's stem (its name without `.<target>.<ext>`) is one an earlier run gives the input `fileName`:
+ * that file's stem, or (an item, with an item id in its provenance) `<stem>.<item slug>`, the slug holding no ".". */
+export const earlierStem = (outputStem: string, fileName: string, item: unknown): boolean => {
+  const own = stem(fileName);
+  return outputStem === own || (typeof item === "string" && outputStem.startsWith(`${own}.`) && !outputStem.slice(own.length + 1).includes("."));
+};
 
 /** The container a folder records: the source's, an APNG being a PNG and a RisuAI module (a lorebook) JSON. */
 const folderContainer = (container: LiftedFile["source"]["container"]): FolderMeta["container"] =>
@@ -149,14 +162,14 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   for (const entry of gathered.entries) {
     const earlierTargets = entry.under === undefined ? [] : await command.earlierTargets(entry.path, opts);
     const earlier = earlierTargets.length > 0 && outputNamePattern(earlierTargets).test(basename(entry.path))
-      && (await isEarlierOutput(entry.path, "card", (name) => typeof name === "string" && stemOf(basename(entry.path)) === stem(name)));
+      && (await isEarlierOutput(entry.path, "card", (name, item) => typeof name === "string" && earlierStem(stemOf(basename(entry.path)), name, item)));
     if (earlier) {
       earlierOutputs.push(entry.path);
       io.out(`${entry.path}: skipped, an earlier ccedit output\n`);
     } else entries.push(entry);
   }
   // --image is one card's picture: every card file found counts (a directory's too, read or not); the earlier
-  // ccedit outputs skipped above don't.
+  // ccedit outputs skipped above don't. A file of several items is refused in pass 1.
   if (image !== undefined && entries.length > 1) return fail("--image sets one card's picture; give one input");
   const files = entries.map((e) => e.path);
   // The decisions and --image files are guarded as inputs too: no output (the report included) may be, replace or
@@ -171,33 +184,9 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   const items: Item[] = problems.map((p) => ({ input: p.path, status: "failed", error: p.message, changes: [], diagnostics: [] }));
   for (const { path: file, under } of entries) {
     if (gone.has(file)) continue;
+    let lifts: LiftedItem[];
     try {
-      const lifted = command.read(await readBytes(file), basename(file));
-      const { decided, notApplied } = replay(lifted);
-      const open = lifted.report.changes.filter((c) => c.kind === "judgement" && !decided.includes(c.id)).map((c) => c.id);
-      const base = { input: file, form: lifted.report.form, diagnostics: [], ...(opts.decisions === undefined ? {} : { notApplied }) };
-      if (open.length && opts.guesses === "fail") {
-        items.push({ ...base, status: "skipped", changes: lifted.report.changes, open });
-        continue;
-      }
-      const folder = opts.format === "folder";
-      const format = folder ? "folder" : chooseFormat(opts.format, lifted.kind, lifted.source.container);
-      const target = format === "folder" ? "v4" : (opts.target as CardTarget | undefined) ?? defaultTarget(format);
-      if (format !== "folder") checkTarget(lifted.kind, format, target);
-      if (image !== undefined) {
-        // A failure, never "skipped": a CardError here would read as "not a V4 card" for a directory-found file.
-        // A folder keeps the picture (picture.png), but pack must be able to put it back: it is refused where the
-        // container the folder records (what pack's default writes) has no place for it, as for a direct output.
-        const container = folderContainer(lifted.source.container);
-        const refused = format !== "folder" ? pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target)
-          : pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, container, defaultTarget(container))
-            ?.replace("use --format png", "use upgrade or export --format png");
-        if (refused) {
-          items.push({ ...base, status: "failed", error: refused, changes: [] });
-          continue;
-        }
-      }
-      items.push({ ...base, status: "written", changes: [], format, target, kind: lifted.kind, sha256: lifted.source.sha256, open, ...(under === undefined ? {} : { under }) });
+      lifts = command.read(await readBytes(file), basename(file));
     } catch (e) {
       if (e instanceof CardError && under !== undefined) {
         notV4.push(file);
@@ -207,6 +196,46 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       const message = e instanceof CardError || e instanceof WriteError || e instanceof PatchError ? e.message : readFailure(e);
       if (message === null) throw e;
       items.push({ input: file, status: "failed", error: message, changes: [], diagnostics: [] });
+      continue;
+    }
+    if (image !== undefined && lifts.length > 1) {
+      items.push({ input: file, status: "failed", error: `--image sets one card's picture; this file holds ${lifts.length} items`, changes: [], diagnostics: [] });
+      continue;
+    }
+    // One item per character or book of the file (phase 7 §2.4); each succeeds, is skipped or fails on its own.
+    for (const lifted of lifts) {
+      const own = lifted.item ? { item: { id: lifted.item.id, label: lifted.item.label } } : {};
+      try {
+        const { decided, notApplied } = replay(lifted);
+        const open = lifted.report.changes.filter((c) => c.kind === "judgement" && !decided.includes(c.id)).map((c) => c.id);
+        const base = { input: file, ...own, form: lifted.report.form, diagnostics: [], ...(opts.decisions === undefined ? {} : { notApplied }) };
+        if (open.length && opts.guesses === "fail") {
+          items.push({ ...base, status: "skipped", changes: lifted.report.changes, open });
+          continue;
+        }
+        const folder = opts.format === "folder";
+        const format = folder ? "folder" : chooseFormat(opts.format, lifted.kind, lifted.source.container);
+        const target = format === "folder" ? "v4" : (opts.target as CardTarget | undefined) ?? defaultTarget(format);
+        if (format !== "folder") checkTarget(lifted.kind, format, target);
+        if (image !== undefined) {
+          // A failure, never "skipped": a CardError here would read as "not a V4 card" for a directory-found file.
+          // A folder keeps the picture (picture.png), but pack must be able to put it back: it is refused where the
+          // container the folder records (what pack's default writes) has no place for it, as for a direct output.
+          const container = folderContainer(lifted.source.container);
+          const refused = format !== "folder" ? pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, format, target)
+            : pictureRefusal(lifted.doc, lifted.kind, pictured(lifted).binaries, container, defaultTarget(container))
+              ?.replace("use --format png", "use upgrade or export --format png");
+          if (refused) {
+            items.push({ ...base, status: "failed", error: refused, changes: [] });
+            continue;
+          }
+        }
+        items.push({ ...base, status: "written", changes: [], format, target, kind: lifted.kind, sha256: lifted.source.sha256, open, ...(under === undefined ? {} : { under }) });
+      } catch (e) {
+        const message = e instanceof CardError || e instanceof WriteError || e instanceof PatchError ? e.message : readFailure(e);
+        if (message === null) throw e;
+        items.push({ input: file, ...own, status: "failed", error: message, changes: [], diagnostics: [] });
+      }
     }
   }
   // Nothing left to convert still goes through planning, so a requested report is checked and written.
@@ -215,8 +244,9 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
   // 2. Check every output before writing any (names only). A directory's files keep their folders under -o.
   const ready = items.filter((i) => i.status === "written");
   const targets: Target[] = ready.map((i) => i.format === "folder"
-    ? { path: join(opts.out!, i.under ?? "", folderName(basename(i.input))), kind: "folder", from: i.input }
-    : { path: join(opts.out!, i.under ?? "", outputName(basename(i.input), i.kind!, i.format!, i.target!)), kind: "card", from: i.input, source: basename(i.input) });
+    ? { path: join(opts.out!, i.under ?? "", folderName(outputBase(i.input, i.item))), kind: "folder", from: itemTitle(i) }
+    : { path: join(opts.out!, i.under ?? "", outputName(outputBase(i.input, i.item), i.kind!, i.format!, i.target!)), kind: "card", from: itemTitle(i),
+      source: basename(i.input), ...(i.item ? { item: i.item.id } : {}) });
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });
   let planned: Planned[];
   try {
@@ -233,13 +263,20 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     return fail(`refusing to run, nothing was written:\n${message}`);
   }
 
-  // 3. Write, one card at a time: re-read, check it is the file pass 1 saw, read again, write, let go.
+  // 3. Write, one card at a time: re-read, check it is the file pass 1 saw, read again, write, let go. The items of
+  // one file are next to each other: the file is read once for them, and let go after its last item.
+  let held: { input: string; lifts: LiftedItem[] } | undefined;
   for (const [n, item] of ready.entries()) {
     const plan = planned[n]!;
     try {
-      const bytes = await readBytes(item.input);
-      if (sha256(bytes) !== item.sha256) throw new SafetyError("input changed during the run; not written");
-      const lifted = command.read(bytes, basename(item.input));
+      if (held?.input !== item.input) {
+        held = undefined;
+        const bytes = await readBytes(item.input);
+        if (sha256(bytes) !== item.sha256) throw new SafetyError("input changed during the run; not written");
+        held = { input: item.input, lifts: command.read(bytes, basename(item.input)) };
+      }
+      const lifted = held.lifts.find((l) => l.item?.id === item.item?.id);
+      if (!lifted) throw new SafetyError("input changed during the run; not written");
       const { binaries, changes } = pictured(lifted);
       item.changes = changes;
       const replayed = replay(lifted);
@@ -264,7 +301,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
         continue;
       }
       const provenance = opts.provenance
-        ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form }) }
+        ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form, item: lifted.item?.id }) }
         : {};
       const written = writeCard(doc, binaries, item.format as OutputFormat, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
       await writeOutput(guard, plan, written.bytes);
@@ -311,13 +348,13 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
         ...(decided ? [`${decided} from --decisions`] : []),
         ...(open.length ? [`${open.length} ${opts.guesses === "reject" ? "undone" : "kept"}`] : []),
       ].join(", ");
-      lines.push(`${item.input} → ${item.output} (${item.changes.length} changes${judgements.length ? `, ${judgements.length} judgements ${decided ? `(${how})` : how}` : ""}${unmatched})`);
+      lines.push(`${itemTitle(item)} → ${item.output} (${item.changes.length} changes${judgements.length ? `, ${judgements.length} judgements ${decided ? `(${how})` : how}` : ""}${unmatched})`);
       for (const d of item.diagnostics) lines.push(`  ${d.severity} ${d.path} ${d.message} [${d.rule}]`);
     } else if (item.status === "skipped") {
-      lines.push(`${item.input}: skipped, ${open.length} judgement${open.length === 1 ? "" : "s"} need review${item.notApplied?.length ? `, ${item.notApplied.length} decision${item.notApplied.length === 1 ? "" : "s"} not applied` : ""} (use --guesses accept or reject):`);
+      lines.push(`${itemTitle(item)}: skipped, ${open.length} judgement${open.length === 1 ? "" : "s"} need review${item.notApplied?.length ? `, ${item.notApplied.length} decision${item.notApplied.length === 1 ? "" : "s"} not applied` : ""} (use --guesses accept or reject):`);
       for (const j of open) lines.push(`  ${j.path}: ${j.message}`);
     } else {
-      lines.push(`${item.input}: failed: ${item.error}`);
+      lines.push(`${itemTitle(item)}: failed: ${item.error}`);
       for (const p of item.problems ?? []) lines.push(`  ${p.path}: ${p.message} [${p.code}]`);
     }
   }

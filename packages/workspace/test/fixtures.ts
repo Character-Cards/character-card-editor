@@ -1,5 +1,5 @@
 import { zlibSync } from "fflate";
-import { textChunk, writeChunks, type JsonObject, type PngChunk } from "@ccedit/core";
+import { textChunk, writeChunks, type ItemRef, type JsonObject, type PngChunk } from "@ccedit/core";
 import type { CardId, CardRecord, OriginalRecord, StoredCard } from "../src/types.ts";
 
 const encoder = new TextEncoder();
@@ -34,7 +34,7 @@ export const v3Lorebook = (): JsonObject => ({
 });
 
 /** A StoredCard built by hand, for store tests (no lift involved). */
-export function storedCard(id: CardId, opts: { sha256?: string; name?: string; image?: boolean; assets?: Record<string, Uint8Array> } = {}): StoredCard {
+export function storedCard(id: CardId, opts: { sha256?: string; name?: string; image?: boolean; assets?: Record<string, Uint8Array>; item?: ItemRef } = {}): StoredCard {
   const name = opts.name ?? `Card ${id}`;
   const record: CardRecord = {
     id,
@@ -52,6 +52,7 @@ export function storedCard(id: CardId, opts: { sha256?: string; name?: string; i
     payloads: [{ location: "json-file", chosen: true, readable: true }],
     converter: "0.1.0",
     importedAt: "2026-11-22T00:00:00.000Z",
+    ...(opts.item ? { item: opts.item } : {}),
   };
   return {
     record,

@@ -1,4 +1,4 @@
-import { defaultTarget, detect, liftFile, unpack, type Target } from "@ccedit/core";
+import { defaultTarget, detect, liftFileItems, unpack, type Target } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { readBytes } from "../inputs.ts";
 import { CardError, chooseFormat, convert, type ConvertCommand } from "./convert.ts";
@@ -33,9 +33,10 @@ export const EXPORT: ConvertCommand = {
   name: "export",
   help: HELP,
   read(bytes, fileName) {
-    const lifted = liftFile(bytes, fileName);
-    if (lifted.report.form !== "v4" && lifted.report.form !== "lorebook-v4") throw new CardError("not a V4 card; run ccedit upgrade");
-    return lifted;
+    // No V4 file holds several items: a package of characters and books is upgraded first.
+    const lifts = liftFileItems(bytes, fileName);
+    if (lifts.some((l) => l.report.form !== "v4" && l.report.form !== "lorebook-v4")) throw new CardError("not a V4 card; run ccedit upgrade");
+    return lifts;
   },
   // Only the target this file would be written as: an upgrade's .v4. or .v4+v31. outputs are what export reads.
   async earlierTargets(path, opts): Promise<readonly Target[]> {

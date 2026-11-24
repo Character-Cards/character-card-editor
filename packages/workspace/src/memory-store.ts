@@ -39,8 +39,8 @@ export class MemoryStore implements Store {
     return image && structuredClone(image);
   }
 
-  async findBySha256(sha256: string): Promise<CardId | undefined> {
-    for (const [id, o] of this.#originals) if (o.sha256 === sha256) return id;
+  async findBySha256(sha256: string, item?: string): Promise<CardId | undefined> {
+    for (const [id, o] of this.#originals) if (o.sha256 === sha256 && o.item?.id === item) return id;
     return undefined;
   }
 

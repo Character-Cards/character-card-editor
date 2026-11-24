@@ -1,6 +1,6 @@
 import { zipSync, type Zippable } from "fflate";
 import { STORED } from "./backup.ts";
-import { authoredProvenance, baseNameFor, isObject, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
+import { authoredProvenance, baseNameFor, isObject, itemFileName, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
 import { authoredForm, type CardId, type OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
@@ -21,13 +21,14 @@ export interface ExportItem {
 
 /** What an export records as the item's source: the original's, or (made in the editor) its origin and no file name. */
 function provenanceOfItem(item: ExportItem): Provenance {
-  return item.original ? provenanceOf(item.original) : authoredProvenance(item.origin ?? "new", authoredForm(item.kind));
+  return item.original ? provenanceOf({ ...item.original, item: item.original.item?.id }) : authoredProvenance(item.origin ?? "new", authoredForm(item.kind));
 }
 
-/** The base an item's output name is built from: the original's file name, or the card's name (core baseNameFor,
- * "untitled" when it has none) for a record made in the editor. */
+/** The base an item's output name is built from: the original's file name (for an item of a multi-item file, with the
+ * item's label: core itemFileName), or the card's name (core baseNameFor, "untitled" when it has none) for a record
+ * made in the editor. */
 function baseOf(item: ExportItem): string {
-  if (item.original) return item.original.fileName;
+  if (item.original) return item.original.item ? itemFileName(item.original.fileName, item.original.item.label) : item.original.fileName;
   const data = isObject(item.card.data) ? item.card.data : {};
   return baseNameFor(typeof data.name === "string" ? data.name : "");
 }

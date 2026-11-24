@@ -1,4 +1,4 @@
-import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFile, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type Json, type JsonObject, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
+import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFileItems, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type ItemRef, type Json, type JsonObject, type LiftedItem, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
@@ -15,7 +15,8 @@ import { authoredForm, originOf, type CardId, type Origin, type CardRecord, type
 
 export interface ImportResult {
   imported: CardId[];
-  duplicates: { fileName: string; existing: CardId }[];
+  /** `item`: which item of a multi-item file is already here (absent for a single-item file). */
+  duplicates: { fileName: string; existing: CardId; item?: ItemRef }[];
   failed: { fileName: string; reason: string }[];
 }
 
@@ -373,27 +374,32 @@ export class Workspace {
     this.#writable();
     const result: ImportResult = { imported: [], duplicates: [], failed: [] };
     for (const file of files) {
-      let lifted;
+      // Phase 7 §2.4: each item of the file (one for most files) is its own record; its original is the whole file.
+      let items: LiftedItem[];
       try {
-        lifted = liftFile(file.bytes, file.name);
+        items = liftFileItems(file.bytes, file.name);
       } catch (e) {
         result.failed.push({ fileName: file.name, reason: e instanceof ReadError ? e.message : `The upgrade failed: ${message(e)}` });
         continue;
       }
-      try {
-        const existing = await this.#store.findBySha256(lifted.source.sha256);
-        if (existing !== undefined) {
-          result.duplicates.push({ fileName: file.name, existing });
-          continue;
+      for (const lifted of items) {
+        const item = lifted.item ? { item: { id: lifted.item.id, label: lifted.item.label } } : {};
+        try {
+          // A duplicate is the same file (sha256) and the same item of it.
+          const existing = await this.#store.findBySha256(lifted.source.sha256, lifted.item?.id);
+          if (existing !== undefined) {
+            result.duplicates.push({ fileName: file.name, existing, ...item });
+            continue;
+          }
+          const id = this.#uuid();
+          const now = this.#now();
+          const { record, binaries } = recordOf(id, lifted, now);
+          await this.#store.putCard({ record, original: originalOf(lifted, file.bytes, now), binaries });
+          this.#summaries.set(id, record.summary);
+          result.imported.push(id);
+        } catch (e) {
+          result.failed.push({ fileName: file.name, reason: `The workspace couldn't store ${lifted.item ? `${lifted.item.label} from it` : "it"}: ${message(e)}` });
         }
-        const id = this.#uuid();
-        const now = this.#now();
-        const { record, binaries } = recordOf(id, lifted, now);
-        await this.#store.putCard({ record, original: originalOf(lifted, file.bytes, now), binaries });
-        this.#summaries.set(id, record.summary);
-        result.imported.push(id);
-      } catch (e) {
-        result.failed.push({ fileName: file.name, reason: `The workspace couldn't store it: ${message(e)}` });
       }
     }
     if (result.imported.length) this.#events.emit({ type: "listChanged" });

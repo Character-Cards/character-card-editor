@@ -36,7 +36,9 @@ export interface Store {
   getBinaries(id: CardId): Promise<Binaries>;
   /** Only the picture (binaries key IMAGE_KEY), or undefined; reads no asset. */
   getImage(id: CardId): Promise<Uint8Array | undefined>;
-  findBySha256(sha256: string): Promise<CardId | undefined>;
+  /** The card whose original has this sha256 and, for an item of a multi-item file, this item id; without `item`,
+   * only an original without an item matches (phase 7 §2.4). */
+  findBySha256(sha256: string, item?: string): Promise<CardId | undefined>;
   putCard(card: StoredCard): Promise<void>;
   putRecord(record: CardRecord): Promise<void>;
   replaceCard(record: CardRecord, binaries: Binaries): Promise<void>;

@@ -63,6 +63,19 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.findBySha256("ccc")).toBeUndefined();
     });
 
+    test("findBySha256 with an item id: the original of that item of the file (phase 7 §2.4)", async () => {
+      const store = await make();
+      await store.putCard(storedCard("one", { sha256: "pkg", item: { id: "g1", label: "One" } }));
+      await store.putCard(storedCard("two", { sha256: "pkg", item: { id: "g2", label: "Two" } }));
+      expect(await store.findBySha256("pkg", "g2")).toBe("two");
+      expect(await store.findBySha256("pkg", "g1")).toBe("one");
+      expect(await store.findBySha256("pkg", "g3")).toBeUndefined();
+      // Without an item id only an original without one matches.
+      expect(await store.findBySha256("pkg")).toBeUndefined();
+      await store.putCard(storedCard("plain", { sha256: "pkg" }));
+      expect(await store.findBySha256("pkg")).toBe("plain");
+    });
+
     test("a failing putCard leaves nothing", async () => {
       const store = await make();
       const card = storedCard("a", { image: true });

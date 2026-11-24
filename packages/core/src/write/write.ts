@@ -14,13 +14,14 @@ export type OutputFormat = "json" | "png" | "charx";
  * of a document made in the editor, which has no source file. A reader that matches outputs to inputs by `fileName`
  * (the CLI's --force rule) treats a provenance without one as matching no input. */
 export type Provenance =
-  | { sha256: string; fileName: string; form: SourceForm; converter: string }
+  /** `item`: for an item of a multi-item file (phase 7 §2.4), its id; the CLI's --force matches it too. */
+  | { sha256: string; fileName: string; item?: string; form: SourceForm; converter: string }
   | { origin: "new" | "extracted"; form: SourceForm; converter: string };
 
 /** The provenance an export records for a card read from `source`: the converter is the running core (CORE_VERSION),
  * the one that wrote the file, whichever core imported the card. The CLI and the workspace both use it. */
-export function provenanceOf(source: { sha256: string; fileName: string; form: SourceForm }): Provenance {
-  return { sha256: source.sha256, fileName: source.fileName, form: source.form, converter: CORE_VERSION };
+export function provenanceOf(source: { sha256: string; fileName: string; form: SourceForm; item?: string | undefined }): Provenance {
+  return { sha256: source.sha256, fileName: source.fileName, ...(source.item !== undefined ? { item: source.item } : {}), form: source.form, converter: CORE_VERSION };
 }
 
 /** The provenance an export records for a document made in the editor (a blank one, or a lorebook extracted from a
