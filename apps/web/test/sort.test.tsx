@@ -85,13 +85,20 @@ describe("the Sort select", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
+  /** A workspace whose clock stands where the test puts it: each import is stamped with the day it is imported on. */
+  async function clocked() {
+    const clock = { day: 0 };
+    const workspace = await Workspace.open({ store: new MemoryStore(), now: () => `2026-11-0${clock.day}T00:00:00.000Z` });
+    const add = async (card: Record<string, unknown>, file: string) => { clock.day += 1; await importCard(workspace, card, file); };
+    return { workspace, add };
+  }
+
   /** Three cards imported in the order Zed, Amy, Bob: last edited first is Bob, Amy, Zed. */
   async function three() {
-    let t = 0;
-    const workspace = await Workspace.open({ store: new MemoryStore(), now: () => `2026-11-0${++t}T00:00:00.000Z` });
-    await importCard(workspace, v2Card({ name: "Zed", creator: "Kim" }), "zed.json");
-    await importCard(workspace, v1Card("Amy", ""), "amy.json");
-    await importCard(workspace, v2Card({ name: "Bob", creator: "Al" }), "bob.json");
+    const { workspace, add } = await clocked();
+    await add(v2Card({ name: "Zed", creator: "Kim" }), "zed.json");
+    await add(v1Card("Amy", ""), "amy.json");
+    await add(v2Card({ name: "Bob", creator: "Al" }), "bob.json");
     return workspace;
   }
   const names = () => within(screen.getByRole("list", { name: "Cards" })).getAllByText(/^(Zed|Amy|Bob)$/).map((e) => e.textContent);
@@ -120,6 +127,28 @@ describe("the Sort select", () => {
     await waitFor(() => expect(names()).toEqual(["Bob", "Zed", "Amy"]));
     await user.type(screen.getByRole("searchbox", { name: "Search name or creator" }), "b");
     await waitFor(() => expect(names()).toEqual(["Bob"]));
+  });
+
+  test("Problems puts the cards with the most to review first (then by name)", async () => {
+    // Zed and Bob are V2 cards with a pending judgement each (the "nsfw" tag); Amy is V1 with none.
+    const workspace = await three();
+    await renderWithWorkspace(workspace, <CardList />);
+    await waitFor(() => expect(names()).toEqual(["Amy", "Bob", "Zed"]));
+    await userEvent.setup().selectOptions(await screen.findByRole("combobox", { name: "Sort" }), "problems");
+    await waitFor(() => expect(names()).toEqual(["Bob", "Zed", "Amy"]));
+    expect(localStorage.getItem("ccedit.sort")).toBe("problems");
+  });
+
+  test("Source form groups the cards by how they were read (V1 before V2), then by name", async () => {
+    const { workspace, add } = await clocked();
+    await add(v1Card("Zed", ""), "zed.json");
+    await add(v2Card({ name: "Amy", creator: "Kim" }), "amy.json");
+    await add(v2Card({ name: "Bob", creator: "Al" }), "bob.json");
+    await renderWithWorkspace(workspace, <CardList />);
+    await waitFor(() => expect(names()).toEqual(["Amy", "Bob", "Zed"]));
+    await userEvent.setup().selectOptions(await screen.findByRole("combobox", { name: "Sort" }), "form");
+    await waitFor(() => expect(names()).toEqual(["Zed", "Amy", "Bob"]));
+    expect(localStorage.getItem("ccedit.sort")).toBe("form");
   });
 
   test("throwing storage: the default order, and choosing still works for the page", async () => {
