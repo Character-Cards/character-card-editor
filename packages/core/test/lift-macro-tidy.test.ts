@@ -1,0 +1,50 @@
+import { describe, expect, test } from "vitest";
+import { applyGuesses } from "../src/lift/file.ts";
+import { liftJson } from "../src/lift/lift.ts";
+import type { JsonObject } from "../src/json.ts";
+
+const v3 = (data: JsonObject) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Brenda", ...data } });
+const steps = <T extends { step: string }>(changes: T[]) => changes.filter((c) => c.step.startsWith("macro-tidy"));
+
+describe("upgrade tidies macros", () => {
+  test("case fixes are mechanical, broken ones a judgement; the text is tidied", () => {
+    const { doc, report } = liftJson(v3({ first_mes: "Hi {{User}}!", description: "{char} and {{Brenda}} and {{USER}}" }));
+    const data = doc.data as JsonObject;
+    expect(data.first_mes).toBe("Hi {{user}}!");
+    expect(data.description).toBe("{{char}} and {{char}} and {{user}}");
+    expect(steps(report.changes).map((c) => [c.step, c.kind, c.path, c.message])).toEqual([
+      ["macro-tidy.case", "mechanical", "/data/description", "Macros were written in their usual form: {{USER}} → {{user}}."],
+      ["macro-tidy.broken", "judgement", "/data/description", "These look like misspelt macros and were changed: {char} → {{char}}, {{Brenda}} → {{char}}."],
+      ["macro-tidy.case", "mechanical", "/data/first_mes", "Macros were written in their usual form: {{User}} → {{user}}."],
+    ]);
+  });
+
+  test("rejecting the judgement restores the broken spelling and keeps the case fix", () => {
+    const { doc, report } = liftJson(v3({ description: "{char} {{USER}}" }));
+    const rejected = applyGuesses(doc, report, "reject");
+    expect((rejected.data as JsonObject).description).toBe("{char} {{user}}");
+  });
+
+  test("lorebook entries are tidied, in a card's book and in a standalone V3 lorebook", () => {
+    const entry = { keys: ["k"], content: "{{User}} meets {user}", enabled: true, insertion_order: 0, use_regex: false, extensions: {} };
+    const card = liftJson(v3({ character_book: { entries: [entry], extensions: {} } }));
+    expect(((((card.doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!).content).toBe("{{user}} meets {{user}}");
+    const book = liftJson({ spec: "lorebook_v3", data: { name: "B", entries: [entry], extensions: {} } });
+    expect((((book.doc.data as JsonObject).entries as JsonObject[])[0]!).content).toBe("{{user}} meets {{user}}");
+    expect(steps(book.report.changes).map((c) => c.path)).toEqual(["/data/entries/0/content", "/data/entries/0/content"]);
+  });
+
+  test("V4 inputs are not rewritten", () => {
+    const four = liftJson(v3({ first_mes: "x" })).doc;
+    (four.data as JsonObject).first_mes = "Hi {{User}} {user}";
+    const again = liftJson(four);
+    expect((again.doc.data as JsonObject).first_mes).toBe("Hi {{User}} {user}");
+    expect(steps(again.report.changes)).toEqual([]);
+  });
+
+  test("greeting-list items are tidied", () => {
+    const { doc, report } = liftJson(v3({ alternate_greetings: ["Hi {{User}}"] }));
+    expect((doc.data as JsonObject).alternate_greetings).toEqual(["Hi {{user}}"]);
+    expect(steps(report.changes).map((c) => [c.step, c.path])).toEqual([["macro-tidy.case", "/data/alternate_greetings/0"]]);
+  });
+});

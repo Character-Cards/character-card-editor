@@ -6,6 +6,7 @@ import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
 import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
+import { tidyDocMacros } from "../macro-tidy.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
 import { worldInfoAsV2 } from "./world-info.ts";
@@ -95,6 +96,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   if (options.appendixF !== false && detected.kind === "card" && form !== "v4") {
     applyAppendixFCard(doc.data as JsonObject, rec);
   }
+  if (form !== "v4" && form !== "lorebook-v4") tidyDocMacros(doc, detected.kind, rec, "lift");
   // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
   if (form !== "v4" && form !== "lorebook-v4") restoreKeptV4(doc, detected.kind, rec);
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };

@@ -53,3 +53,6 @@ Outside the corpus (no lifted V3 card has them), covered by `packages/core/test/
 11. **`scripts` and `variables`.** Python leaves them in place; the TS writes each script SillyTavern's form carries
     exactly into `extensions.regex_scripts`, and each variable a `name=value` line can carry into
     `extensions.risuai.defaultVariables` (Appendix F); the rest go to `extensions.ccedit.v4`.
+12. **Macro tidy (phase 9 §2.3).** ccedit writes `{{User}}`, `{{ CHAR }}` and the like as `{{user}}`/`{{char}}`
+    (mechanical, `macro-tidy.case`) and rewrites broken spellings such as `{user}` or `{{char_name}}` as a judgement
+    (`macro-tidy.broken`). The reference converter does neither; no golden input holds such a spelling.
