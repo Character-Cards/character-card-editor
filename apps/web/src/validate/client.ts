@@ -22,12 +22,20 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 /** Validation in a Worker (main §8). Requests are answered in any order, each by its `seq`. When the Worker fails,
  * the requests waiting on it are rejected and the next request starts a new one. A request that times out is
  * rejected on its own: its Worker is presumed hung and replaced, and the newer requests still waiting are sent to
- * the new Worker (phase 4 §3.2.4). */
+ * the new Worker (phase 4 §3.2.4) under one shared deadline: if the replacement hangs too they all fail together
+ * (phase 8 §4.3), instead of one more full timeout for each. */
 export function workerValidator(spawn: () => WorkerLike): Validator {
   let worker: WorkerLike | undefined;
   let seq = 0;
   const waiting = new Map<number, { request: ValidateRequest; resolve: (d: Diagnostic[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  /** The one deadline of a replacement Worker's first requests; undefined when there is none. */
+  let shared: ReturnType<typeof setTimeout> | undefined;
+  const endShared = () => {
+    if (shared !== undefined) clearTimeout(shared);
+    shared = undefined;
+  };
   const stop = (message: string) => {
+    endShared();
     for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(new Error(message)); }
     waiting.clear();
     worker?.terminate();
@@ -42,6 +50,7 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
       if (!p) return;
       waiting.delete(r.seq);
       clearTimeout(p.timer);
+      if (waiting.size === 0) endShared();
       if (r.ok) p.resolve(r.diagnostics);
       else p.reject(new Error(r.error));
     };
@@ -72,11 +81,12 @@ export function workerValidator(spawn: () => WorkerLike): Validator {
     w.reject(new Error("Validation timed out."));
     worker?.terminate();
     worker = undefined;
-    for (const [m, other] of [...waiting]) {
-      clearTimeout(other.timer);
-      other.timer = setTimeout(() => timedOut(m), REQUEST_TIMEOUT_MS);
-      send(m);
-    }
+    endShared();
+    if (waiting.size === 0) return;
+    // The requests behind it share one deadline at the new Worker; if it hangs too they fail together.
+    for (const other of waiting.values()) clearTimeout(other.timer);
+    shared = setTimeout(() => stop("Validation timed out."), REQUEST_TIMEOUT_MS);
+    for (const m of [...waiting.keys()]) send(m);
   };
   return {
     validate(doc, kind, pending) {

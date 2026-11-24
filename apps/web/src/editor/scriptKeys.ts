@@ -20,3 +20,15 @@ export function carryKeys(before: readonly string[], keys: readonly string[], af
   });
   return out.map((k) => k ?? fresh());
 }
+
+/** The keys last given to a list, the texts they were for, and how many keys have been made. */
+export interface Keyed { texts: readonly string[]; keys: readonly string[]; next: number }
+
+/** `prev` for the new `texts`: the same object when nothing changed, else carryKeys' keys, fresh ones numbered on
+ * from `prev.next` as `script-N`. Pure (writes nothing), so it can run while rendering. */
+export function rekey(prev: Keyed, texts: readonly string[]): Keyed {
+  if (texts.length === prev.texts.length && texts.every((t, i) => t === prev.texts[i])) return prev;
+  let next = prev.next;
+  const keys = carryKeys(prev.texts, prev.keys, texts, () => `script-${++next}`);
+  return { texts, keys, next };
+}

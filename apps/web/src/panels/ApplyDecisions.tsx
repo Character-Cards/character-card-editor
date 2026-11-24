@@ -49,16 +49,19 @@ export function ApplyDecisions({ cardId }: { cardId: CardId }) {
     const ids = scope === "card" ? [cardId] : (summaries ?? []).filter((s) => originOf(s) === "imported").map((s) => s.id);
     setBusy(true);
     setResult(null);
-    await run(async () => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      try {
-        setResult(await workspace.applyDecisionsFile(ids, bytes));
-      } catch (e) {
-        if (e instanceof DecisionsFileError) throw new Error(`This decisions file can't be used: ${e.message}. Nothing was changed.`);
-        throw e;
-      }
-    });
-    setBusy(false);
+    try {
+      await run(async () => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        try {
+          setResult(await workspace.applyDecisionsFile(ids, bytes));
+        } catch (e) {
+          if (e instanceof DecisionsFileError) throw new Error(`This decisions file can't be used: ${e.message}. Nothing was changed.`);
+          throw e;
+        }
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

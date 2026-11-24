@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { canonicalJson, dictOf, getAt, isObject, languageTag, listed, patternProblem, pointer, splitPattern, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { PatternTester } from "../scripts/PatternTester.tsx";
@@ -6,7 +6,7 @@ import { useRun } from "../panels/useRun.ts";
 import { useCard, useLock } from "../state/WorkspaceContext.tsx";
 import { ChipInput, NumberInput, SelectInput, TextInput } from "./fields.tsx";
 import { useFreshEdit } from "./useFreshEdit.ts";
-import { carryKeys } from "./scriptKeys.ts";
+import { rekey, type Keyed } from "./scriptKeys.ts";
 
 const SCRIPTS = pointer("data", "scripts");
 /** V4 §11.2. */
@@ -167,16 +167,15 @@ export function ScriptsTab({ id }: { id: CardId }) {
   const { readOnly } = useLock();
   const { error, run } = useRun();
   const commit = useFreshEdit(id);
-  const keyed = useRef<{ texts: string[]; keys: string[]; next: number }>({ texts: [], keys: [], next: 0 });
+  const [keyed, setKeyed] = useState<Keyed>({ texts: [], keys: [], next: 0 });
   if (!record) return <p role="status">Loading…</p>;
   const scripts = scriptsOf(record.card);
   // Each pane is keyed by its script, not its position, so its open Test panel and sample text move with it (§3.2.1).
   const texts = scripts.map((s) => canonicalJson(s));
-  const k = keyed.current;
-  if (texts.length !== k.texts.length || texts.some((t, i) => t !== k.texts[i])) {
-    keyed.current = { texts, keys: carryKeys(k.texts, k.keys, texts, () => `script-${++k.next}`), next: k.next };
-  }
-  const keys = keyed.current.keys;
+  // Derived from the last keys while rendering, through state (not a ref written in render): React re-renders at once.
+  const now = rekey(keyed, texts);
+  if (now !== keyed) setKeyed(now);
+  const keys = now.keys;
   const add = () => run(() => commit((card) => listOps([...scriptsOf(card), newScript()]), "Add script"));
   return (
     <div className="scripts-tab" data-path={SCRIPTS}>

@@ -152,4 +152,68 @@ describe("the client", () => {
       vi.useRealTimers();
     }
   });
+  test("timeouts do not chain: requests queued behind a hung Worker share one deadline at its replacement, and fail together if that hangs too", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: ChannelWorker[] = [];
+      const validator = workerValidator(() => {
+        const w = new ChannelWorker();
+        if (workers.length < 2) w.postMessage = () => {}; // the first two hang
+        workers.push(w);
+        return w;
+      });
+      const doc = lifted("v3-minimal.json").doc;
+      const first = expect(validator.validate(busy(), "card", [])).rejects.toThrow("Validation timed out.");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2);
+      const second = validator.validate(doc, "card", []);
+      const third = validator.validate(doc, "card", []);
+      const settled: string[] = [];
+      const note = (name: string, p: Promise<unknown>) => p.then(() => settled.push(`${name} ok`), () => settled.push(`${name} failed`));
+      void note("second", second);
+      void note("third", third);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS / 2); // the first one times out; the others move to Worker 2
+      await first;
+      expect(workers).toHaveLength(2);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1); // one deadline for both, 30 s after the replacement started
+      expect(settled.sort()).toEqual(["second failed", "third failed"]);
+      expect(workers).toHaveLength(2);
+      expect(workers[1]!.terminated).toBe(true);
+      vi.useRealTimers();
+      await expect(validator.validate(doc, "card", [])).resolves.toEqual(validate(doc, "card"));
+      expect(workers).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("a request answered by the replacement Worker ends the shared deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: ChannelWorker[] = [];
+      const validator = workerValidator(() => {
+        const w = new ChannelWorker();
+        if (workers.length === 0) w.postMessage = () => {};
+        workers.push(w);
+        return w;
+      });
+      const doc = lifted("v3-minimal.json").doc;
+      const first = expect(validator.validate(busy(), "card", [])).rejects.toThrow("Validation timed out.");
+      const second = validator.validate(doc, "card", []);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await first;
+      vi.useRealTimers();
+      await expect(second).resolves.toEqual(validate(doc, "card"));
+      vi.useFakeTimers();
+      // Nothing is left waiting, so a later request on the same Worker is not cut off by the old deadline.
+      const later = validator.validate(doc, "card", []);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      vi.useRealTimers();
+      await expect(later).resolves.toEqual(validate(doc, "card"));
+      expect(workers).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

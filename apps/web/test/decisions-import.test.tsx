@@ -92,6 +92,21 @@ describe("Apply decisions file (§3.5)", () => {
     expect((await within(dialog).findByRole("status")).textContent).toBe("Applied 1 of 1 decision to 1 card; 0 didn't match. Couldn't change 1 card(s): Bob.");
   });
 
+  test("an apply that fails leaves the dialog usable: the reason is shown and Apply works again", async () => {
+    const { workspace, aria, user } = await setup();
+    const file = await rejectFile(workspace, aria);
+    const dialog = await openDialog(user);
+    await user.upload(within(dialog).getByLabelText("Decisions file"), file);
+    const apply = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Apply" });
+    vi.spyOn(workspace, "applyDecisionsFile").mockRejectedValueOnce(new Error("The disk is full."));
+    await user.click(apply);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("The disk is full.");
+    expect(apply.disabled).toBe(false);
+    await user.click(apply);
+    expect((await within(dialog).findByRole("status")).textContent).toBe("Applied 1 of 1 decision to 1 card; 0 didn't match.");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   test("Apply is disabled until a file is chosen", async () => {
     const { user } = await setup();
     const dialog = await openDialog(user);

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { getAt, type Json } from "@ccedit/core";
 import { MemoryStore, Workspace, type CardId, type CardRecord } from "@ccedit/workspace";
 import { ScriptsTab } from "../src/editor/ScriptsTab.tsx";
-import { carryKeys } from "../src/editor/scriptKeys.ts";
+import { carryKeys, rekey, type Keyed } from "../src/editor/scriptKeys.ts";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
 import { PatternTester, PatternTesterContext } from "../src/scripts/PatternTester.tsx";
 import type { PatternTester as Tester } from "../src/scripts/testPattern.ts";
@@ -14,6 +14,17 @@ const at = async (ws: Workspace, id: CardId, path: string): Promise<Json | undef
 const script = (name: string) => ({ name, find: "/a/g", replace: "b", targets: ["ai_output"], mode: "display" });
 
 describe("script panes keep their state with the script (§3.2.1)", () => {
+  test("rekey: a pure step from the last keys to the new texts; an unchanged list is the same object; new keys count on", () => {
+    const start: Keyed = Object.freeze({ texts: Object.freeze(["a", "b"]) as string[], keys: Object.freeze(["script-1", "script-2"]) as string[], next: 2 });
+    expect(rekey(start, ["a", "b"])).toBe(start);
+    const moved = rekey(start, ["b", "a", "c"]);
+    expect(moved).toEqual({ texts: ["b", "a", "c"], keys: ["script-2", "script-1", "script-3"], next: 3 });
+    // Nothing of the input is written, and asking again gives the same answer.
+    expect(start).toEqual({ texts: ["a", "b"], keys: ["script-1", "script-2"], next: 2 });
+    expect(rekey(start, ["b", "a", "c"])).toEqual(moved);
+    expect(rekey(moved, ["b"])).toEqual({ texts: ["b"], keys: ["script-2"], next: 3 });
+  });
+
   test("carryKeys: equal items keep their keys wherever they move; an item edited in place keeps its position's key", () => {
     let n = 0;
     const fresh = () => `k${++n}`;
