@@ -9,6 +9,7 @@ import { decoratorInTranslation } from "./rules/decorator-in-translation.ts";
 import { decoratorUnescapedComma } from "./rules/decorator-unescaped-comma.ts";
 import { decoratorUnknownNoFallback } from "./rules/decorator-unknown-no-fallback.ts";
 import { duplicateStandardExtension } from "./rules/duplicate-standard-extension.ts";
+import { greetingHoldsDefinitions } from "./rules/greeting-holds-definitions.ts";
 import { entryIdMissingOrDuplicate } from "./rules/entry-id-missing-or-duplicate.ts";
 import { inlineMissingAlt } from "./rules/inline-missing-alt.ts";
 import { legacyPlaceholder } from "./rules/legacy-placeholder.ts";
@@ -39,6 +40,7 @@ export const RULES: readonly LintRule[] = [
   scriptPatternInvalid,
   regexKeyInvalid,
   repeatedText,
+  greetingHoldsDefinitions,
   remoteImageLink,
   unresolvedJudgement,
 ];

@@ -69,6 +69,16 @@ describe("validate", () => {
     const json = JSON.parse((await cliKeeping([four], "validate", "--json", four)).out) as { diagnostics: { rule: string; severity: string }[] }[];
     expect(json[0]!.diagnostics.map((d) => [d.rule, d.severity])).toEqual([["repeated-text", "warning"], ["remote-image-link", "warning"]]);
   });
+  test("greeting-holds-definitions is reported as info (exit 0)", async () => {
+    const w = await workspace();
+    const four = join(w.inDir, "four.json");
+    await v4File(four, (d) => Object.assign(d, { first_mes: "Hello!\nName: Ann\nAge: 21\nLikes: tea" }));
+    const r = await cliKeeping([four], "validate", four);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/\/data\/first_mes .*reads like a character sheet \(3 labelled lines: Name, Age, Likes\).*\[greeting-holds-definitions\]/);
+    const json = JSON.parse((await cliKeeping([four], "validate", "--json", four)).out) as { diagnostics: { rule: string; severity: string }[] }[];
+    expect(json[0]!.diagnostics.map((d) => [d.rule, d.severity])).toEqual([["greeting-holds-definitions", "info"]]);
+  });
   test("non-V4 and unreadable", async () => {
     const w = await workspace();
     const bad = join(w.inDir, "bad.json");

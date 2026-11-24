@@ -369,7 +369,9 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
 - **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
   icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
   sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which also catches
-  `//host` links and doesn't report lazy-loading `data-src`)) in a background Worker, a moment after you stop typing.
+  `//host` links and doesn't report lazy-loading `data-src`), greetings that read like a character sheet or run past
+  6,000 characters (`greeting-holds-definitions`, advice only)) in a background Worker, a moment after you stop
+  typing.
   Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
   a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
