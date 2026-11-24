@@ -1,4 +1,4 @@
-export type ReadErrorCode = "bad-png" | "bad-crc" | "bad-zip" | "bad-json" | "bad-base64" | "no-card" | "too-large";
+export type ReadErrorCode = "bad-png" | "bad-crc" | "bad-zip" | "bad-json" | "bad-base64" | "no-card" | "too-large" | "multiple";
 
 /** A file that can't be read as a card. The bytes are always kept by the caller. */
 export class ReadError extends Error {

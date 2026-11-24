@@ -14,7 +14,7 @@ export * from "./detect.ts";
 export { liftJson, type LiftOptions, type LiftResult } from "./lift/lift.ts";
 export { readPov, povTags, liftedNotes } from "./lift/pov.ts";
 export * from "./assets.ts";
-export { liftFile, applyGuesses, type LiftedFile, type SourceInfo, type PayloadSummary } from "./lift/file.ts";
+export { liftFile, liftFileItems, applyGuesses, type LiftedFile, type LiftedItem, type SourceInfo, type PayloadSummary } from "./lift/file.ts";
 export { quickFix, validate, RULES, type LintRule, type ValidateOptions } from "./validate/index.ts";
 export * from "./diff.ts";
 export * from "./names.ts";

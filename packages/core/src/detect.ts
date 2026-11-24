@@ -1,4 +1,4 @@
-import { dictOf, isObject } from "./json.ts";
+import { dictOf, isObject, type JsonObject } from "./json.ts";
 import { ReadError } from "./errors.ts";
 import type { SourceForm } from "./model.ts";
 
@@ -18,6 +18,22 @@ export function parseVersion(value: unknown): [number, number] | null {
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
+/** Agnai's native character (Agnai's isNativeCharacter) has all of these. */
+const AGNAI_NATIVE = ["name", "persona", "greeting", "scenario", "sampleChat"];
+const TEXTGEN = ["char_greeting", "world_scenario", "char_persona", "example_dialogue"];
+
+/** Phase 7 §2.1: Agnai's, RisuAI's and Voxta's own files, by their markers. */
+function otherApp(json: JsonObject): Omit<Detected, "specVersion"> | undefined {
+  if (json.kind === "character" || AGNAI_NATIVE.every((k) => k in json)) return { kind: "card", form: "agnai-character" };
+  if ("char_name" in json && TEXTGEN.some((k) => k in json)) return { kind: "card", form: "agnai-textgen" };
+  if (json.kind === "memory" && Array.isArray(json.entries)) return { kind: "lorebook", form: "agnai-memory" };
+  if (json.type === "risu" && Array.isArray(json.data)) return { kind: "lorebook", form: "risu-lorebook" };
+  if (json.type === "risuModule") return { kind: "lorebook", form: "risu-module" };
+  if (json.$type === "character") return { kind: "card", form: "voxta-character" };
+  if (json.$type === "book") return { kind: "lorebook", form: "voxta-book" };
+  return undefined;
+}
+
 export function detect(json: unknown): Detected {
   const notCard = () => new ReadError("no-card", "The file's JSON is not a character card or a lorebook.");
   if (!isObject(json)) throw notCard();
@@ -35,9 +51,12 @@ export function detect(json: unknown): Detected {
       return { kind: "card", form: has31() ? "v3+3.1" : "v3", specVersion: version };
     case "chara_card_v2":
       return { kind: "card", form: has31() ? "v2-labelled+3.1" : "v2", specVersion: version };
-    case undefined:
+    case undefined: {
       // Appendix D: V1 fields at the top level and a data object as well: a reader uses data.
       if (isObject(json.data)) return { kind: "card", form: "v2", specVersion: null };
+      // Another application's own file (phase 7 §2.1): each needs its own marker, so no earlier form is taken.
+      const other = otherApp(json);
+      if (other) return { ...other, specVersion: null };
       // A bare lorebook may have a name; a V1 card never has an entries list.
       if (Array.isArray(json.entries)) return { kind: "lorebook", form: "lorebook-v2", specVersion: null };
       // SillyTavern's World Info: entries keyed by uid (§5). One object among them is enough; the others are kept
@@ -48,6 +67,7 @@ export function detect(json: unknown): Detected {
       }
       if (typeof json.name === "string") return { kind: "card", form: "v1", specVersion: null };
       throw notCard();
+    }
     default:
       throw notCard();
   }

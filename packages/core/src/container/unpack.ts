@@ -164,3 +164,19 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked
   const payload: Payload = { location: { kind: "json-file" }, json };
   return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
 }
+
+/** One item of a file (phase 7 §2.4): a character's or book's id and name inside a file that holds several. */
+export interface ItemRef {
+  id: string;
+  label: string;
+}
+
+/** An unpacked item: null for a single-item file. */
+export interface UnpackedItem extends Unpacked {
+  item: ItemRef | null;
+}
+
+/** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
+export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
+  return [{ ...unpack(bytes, options), item: null }];
+}

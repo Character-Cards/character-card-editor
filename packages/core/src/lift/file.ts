@@ -4,7 +4,8 @@ import { isObject, type Json, type JsonObject } from "../json.ts";
 import type { Binaries, UpgradeReport } from "../model.ts";
 import { applyPatch, pointer } from "../patch.ts";
 import { Recorder } from "../recorder.ts";
-import { unpack, type Payload, type UnpackOptions, type Unpacked } from "../container/unpack.ts";
+import { unpackItems, type ItemRef, type Payload, type UnpackOptions, type Unpacked } from "../container/unpack.ts";
+import { ReadError } from "../errors.ts";
 import { assetFolder, safePath } from "../assets.ts";
 import { liftJson, type LiftOptions, type LiftResult } from "./lift.ts";
 
@@ -26,12 +27,30 @@ export interface LiftedFile extends LiftResult {
   source: SourceInfo;
 }
 
+/** A LiftedFile for one item of a file; `item` is null for a single-item file. */
+export interface LiftedItem extends LiftedFile {
+  item: ItemRef | null;
+}
+
 const describe = (p: Payload): string =>
   p.location.kind === "json-file" ? "json-file" : p.location.kind === "png-chunk" ? `png-chunk:${p.location.keyword}` : `charx-file:${p.location.path}`;
 
-/** Bytes of a card file → V4 document, report and binaries. Throws ReadError. */
+/** Bytes of a card file → V4 document, report and binaries. Throws ReadError; a file holding several items is
+ * ReadError("multiple"). */
 export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedFile {
-  const unpacked = unpack(bytes, options);
+  const items = unpackItems(bytes, options);
+  if (items.length !== 1) throw new ReadError("multiple", `This file holds ${items.length} items; import it with liftFileItems`);
+  return liftUnpacked(items[0]!, bytes, fileName, options);
+}
+
+/** Bytes of a file → one lifted item per character or book it holds (phase 7 §2.4). Each item's source describes
+ * the whole file. Throws ReadError. */
+export function liftFileItems(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedItem[] {
+  return unpackItems(bytes, options).map((unpacked) => ({ ...liftUnpacked(unpacked, bytes, fileName, options), item: unpacked.item }));
+}
+
+/** One unpacked card or lorebook → V4 document, report and binaries. `bytes` is the whole file (its sha256). */
+function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, options: LiftOptions): LiftedFile {
   const lifted = liftJson(unpacked.chosen.json, { ...options, fileName });
   const extra = new Recorder();
   for (const p of unpacked.payloads) {

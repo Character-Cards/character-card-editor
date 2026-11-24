@@ -2,6 +2,7 @@ import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { Recorder } from "../recorder.ts";
 import { detect } from "../detect.ts";
+import { ReadError } from "../errors.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
 import { applyAppendixFCard } from "./appendix-f-card.ts";
@@ -23,6 +24,32 @@ export interface LiftResult {
   report: UpgradeReport;
 }
 
+/** A form that is first read as another form's shape (§2.3): the source as the V2/V3 card or V2 lorebook its own
+ * application would export, and the form the steps below then treat it as. */
+export type FirstStep = (json: JsonObject, rec: Recorder, options: LiftOptions) => { read: JsonObject; form: SourceForm };
+
+/** The forms the steps below read directly; every other form has a first step. */
+type ReadDirectly = "v1" | "v2" | "v3" | "v3+3.1" | "v2-labelled+3.1" | "v4" | "lorebook-v2" | "lorebook-v3" | "lorebook-v4";
+
+/** A form whose first step a later task of phase 7 adds. */
+const notYet = (form: SourceForm): FirstStep => () => {
+  throw new ReadError("no-card", `This file was recognised (${form}), but this version can't read it yet.`);
+};
+
+const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
+  // World Info is first read as the V2 lorebook SillyTavern would make of it.
+  "st-world-info": (json, rec, options) => ({ read: worldInfoAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
+  "agnai-character": notYet("agnai-character"),
+  "agnai-textgen": notYet("agnai-textgen"),
+  "agnai-memory": notYet("agnai-memory"),
+  "risu-lorebook": notYet("risu-lorebook"),
+  "risu-module": notYet("risu-module"),
+  "voxta-character": notYet("voxta-character"),
+  "voxta-book": notYet("voxta-book"),
+};
+
+const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
+
 function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObject {
   const wrapped = form !== "lorebook-v2";
   const book = wrapped ? clone(dictOf(src.data)) : clone(src);
@@ -39,22 +66,23 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObj
 export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   const detected = detect(json);
   const rec = new Recorder();
-  // World Info is first read as the V2 lorebook SillyTavern would make of it; the steps below take it from there.
-  const worldInfo = detected.form === "st-world-info";
-  const form: SourceForm = worldInfo ? "lorebook-v2" : detected.form;
-  const read = worldInfo ? worldInfoAsV2(json as JsonObject, rec, options.fileName) : (json as JsonObject);
+  // Another application's file is first read as the shape that application exports; the steps below take it from
+  // there, as the form `form` (the report keeps the detected form).
+  const { read, form } = hasFirstStep(detected.form)
+    ? FIRST_STEPS[detected.form](json as JsonObject, rec, options)
+    : { read: json as JsonObject, form: detected.form };
   const src = tidyOwnNamespaces(read, detected.kind, form, rec);
   let doc: JsonObject;
   if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec);
-  else if (detected.form === "v4") doc = readV4(src, detected.specVersion, rec);
+  else if (form === "v4") doc = readV4(src, detected.specVersion, rec);
   else {
-    if (detected.form === "v2") {
+    if (form === "v2") {
       rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
         message: "A V2 card: read as V3 (group_only_greetings and use_regex get their defaults)." });
     }
-    doc = detected.form === "v1" ? v3AsV4(v1AsV3(src, rec), rec, "") : v3AsV4(src, rec);
+    doc = form === "v1" ? v3AsV4(v1AsV3(src, rec), rec, "") : v3AsV4(src, rec);
   }
-  if (options.appendixF !== false && detected.form !== "v4" && detected.form !== "lorebook-v4") {
+  if (options.appendixF !== false && form !== "v4" && form !== "lorebook-v4") {
     const sourceBook = detected.kind === "lorebook"
       ? (form === "lorebook-v2" ? src : dictOf(src.data))
       : dictOf(dictOf(src.data).character_book);
@@ -64,10 +92,10 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
       applySillyTavernEntries(rows, book.entries as JsonObject[], detected.kind === "lorebook" ? "/data/entries" : "/data/character_book/entries", rec);
     }
   }
-  if (options.appendixF !== false && detected.kind === "card" && detected.form !== "v4") {
+  if (options.appendixF !== false && detected.kind === "card" && form !== "v4") {
     applyAppendixFCard(doc.data as JsonObject, rec);
   }
   // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
-  if (detected.form !== "v4" && detected.form !== "lorebook-v4") restoreKeptV4(doc, detected.kind, rec);
+  if (form !== "v4" && form !== "lorebook-v4") restoreKeptV4(doc, detected.kind, rec);
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes } };
 }
