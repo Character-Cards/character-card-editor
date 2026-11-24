@@ -65,19 +65,44 @@ function extOf(name: string): string {
   return /^[a-z0-9]+$/.test(ext) ? ext : "bin";
 }
 
-/** Asset URIs given out for one item; a name that sanitises to one already used gets `-2`, `-3`, … */
+/** Asset URIs given out for one item; a name that sanitises to one already used gets `-2`, `-3`, … (each built
+ * from the name itself, with a counter per name, so the work stays linear). */
 class Uris {
   #taken = new Set<string>();
+  #last = new Map<string, number>();
+  /** The URIs that came out different from the one their name made, with that wanted one. */
+  readonly renamed: { wanted: string; uri: string }[] = [];
   take(path: string): string {
-    const safe = safePath(path) || "asset";
-    let uri = `embeded://${safe}`;
-    const slash = uri.lastIndexOf("/");
-    const dot = uri.lastIndexOf(".");
-    const cut = dot > slash + 1 ? dot : uri.length;
-    for (let n = 2; this.#taken.has(uri); n++) uri = `${uri.slice(0, cut)}-${n}${uri.slice(cut)}`;
+    const wanted = `embeded://${safePath(path) || "asset"}`;
+    let uri = wanted;
+    if (this.#taken.has(wanted)) {
+      const slash = wanted.lastIndexOf("/");
+      const dot = wanted.lastIndexOf(".");
+      const cut = dot > slash + 1 ? dot : wanted.length;
+      let n = this.#last.get(wanted) ?? 1;
+      do uri = `${wanted.slice(0, cut)}-${++n}${wanted.slice(cut)}`;
+      while (this.#taken.has(uri));
+      this.#last.set(wanted, n);
+      this.renamed.push({ wanted, uri });
+    }
     this.#taken.add(uri);
     return uri;
   }
+}
+
+/** What the container hands the Voxta lift steps beside an item's JSON (phase 7 §5): the package, the linked books
+ * (with their ids), the scenarios and collections, the card's asset list and the asset names that had to change.
+ * It is kept in a WeakMap keyed by the JSON object, never in the JSON, so no file can supply it. */
+const contexts = new WeakMap<JsonObject, JsonObject>();
+
+/** The container's data for an item's JSON (empty for a bare character.json or book.json). */
+export function voxtaContext(json: JsonObject): JsonObject {
+  return contexts.get(json) ?? {};
+}
+
+/** Attaches container data to a JSON object (what `voxtaItems` does for its items; for tests and tools). */
+export function setVoxtaContext(json: JsonObject, context: JsonObject): void {
+  contexts.set(json, context);
 }
 
 interface Holder {
@@ -106,12 +131,13 @@ const readablePng = (data: Uint8Array): boolean => {
 };
 
 /**
- * The items of a Voxta package (phase 7 §2.2, §5): per character, json = its character.json plus "$ccedit_voxta"
- * { package?, books (linked, in MemoryBooks order), scenarios, collections (both only on the entry character),
- * assets (the card's asset list: the main icon, then every other file it carries) }; binaries = { image?: a PNG
+ * The items of a Voxta package (phase 7 §2.2, §5): per character, json = its character.json and its
+ * `voxtaContext` { package?, books (linked, in MemoryBooks order) and bookIds, scenarios, collections (both only on
+ * the entry character), assets (the card's asset list: the main icon, then every other file it carries), renamed };
+ * binaries = { image?: a PNG
  * thumbnail, assets: { "embeded://Assets/<path>": bytes, … } } (a thumbnail that isn't a PNG is the icon asset
- * "embeded://thumbnail.<ext>"). Per book, json = its book.json plus "$ccedit_voxta" { package? }. A member's own
- * "$ccedit_voxta" key is moved to "$ccedit_voxta".kept. Item ids are the
+ * "embeded://thumbnail.<ext>"). Per book, json = its book.json and its context { package? }. A member's own
+ * "$ccedit_voxta" key is ordinary data. Item ids are the
  * Voxta GUIDs (the folder name when Id isn't text), labels are Name. The entry character (package.json's
  * EntryResource) comes first, then the other characters and then the books, each in archive order. Files that belong
  * to no character (a scenario's thumbnail, say) go with the entry character, or the first book when the package has
@@ -186,10 +212,17 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
       addAsset(holder, p.slice(prefix.length), p.slice(prefix.length), members.get(p)!);
     }
     const linked = Array.isArray(c.json.MemoryBooks) ? c.json.MemoryBooks : [];
-    holder.extra.books = linked.flatMap((id) => {
+    const linkedBooks: JsonObject[] = [];
+    const linkedIds: string[] = [];
+    for (const id of linked) {
       const book = typeof id === "string" ? byId.get(id) : undefined;
-      return book ? [book] : [];
-    });
+      if (book) {
+        linkedBooks.push(book);
+        linkedIds.push(id as string);
+      }
+    }
+    holder.extra.books = linkedBooks;
+    holder.extra.bookIds = linkedIds;
     if (pkg) holder.extra.package = pkg;
     if (i === 0) {
       holder.extra.scenarios = scenarios;
@@ -215,11 +248,10 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
 
   return out.map(({ holder, json, ...rest }) => {
     if (holder.assets.length) holder.extra.assets = holder.assets;
-    const withExtra: JsonObject = {};
-    for (const [k, v] of Object.entries(json)) own(withExtra, k, v);
-    // A file's own "$ccedit_voxta" (never Voxta's) is kept for the lift to put in extensions.voxta.
-    if (Object.hasOwn(json, "$ccedit_voxta")) own(holder.extra, "kept", json.$ccedit_voxta!);
-    own(withExtra, "$ccedit_voxta", holder.extra);
-    return { ...rest, json: withExtra };
+    if (holder.uris.renamed.length) holder.extra.renamed = holder.uris.renamed;
+    const copy: JsonObject = {};
+    for (const [k, v] of Object.entries(json)) own(copy, k, v);
+    contexts.set(copy, holder.extra);
+    return { ...rest, json: copy };
   });
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { strToU8, unzipSync, zipSync } from "fflate";
-import { isVoxtaPackage, refuseVoxtaName, voxtaItems } from "../src/container/voxpkg.ts";
+import { isVoxtaPackage, refuseVoxtaName, setVoxtaContext, voxtaContext, voxtaItems } from "../src/container/voxpkg.ts";
 import { unpack, unpackItems } from "../src/container/unpack.ts";
 import { liftFile, liftFileItems } from "../src/lift/file.ts";
 import { liftJson } from "../src/lift/lift.ts";
@@ -107,7 +107,7 @@ describe("items", () => {
   });
   test("voxtaItems: what each item carries", () => {
     const [mira, tomas, shared, own] = voxtaItems(membersOf(fixture(PACKAGE)));
-    const extra = mira!.json.$ccedit_voxta as JsonObject;
+    const extra = voxtaContext(mira!.json);
     expect(mira!.path).toBe(`Characters/${MIRA}/character.json`);
     expect(extra.package).toEqual(packageJson);
     expect((extra.books as JsonObject[]).map((b) => b.Id)).toEqual([MIRA_BOOK, SHARED]);
@@ -119,12 +119,14 @@ describe("items", () => {
       "embeded://Assets/VoiceSamples/mira.wav.ref_text.txt", "embeded://Assets/Misc/old_map.webp",
       `embeded://Scenarios/${SCENARIO}/thumbnail.png`,
     ]);
-    expect(tomas!.json.$ccedit_voxta).toEqual({
-      books: [sharedBook], package: packageJson,
+    expect(tomas!.json).not.toHaveProperty("$ccedit_voxta");
+    expect(voxtaContext(tomas!.json)).toEqual({
+      books: [sharedBook], bookIds: [SHARED], package: packageJson,
       assets: [{ type: "icon", uri: "embeded://thumbnail.jpg", name: "main", ext: "jpg" }],
     });
     expect(tomas!.binaries).toEqual({ assets: { "embeded://thumbnail.jpg": JPEG } });
-    expect(shared!.json).toEqual({ ...sharedBook, $ccedit_voxta: { package: packageJson } });
+    expect(shared!.json).toEqual(sharedBook);
+    expect(voxtaContext(shared!.json)).toEqual({ package: packageJson });
     expect(own!.path).toBe(`MemoryBooks/${MIRA_BOOK}/book.json`);
   });
   test("a GUID used twice gets #2; a missing Id falls back to the folder; no Name labels by id", () => {
@@ -143,7 +145,7 @@ describe("items", () => {
       [`Scenarios/${SCENARIO}/thumbnail.png`]: makePng(),
     })));
     expect(got).toHaveLength(1);
-    expect(got[0]!.json.$ccedit_voxta).toMatchObject({ scenarios: [{ Id: SCENARIO }], collections: [] });
+    expect(voxtaContext(got[0]!.json)).toMatchObject({ scenarios: [{ Id: SCENARIO }], collections: [] });
     const { report } = liftJson(got[0]!.json);
     expect(report.changes.find((c) => c.step === "voxta-book" && /other files/.test(c.message))).toMatchObject({ kind: "info" });
   });
@@ -297,11 +299,30 @@ describe("pictures and files", () => {
       "Characters/c/Assets/a b.png": makePng(),
       "Characters/c/Assets/a_b.png": makePng(),
     })));
-    expect((got!.json.$ccedit_voxta as JsonObject).assets).toEqual([
+    expect(voxtaContext(got!.json).assets).toEqual([
       { type: "other", uri: "embeded://Assets/evil.png", name: "Assets/../../evil.png", ext: "png" },
       { type: "other", uri: "embeded://Assets/a_b.png", name: "Assets/a b.png", ext: "png" },
       { type: "other", uri: "embeded://Assets/a_b-2.png", name: "Assets/a_b.png", ext: "png" },
     ]);
+  });
+  test("names that come out the same are numbered from the name, one change each, and stay fast", () => {
+    const clash = (n: number) => Array.from({ length: n }, (_, i) => `Characters/c/Assets/a${String.fromCharCode(0x100 + i)}b.png`);
+    const files = (names: string[]) => Object.fromEntries([["Characters/c/character.json", { $type: "character", Id: "c", Name: "C" }], ...names.map((n) => [n, makePng()])]);
+    const [few] = voxtaItems(membersOf(zip(files(clash(4)))));
+    expect((voxtaContext(few!.json).assets as JsonObject[]).map((a) => a.uri)).toEqual([
+      "embeded://Assets/a_b.png", "embeded://Assets/a_b-2.png", "embeded://Assets/a_b-3.png", "embeded://Assets/a_b-4.png",
+    ]);
+    const renames = liftJson(few!.json).report.changes.filter((c) => c.step === "voxta-character" && /already came out/.test(c.message));
+    expect(renames.map((c) => [c.path, c.before, c.after])).toEqual([
+      ["/data/assets/1/uri", "embeded://Assets/a_b.png", "embeded://Assets/a_b-2.png"],
+      ["/data/assets/2/uri", "embeded://Assets/a_b.png", "embeded://Assets/a_b-3.png"],
+      ["/data/assets/3/uri", "embeded://Assets/a_b.png", "embeded://Assets/a_b-4.png"],
+    ]);
+    const members = membersOf(zip(files(clash(10_000))));
+    const started = performance.now();
+    const [many] = voxtaItems(members);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(Object.keys(many!.binaries.assets)).toHaveLength(10_000);
   });
   test("a thumbnail with PNG's name but not its bytes is an icon file, not the picture", () => {
     const [got] = voxtaItems(membersOf(zip({ "Characters/c/character.json": { $type: "character", Id: "c" }, "Characters/c/thumbnail.png": JPEG })));
@@ -358,7 +379,9 @@ describe("wrong types and nulls (main §11)", () => {
   });
   test("a key that clashes with what ccedit keeps in extensions.voxta is kept as a loss", () => {
     const [first] = voxtaItems(membersOf(fixture(PACKAGE)));
-    const { doc, report } = liftJson({ ...first!.json, package: "mine" });
+    const forged: JsonObject = { ...first!.json, package: "mine" };
+    setVoxtaContext(forged, voxtaContext(first!.json));
+    const { doc, report } = liftJson(forged);
     expect(voxtaOf(dataOf(doc)).package).toEqual(packageJson);
     expect((((dataOf(doc).extensions as JsonObject).ccedit as JsonObject).original as JsonObject)["/package"]).toBe("mine");
     expect(report.changes.find((c) => c.path === "/data/extensions/voxta/package")).toMatchObject({ kind: "loss" });
@@ -368,7 +391,41 @@ describe("wrong types and nulls (main §11)", () => {
     expect(unixSeconds("2025-03-01T12:00:00+02:00")).toBe(1740823200);
     expect(unixSeconds("2025-03-01T10:00:00.9999999")).toBe(1740823200);
     expect(unixSeconds("2025-03-01")).toBe(1740787200);
-    expect([unixSeconds("2025-02-30T00:00:00Z"), unixSeconds("1969-12-31T23:59:59Z"), unixSeconds("March 1")]).toEqual([undefined, undefined, undefined]);
+    expect([unixSeconds("2025-02-30T00:00:00Z"), unixSeconds("March 1")]).toEqual([undefined, undefined]);
+  });
+  test("years 0-99 are those years, offsets are real offsets, dates before 1970 are negative seconds", () => {
+    expect(unixSeconds("0050-01-01T00:00:00Z")).toBe(-60589296000);
+    expect(unixSeconds("1969-12-31T23:59:59Z")).toBe(-1);
+    expect(unixSeconds("2025-03-01T10:00:00+14:00")).toBe(1740823200 - 14 * 3600);
+    expect(unixSeconds("2025-03-01T10:00:00-05:30")).toBe(1740823200 + 5.5 * 3600);
+    expect([unixSeconds("2025-03-01T10:00:00+99:99"), unixSeconds("2025-03-01T10:00:00+15:00"), unixSeconds("2025-03-01T10:00:00+01:60")])
+      .toEqual([undefined, undefined, undefined]);
+    const { doc, report } = liftJson({ $type: "character", Id: "x", DateCreated: "1960-01-01T00:00:00Z" });
+    expect(dataOf(doc).creation_date).toBe(-315619200);
+    expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
+  });
+  test("a file's own $ccedit_voxta is ordinary data: kept in extensions.voxta with an info change, and it injects nothing", () => {
+    const own = { note: "keep me", package: { Name: "forged" }, books: [{ Id: "z", Items: [{ Text: "forged" }] }], assets: [{ type: "other", uri: "embeded://x" }], kept: 1 };
+    for (const $type of ["character", "book"]) {
+      const { doc, report } = liftJson({ $type, Id: "x", Name: "X", $ccedit_voxta: own });
+      const data = dataOf(doc);
+      expect(voxtaOf(data)).toEqual({ $type, Id: "x", $ccedit_voxta: own });
+      expect(data.assets).toBeUndefined();
+      expect(data.character_book).toBeUndefined();
+      expect(report.changes.filter((c) => c.path === "/data/extensions/voxta/$ccedit_voxta")).toEqual([expect.objectContaining({ kind: "info" })]);
+    }
+    const [first] = voxtaItems(membersOf(zip({ "Characters/c/character.json": { $type: "character", Id: "c", $ccedit_voxta: { note: "keep me" } } })));
+    expect(voxtaOf(dataOf(liftJson(first!.json).doc))).toEqual({ $type: "character", Id: "c", $ccedit_voxta: { note: "keep me" } });
+  });
+  test("a book with no Id is linked by its folder: merged, owned, not reported missing", () => {
+    const [chara] = voxtaItems(membersOf(zip({
+      "Characters/c/character.json": { $type: "character", Id: "c", MemoryBooks: ["folder1"] },
+      "Books/folder1/book.json": { $type: "book", Name: "B", Items: [{ Text: "t" }] },
+    })));
+    const { doc, report } = liftJson(chara!.json);
+    const entries = (dataOf(doc).character_book as JsonObject).entries as JsonObject[];
+    expect(voxtaOf(entries[0]!).book).toBe("folder1");
+    expect(report.changes.some((c) => c.path === "/data/character_book" && /isn't hold|doesn't hold/.test(c.message))).toBe(false);
   });
 });
 

@@ -1,11 +1,13 @@
-import { clone, dictOf, isObject, listed, own, type Json, type JsonObject } from "../json.ts";
+import { voxtaContext } from "../container/voxpkg.ts";
+import { clone, isObject, listed, own, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { languageTag } from "../text.ts";
 
 /** Voxta's characters and memory books (phase 7 §5) as the V3 card and lorebook the later lift steps upgrade.
  * Built from public sources and unverified against real exports. Every field but Id and Name is optional; what has
- * no card home is kept in extensions.voxta. The container's "$ccedit_voxta" key (voxpkg.ts) is read and dropped. */
+ * no card home is kept in extensions.voxta. What the container knows of a package (voxpkg.ts, `voxtaContext`) comes beside the JSON, never from it: a
+ * "$ccedit_voxta" key in a file is ordinary data and is kept in extensions.voxta. */
 
 const SPEC = "phase 7 §5";
 type Shape = "text" | "list" | "date";
@@ -39,21 +41,26 @@ const SHAPE_TEXT: Record<Shape, string> = { text: "text", list: "a list of texts
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
 /** An ISO 8601 date (as .NET writes it: up to seven fraction digits, an offset or Z; no offset is UTC) as unix
- * seconds, or undefined when it isn't one or falls before 1970. */
+ * seconds (negative before 1970), or undefined when it isn't one. An offset is at most 14 hours. */
 export function unixSeconds(text: string): number | undefined {
   const m = ISO_DATE.exec(text.trim());
   if (!m) return undefined;
-  const [, y, mo, d, h = "0", mi = "0", s = "0", frac = "", zone = "Z"] = m;
-  const ms = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s), Number(`0.${frac || "0"}`) * 1000);
-  const check = new Date(ms);
-  if (check.getUTCMonth() !== Number(mo) - 1 || check.getUTCDate() !== Number(d) || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return undefined;
+  const [, y, mo, d, h = "0", mi = "0", s = "0", , zone = "Z"] = m;
+  // setUTCFullYear, not Date.UTC, which reads the years 0-99 as 1900-1999. The fraction is under a second.
+  const date = new Date(0);
+  date.setUTCFullYear(Number(y), Number(mo) - 1, Number(d));
+  date.setUTCHours(Number(h), Number(mi), Number(s), 0);
+  if (date.getUTCFullYear() !== Number(y) || date.getUTCMonth() !== Number(mo) - 1 || date.getUTCDate() !== Number(d)
+    || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return undefined;
   let offset = 0;
   if (zone.toUpperCase() !== "Z") {
     const z = /^([+-])(\d{2}):?(\d{2})?$/.exec(zone)!;
-    offset = (z[1] === "-" ? -1 : 1) * (Number(z[2]) * 60 + Number(z[3] ?? "0")) * 60_000;
+    const hours = Number(z[2]);
+    const minutes = Number(z[3] ?? "0");
+    if (hours > 14 || minutes > 59) return undefined;
+    offset = (z[1] === "-" ? -1 : 1) * (hours * 60 + minutes) * 60_000;
   }
-  const seconds = Math.floor((ms - offset) / 1000);
-  return seconds >= 0 ? seconds : undefined;
+  return Math.floor((date.getTime() - offset) / 1000);
 }
 
 const VOXTA_MACRO = /\{\{\s*(char|user)\s*\}\}/gi;
@@ -210,7 +217,13 @@ function keepPackageParts(holder: JsonObject, voxta: JsonObject, extra: JsonObje
   }
 }
 
-/** A Voxta character.json (with the container's "$ccedit_voxta") as a V3 card's `{ data }` (phase 7 §5). */
+/** A file's own "$ccedit_voxta" key is ordinary data, kept in extensions.voxta. */
+function noteOwnKey(rec: Recorder, step: string): void {
+  rec.add({ step, kind: "info", path: "/data/extensions/voxta/$ccedit_voxta", before: undefined, after: undefined, specRef: SPEC,
+    message: "The file has a \"$ccedit_voxta\" key of its own; it is kept in extensions.voxta." });
+}
+
+/** A Voxta character.json (with the container's context, `voxtaContext`) as a V3 card's `{ data }` (phase 7 §5). */
 export function voxtaCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject {
   const step = "voxta-character";
   rec.add({ step, kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: SPEC, message: "Read as a Voxta character" });
@@ -219,11 +232,9 @@ export function voxtaCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject 
   data.extensions = ext;
   const voxta: JsonObject = {};
   const nulls: string[] = [];
-  const extra = dictOf(json.$ccedit_voxta);
+  const extra = voxtaContext(json);
   for (const [k, v] of Object.entries(json)) {
-    if (k === "$ccedit_voxta") {
-      if (!isObject(v)) own(voxta, k, clone(v));
-    } else if (Object.hasOwn(CHARACTER_FIELDS, k)) {
+    if (Object.hasOwn(CHARACTER_FIELDS, k)) {
       const [field, shape] = CHARACTER_FIELDS[k]!;
       const read = v === null ? undefined : shaped(v, shape);
       if (v === null) nulls.push(k);
@@ -245,6 +256,7 @@ export function voxtaCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject 
       }
     } else {
       own(voxta, k, clone(v));
+      if (k === "$ccedit_voxta") noteOwnKey(rec, step);
       if (k === "ExplicitContent" && v === true) {
         rec.add({ step, kind: "info", path: "/data/rating", before: undefined, after: undefined, specRef: SPEC,
           message: "Voxta marks this character as explicit content. Consider rating the card adult; ccedit doesn't set it for you." });
@@ -265,19 +277,25 @@ export function voxtaCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject 
 
   if (isObject(extra.package)) putVoxta(data, voxta, "package", clone(extra.package), rec, step, "/data");
   keepPackageParts(data, voxta, extra, rec, step);
-  if (Object.hasOwn(extra, "kept")) putVoxta(data, voxta, "$ccedit_voxta", clone(extra.kept!), rec, step, "/data");
   const assets = listed(extra.assets).filter(isObject);
   if (assets.length) data.assets = clone(assets);
+  for (const r of listed(extra.renamed).filter(isObject)) {
+    const at = assets.findIndex((a) => a.uri === r.uri);
+    if (at < 0) continue;
+    rec.add({ step, kind: "info", path: `/data/assets/${at}/uri`, before: r.wanted, after: r.uri, specRef: "§4.3",
+      message: `An earlier file's name already came out as ${String(r.wanted)} once made safe, so this one is ${String(r.uri)}.` });
+  }
 
   const books = listed(extra.books).filter(isObject);
+  const bookIds = listed(extra.bookIds).map(String);
   const linked = listed(json.MemoryBooks).filter((id): id is string => typeof id === "string");
-  const found = new Set(books.map((b) => b.Id));
+  const found = new Set(bookIds);
   const missing = linked.filter((id) => !found.has(id));
   if (missing.length) {
     rec.add({ step, kind: "info", path: "/data/character_book", before: undefined, after: undefined, specRef: SPEC,
       message: `The character links memory books the package doesn't hold: ${missing.join(", ")}. The ids stay in extensions.voxta.MemoryBooks.` });
   }
-  if (books.length) data.character_book = linkedBook(books, data, rec, step, templates);
+  if (books.length) data.character_book = linkedBook(books, bookIds, data, rec, step, templates);
 
   own(ext, "voxta", voxta);
   templates.report();
@@ -285,23 +303,23 @@ export function voxtaCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject 
 }
 
 /** The books a character links, in order, as its one character book (merged when there are several). */
-function linkedBook(books: JsonObject[], data: JsonObject, rec: Recorder, step: string, templates: Templates): JsonObject {
+function linkedBook(books: JsonObject[], ids: string[], data: JsonObject, rec: Recorder, step: string, templates: Templates): JsonObject {
   const rows: Json[] = [];
   const owners: (Json | undefined)[] = [];
   const kept: Json[] = [];
   books.forEach((b, i) => {
     const rest: JsonObject = {};
-    for (const [k, v] of Object.entries(b)) if (k !== "Items" && k !== "$ccedit_voxta") own(rest, k, clone(v));
+    for (const [k, v] of Object.entries(b)) if (k !== "Items") own(rest, k, clone(v));
     kept.push(rest);
     if (Array.isArray(b.Items)) {
       for (const item of b.Items) {
         rows.push(item);
-        owners.push(b.Id);
+        owners.push(ids[i]);
       }
     } else if (b.Items !== undefined && b.Items !== null) {
       keepOriginal(data, pointer("$ccedit_voxta", "books", i, "Items"), clone(b.Items));
       rec.add({ step, kind: "loss", path: "/data/character_book/entries", before: b.Items, after: undefined, specRef: "§2.3",
-        message: `The linked memory book ${JSON.stringify(b.Name ?? b.Id ?? i)} has Items that aren't a list; it adds no entries, and the value is kept in extensions.ccedit.original.` });
+        message: `The linked memory book ${JSON.stringify(b.Name ?? ids[i] ?? i)} has Items that aren't a list; it adds no entries, and the value is kept in extensions.ccedit.original.` });
     }
   });
   const book: JsonObject = {};
@@ -312,14 +330,14 @@ function linkedBook(books: JsonObject[], data: JsonObject, rec: Recorder, step: 
   } else {
     if (names.length) book.name = names.join(" + ");
     rec.add({ step, kind: "info", path: "/data/character_book", before: undefined, after: undefined, specRef: SPEC,
-      message: `The ${books.length} memory books this character links were merged into its one character book, in order: ${books.map((b) => (typeof b.Name === "string" ? b.Name : String(b.Id))).join(", ")}. Each book's own fields are kept in extensions.voxta.books.` });
+      message: `The ${books.length} memory books this character links were merged into its one character book, in order: ${books.map((b) => (typeof b.Name === "string" ? b.Name : ids[books.indexOf(b)])).join(", ")}. Each book's own fields are kept in extensions.voxta.books.` });
   }
   book.entries = voxtaEntries(rows, { rec, step, at: "/data/character_book/entries", templates, owners });
   book.extensions = { voxta: { books: kept } };
   return book;
 }
 
-/** A Voxta book.json (with the container's "$ccedit_voxta") as a V3 lorebook's `{ data }` (phase 7 §5). */
+/** A Voxta book.json (with the container's context, `voxtaContext`) as a V3 lorebook's `{ data }` (phase 7 §5). */
 export function voxtaBookAsV3(json: JsonObject, rec: Recorder): JsonObject {
   const step = "voxta-book";
   rec.add({ step, kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: SPEC, message: "Read as a Voxta memory book" });
@@ -327,7 +345,7 @@ export function voxtaBookAsV3(json: JsonObject, rec: Recorder): JsonObject {
   const ext: JsonObject = {};
   book.extensions = ext;
   const voxta: JsonObject = {};
-  const extra = dictOf(json.$ccedit_voxta);
+  const extra = voxtaContext(json);
   let items: Json[] = [];
   const nulls: string[] = [];
   const wrong = (k: string, field: string, v: Json, what: string) => {
@@ -336,9 +354,7 @@ export function voxtaBookAsV3(json: JsonObject, rec: Recorder): JsonObject {
       message: `${k} wasn't ${what} and was read as absent; it is kept in extensions.ccedit.original.` });
   };
   for (const [k, v] of Object.entries(json)) {
-    if (k === "$ccedit_voxta") {
-      if (!isObject(v)) own(voxta, k, clone(v));
-    } else if (k === "Name" || k === "Description") {
+    if (k === "Name" || k === "Description") {
       const field = k === "Name" ? "name" : "description";
       if (v === null) nulls.push(k);
       else if (typeof v === "string") book[field] = v;
@@ -347,7 +363,10 @@ export function voxtaBookAsV3(json: JsonObject, rec: Recorder): JsonObject {
       if (v === null) nulls.push(k);
       else if (Array.isArray(v)) items = v;
       else wrong(k, "entries", v, "a list");
-    } else own(voxta, k, clone(v));
+    } else {
+      own(voxta, k, clone(v));
+      if (k === "$ccedit_voxta") noteOwnKey(rec, step);
+    }
   }
   if (nulls.length) {
     rec.add({ step, kind: "info", path: "/data", before: undefined, after: undefined, specRef: "§2.3",
@@ -357,7 +376,6 @@ export function voxtaBookAsV3(json: JsonObject, rec: Recorder): JsonObject {
   book.entries = voxtaEntries(items, { rec, step, at: "/data/entries", templates });
   if (isObject(extra.package)) putVoxta(book, voxta, "package", clone(extra.package), rec, step, "/data");
   keepPackageParts(book, voxta, extra, rec, step);
-  if (Object.hasOwn(extra, "kept")) putVoxta(book, voxta, "$ccedit_voxta", clone(extra.kept!), rec, step, "/data");
   const files = listed(extra.assets).filter(isObject);
   if (files.length) {
     rec.add({ step, kind: "info", path: "/data", before: undefined, after: files.map((f) => f.name ?? null), specRef: SPEC,
