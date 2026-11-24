@@ -309,6 +309,8 @@ export async function writeFolder(plan: Planned, files: FolderFiles): Promise<vo
         // Whatever is there must be a real folder made by this run: never a file or a link put in the way.
         if (!(await lstat(inside)).isDirectory()) throw new SafetyError(`${full}: ${path} needs a folder where "${relative(tmp, inside).split(sep).join("/")}" is not one; nothing was written`);
       }
+      // The lstat above and this write are not atomic. The folder has a random name inside the output directory, so
+      // swapping something into the gap needs write access to that directory already; the final rename is re-checked.
       await writeFile(join(inside, names.at(-1)!), files.get(path)!, { flag: "wx" });
     }
     const entry = await lstat(full).catch(() => undefined);
