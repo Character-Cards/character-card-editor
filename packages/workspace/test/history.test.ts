@@ -86,8 +86,27 @@ describe("History byte accounting with shared pictures", () => {
     // b moved from the undo stack to the redo stack; the buffer it shares with a is still held once.
     expect(h.bytes).toBe(before);
     expect(h.bytes).toBe(entryBytes(a) + (entryBytes(b) - shared.byteLength) + entryBytes(c));
-    // Dropping every step frees exactly what was counted.
-    while (h.dropOldest()) { /* drop */ }
+    // Dropping every step frees exactly what was counted: assert the total after each drop.
+    h.dropOldest(); // a goes; b still holds the shared buffer, so b now counts it
+    expect(h.bytes).toBe(entryBytes(b) + entryBytes(c));
+    h.dropOldest(); // c
+    expect(h.bytes).toBe(entryBytes(b));
+    h.dropOldest(); // b (redo)
+    expect(h.bytes).toBe(0);
+  });
+
+  test("a plain undo's redo step is counted fully once the step beneath it is dropped", () => {
+    const shared = picture(1000);
+    const h = new History();
+    const a = step("a", picture(10), shared);
+    const b = step("b", shared, picture(20));
+    h.push(a);
+    h.push(b);
+    h.undo();
+    expect(h.bytes).toBe(entryBytes(a) + entryBytes(b) - shared.byteLength);
+    h.dropOldest();
+    expect(h.bytes).toBe(entryBytes(b));
+    h.dropOldest();
     expect(h.bytes).toBe(0);
   });
 });

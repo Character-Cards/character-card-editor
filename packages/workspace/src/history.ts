@@ -114,6 +114,13 @@ export class History {
     if (next && kept !== undefined && next.entry.image?.before === kept) {
       next.bytes += kept.byteLength;
       freed -= kept.byteLength;
+    } else {
+      // Likewise the redo step next to the undo stack (undone from the step that just left): it keeps the buffer alive.
+      const redo = this.#redo[this.#redo.length - 1];
+      if (redo && kept !== undefined && redo.entry.image?.before === kept) {
+        redo.bytes += kept.byteLength;
+        freed -= kept.byteLength;
+      }
     }
     this.#bytes -= freed;
     return freed;
