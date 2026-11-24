@@ -36,10 +36,6 @@ const V1_DEFAULTS: readonly (readonly [string, () => Json])[] = [
   ["post_history_instructions", () => ""], ["creator_notes", () => ""], ["tags", () => []], ["alternate_greetings", () => []],
 ];
 
-/** V3 cards Appendix D made, and added group_only_greetings to: the V3 → V4 step puts that key where a default of
- * its own would have gone, so a card's key order is the one it had before Appendix D was a step of its own. */
-const GROUP_ADDED = new WeakSet<JsonObject>();
-
 /** Appendix D, V1: the six fields into data, the remaining required fields defaulted, the V2 steps after. Any other
  * top-level field is dropped, kept in extensions.ccedit, and reported. */
 function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
@@ -65,9 +61,7 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
       message: `Missing required fields were given their defaults: ${defaulted.join(", ")}.` });
   }
   data.group_only_greetings = [];
-  const v3: JsonObject = { spec: "chara_card_v3", spec_version: "3.0", data };
-  GROUP_ADDED.add(v3);
-  return v3;
+  return { spec: "chara_card_v3", spec_version: "3.0", data };
 }
 
 /** Appendix D, V2 (also a V1 file that has a data object, and a V2 label with 3.1's keys): `spec` and `spec_version`
@@ -75,8 +69,18 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
  * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
 function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const data = clone(dictOf(card.data));
-  const added = !Array.isArray(data.group_only_greetings);
-  if (added) data.group_only_greetings = [];
+  const had = data.group_only_greetings;
+  const added = !Array.isArray(had);
+  if (added) {
+    if (had !== undefined) {
+      // Not a list: it is replaced, so the value is kept and the loss recorded.
+      keepOriginal(data, "/data/group_only_greetings", had);
+      rec.specLoss("/data/group_only_greetings", "dropped", "Appendix D");
+      rec.add({ step: "v2-to-v3", kind: "loss", path: "/data/group_only_greetings", before: had, after: [], specRef: "App. D",
+        message: "group_only_greetings wasn't a list and was replaced by an empty one. The value is kept in extensions.ccedit." });
+    }
+    data.group_only_greetings = [];
+  }
   const book = data.character_book;
   let regexAdded = 0;
   if (isObject(book) && Array.isArray(book.entries)) {
@@ -87,14 +91,11 @@ function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
       }
     }
   }
-  if (added || regexAdded) {
-    rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
-      message: `A V2 card was read as V3: ${[added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean).join(", and ")}.` });
-  }
+  const did = [added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean);
+  rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
+    message: `A V2 card was read as V3${did.length ? `: ${did.join(", and ")}` : ""}.` });
   keepTopLevel(card, data, rec, "Appendix D");
-  const v3: JsonObject = { spec: "chara_card_v3", spec_version: "3.0", data };
-  if (added) GROUP_ADDED.add(v3);
-  return v3;
+  return { spec: "chara_card_v3", spec_version: "3.0", data };
 }
 
 /** Appendix D: a V1 or V2 card as the V3 card it describes (`chara_card_v3`, `"3.0"`). Any other input is returned
@@ -309,7 +310,7 @@ function keepUnreadLocalizations(data: JsonObject, raw: Json | undefined, rec: R
 }
 
 /** v3_as_v4 (card_v4.py:278-357): a V3 card (with 3.1's keys) as Card V4, recording each change. */
-export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras = true): JsonObject {
+export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras = true, groupLast = false): JsonObject {
   rec.add({ step: "label", kind: "mechanical", path: "/spec", before: card.spec ?? null, after: "chara_card_v4", specRef: "§13.2 step 1",
     message: "The card is labelled chara_card_v4, spec_version 4.0." });
   const data = copyData(dictOf(card.data), rec, base);
@@ -329,10 +330,11 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   data.extensions = ext;
 
   tidy(data, rec, extensionsMissing ? ["extensions"] : []);
-  if (GROUP_ADDED.has(card)) {
-    const added = data.group_only_greetings!;
+  if (groupLast && data.group_only_greetings !== undefined) {
+    // A card read from V1 or V2 gets group_only_greetings from Appendix D; its key sits where V4 defaults put it.
+    const groups = data.group_only_greetings;
     delete data.group_only_greetings;
-    data.group_only_greetings = added;
+    data.group_only_greetings = groups;
   }
   keepTopLevel(card, data, rec);
 

@@ -78,11 +78,9 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec);
   else if (form === "v4") doc = readV4(src, detected.specVersion, rec);
   else {
-    if (form === "v2") {
-      rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
-        message: "A V2 card: read as V3 (group_only_greetings and use_regex get their defaults)." });
-    }
-    doc = v3AsV4(appendixDWith(src, form, rec), rec, form === "v1" ? "" : "/data", options.extras !== false);
+    // V1 and V2 cards come out of Appendix D with group_only_greetings, which V4 would have defaulted last.
+    const groupLast = form === "v1" || form === "v2" || form === "v2-labelled+3.1";
+    doc = v3AsV4(appendixDWith(src, form, rec), rec, form === "v1" ? "" : "/data", options.extras !== false, groupLast);
   }
   const fromV4 = form === "v4" || form === "lorebook-v4";
   // Case fixes first, so Appendix F's alternatives restore case-fixed text; broken ones after it, on the texts no
