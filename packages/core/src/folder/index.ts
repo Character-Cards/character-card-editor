@@ -442,6 +442,12 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   // unpack wrote them), then any others in path order.
   const binaries: Binaries = { assets: {} };
   const sorted = [...files.keys()].sort();
+  const seenListed = new Set<string>();
+  for (const p of assetOrder) {
+    if (!p.startsWith(ASSETS) || !files.has(p)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets", which is not a file under ${ASSETS}.`);
+    else if (seenListed.has(p)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets" more than once.`);
+    seenListed.add(p);
+  }
   const listedFirst = new Set(assetOrder.filter((p) => p.startsWith(ASSETS) && files.has(p)));
   for (const path of [...listedFirst, ...sorted.filter((p) => !listedFirst.has(p))]) {
     if (path === PICTURE && kind === "card") binaries.image = files.get(path)!; // a lorebook has no picture: stray

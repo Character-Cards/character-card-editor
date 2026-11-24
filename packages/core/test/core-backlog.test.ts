@@ -8,7 +8,7 @@ import { writeCard } from "../src/write/write.ts";
 import type { Json, JsonObject } from "../src/json.ts";
 import { FOLDER_META, FolderError, packFolder, unpackCard, type FolderFiles, type FolderProblem } from "../src/folder/index.ts";
 import { makePng } from "./helpers/png.ts";
-import { card, entry, found, withEntries } from "./helpers/lint.ts";
+import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
 
 // Phase 8 §4.1, the core backlog.
 
@@ -45,6 +45,18 @@ describe("2. unresolved-judgement: a deleted real key ending #n is not read as a
     const doc = card({ variables: { "hp#1": "1", "turn#3": "x" } });
     expect(paths(doc, ["v:/data/variables/hp#1", "v:/data/variables/gone#1", "v:/data/variables/gone#0", "v:/data/variables/turn#3"]))
       .toEqual(["/data/variables/hp#1", "/data/variables/gone#1", "/data/variables/gone#0", "/data/variables/turn#3"]);
+  });
+});
+
+describe("2b. unresolved-judgement scales", () => {
+  test("5000 pending repeats are resolved in linear time", () => {
+    const doc = card({ variables: { turn: "x" } });
+    const pending = ["v:/data/variables/turn", ...Array.from({ length: 5000 }, (_, i) => `v:/data/variables/turn#${i + 2}`)];
+    const t = Date.now();
+    const ds = found(doc, "unresolved-judgement", "card", { pending });
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(new Set(ds.map((d) => d.path))).toEqual(new Set(["/data/variables/turn"]));
+    expect(ds).toHaveLength(5001);
   });
 });
 
@@ -122,6 +134,15 @@ describe("4. card folders", () => {
     const back = packFolder(set(files, FOLDER_META, meta));
     expect(Object.keys(back.binaries.assets)).toEqual(["__asset:m.png", "embeded://a/first.png", "embeded://z/last.png"]);
   });
+  test("an assets entry that is not under assets/, names no file, or repeats is a bad-meta problem", () => {
+    const meta = read(base(), FOLDER_META);
+    const listed = meta.assets as string[];
+    const withList = (list: Json) => problems(set(base(), FOLDER_META, { ...meta, assets: list })).map((p) => [p.path, p.code]);
+    expect(withList([...listed, "card.json"])).toEqual([[FOLDER_META, "bad-meta"]]);
+    expect(withList([...listed, "assets/none.png"])).toEqual([[FOLDER_META, "bad-meta"]]);
+    expect(withList([listed[0]!, ...listed])).toEqual([[FOLDER_META, "bad-meta"]]);
+    expect(withList(listed)).toEqual([]);
+  });
   test("a card with no assets writes no list (its folder is as before)", () => {
     expect(Object.keys(read(unpackCard(card(), "card", { assets: {} }, { container: "json" }), FOLDER_META))).toEqual(["format", "kind", "container"]);
   });
@@ -140,6 +161,20 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
     `<img alt="say \"hi\"" src="https://h.example/x.png">`,
   ])("%s", (html) => {
     expect(found(card({ first_mes: html }), ID).map((d) => d.path)).toEqual(["/data/first_mes"]);
+  });
+  test.each([
+    `<img alt=it's src="https://h.example/x.png">`,
+    `<img alt="x" title=don't src=https://h.example/x.png>`,
+    `<img alt = "a > b" src = 'https://h.example/x.png'>`,
+  ])("a quote opens a value only right after =: %s", (html) => {
+    expect(found(card({ first_mes: html }), ID).map((d) => d.path)).toEqual(["/data/first_mes"]);
+  });
+  test("an adversarial 200 KB input of apostrophes and equals signs stays fast", () => {
+    for (const text of [`<img a=' `.repeat(25_000), `<img a= "`.repeat(22_000), `<img ='=`.repeat(25_000)]) {
+      const t = Date.now();
+      found(card({ description: text }), ID);
+      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(2000);
+    }
   });
   test("src inside a quoted value is not the tag's src; a > outside quotes still ends it", () => {
     expect(found(card({ first_mes: `<img alt="src=https://h.example/x.png">` }), ID)).toEqual([]);
@@ -170,6 +205,16 @@ describe("6. repeated-text: a total budget of 2,000,000 characters", () => {
       Array.from({ length: 10 }, (_, i) => `/data/character_book/entries/${i}/content`));
     expect(ds.filter((d) => d.severity === "info")).toEqual([{ rule: ID, severity: "info", path: "/data/character_book/entries/10/content",
       message: "The card's texts pass 2,000,000 characters in all, so 2 places from /data/character_book/entries/10 on were not checked for repeated sentences." }]);
+  });
+  test("exactly 2,000,000 characters are all checked; one more and the last place is skipped", () => {
+    const full = Array.from({ length: 10 }, (_, i) => entry({ id: `f${i}`, content: "x".repeat(200_000) }));
+    expect(found(withEntries(...full), ID)).toEqual([]);
+    expect(found(withEntries(...full, entry({ id: "one", content: "y" })), ID)).toEqual([{ rule: ID, severity: "info", path: "/data/character_book/entries/10/content",
+      message: "The card's texts pass 2,000,000 characters in all, so 1 place from /data/character_book/entries/10 on was not checked for repeated sentences." }]);
+  });
+  test("a standalone lorebook is not checked at all (its entries are never compared with each other), so it has no info", () => {
+    const many = Array.from({ length: 11 }, (_, i) => entry({ id: `f${i}`, content: "x".repeat(200_000) }));
+    expect(found(book(...many), ID, "lorebook")).toEqual([]);
   });
   test("under the budget there is no info", () => {
     const doc = withEntries(entry({ id: "a", content: sentence }));

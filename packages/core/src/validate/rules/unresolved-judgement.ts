@@ -16,6 +16,20 @@ function parts(id: string): { step: string; full: string; base: string | undefin
   return { step: colon < 0 ? id : id.slice(0, colon), full, base: repeat ? full.slice(0, repeat.index) : undefined };
 }
 
+/** What the pending ids name, built once: the `step\0path` of each distinct id, and how many distinct ids of a step
+ * have a path's base (itself one of them when it is a repeat). */
+interface Named { fulls: Set<string>; bases: Map<string, number> }
+function namedBy(pending: readonly string[]): Named {
+  const fulls = new Set<string>();
+  const bases = new Map<string, number>();
+  for (const id of new Set(pending)) {
+    const p = parts(id);
+    fulls.add(`${p.step}\0${p.full}`);
+    if (p.base !== undefined) bases.set(`${p.step}\0${p.base}`, (bases.get(`${p.step}\0${p.base}`) ?? 0) + 1);
+  }
+  return { fulls, bases };
+}
+
 /**
  * The V4 pointer a change id names: ids are `step:path`, with `#n` (n ≥ 2) added for repeats (core Recorder). A path
  * the document has is the change's own, even when it ends in `#n` (a variable named `turn#3`). A missing path ending
@@ -23,15 +37,12 @@ function parts(id: string): { step: string; full: string; base: string | undefin
  * (the Recorder made it); otherwise it may be a deleted key of that name, so the warning goes on the object that
  * held it, never on a sibling key (phase 8 §4.1). An id without a path names the whole document: "".
  */
-function changePath(id: string, doc: JsonObject, pending: readonly string[]): string {
+function changePath(id: string, doc: JsonObject, named: Named): string {
   const { step, full, base } = parts(id);
   if (!full.startsWith("/")) return "";
   if (base === undefined || getAt(doc, full) !== undefined) return full;
-  const sameBase = pending.some((other) => {
-    if (other === id) return false;
-    const p = parts(other);
-    return p.step === step && (p.full === base || p.base === base);
-  });
+  const key = `${step}\0${base}`;
+  const sameBase = named.fulls.has(key) || (named.bases.get(key) ?? 0) > 1;
   return sameBase ? base : full.slice(0, full.lastIndexOf("/"));
 }
 
@@ -42,7 +53,8 @@ export const unresolvedJudgement: LintRule = {
   maxSeverity: "warning",
   check(doc, _kind, options) {
     const pending = options.pending ?? [];
-    return pending.map((id): Diagnostic => ({ rule: ID, severity: "warning", path: changePath(id, doc, pending), specRef: "§2.6",
+    const named = namedBy(pending);
+    return pending.map((id): Diagnostic => ({ rule: ID, severity: "warning", path: changePath(id, doc, named), specRef: "§2.6",
       message: `An upgrade judgement still awaits a decision (${id}); accept, reject or edit it in Review.` }));
   },
 };
