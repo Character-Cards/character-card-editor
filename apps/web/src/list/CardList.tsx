@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog, DropdownMenu } from "radix-ui";
 import type { SourceForm } from "@ccedit/core";
 import { originOf, type CardId, type CardSummary } from "@ccedit/workspace";
@@ -41,7 +41,7 @@ export function CardList() {
   const [picture, setPicture] = useState<{ id: CardId; label: string } | undefined>();
   const [pictureBytes, setPictureBytes] = useState<Uint8Array | undefined>();
   /** The thumbnail button the opening click came from, and its card, kept after the dialog closes for the focus return. */
-  const pictureOpener = useRef<{ id: CardId; button: HTMLElement } | undefined>(undefined);
+  const [pictureOpener, setPictureOpener] = useState<{ id: CardId; button: HTMLElement } | undefined>();
 
   // The remove dialog must not reopen by itself when this tab regains the lock.
   useEffect(() => { if (readOnly) setConfirming(false); }, [readOnly]);
@@ -154,7 +154,7 @@ export function CardList() {
                 {s.hasImage && (
                   <button type="button" className="thumb-open" aria-label={`View the picture of ${s.name || "(no name)"} full size`}
                     onClick={(e) => {
-                      pictureOpener.current = { id: s.id, button: e.currentTarget };
+                      setPictureOpener({ id: s.id, button: e.currentTarget });
                       setPicture({ id: s.id, label: `Picture of ${s.name || "(no name)"}` });
                     }}>
                     <Thumbnail summary={s} />
@@ -193,8 +193,8 @@ export function CardList() {
       )}
 
       <PictureDialog open={picture !== undefined} onOpenChange={(open) => { if (!open) setPicture(undefined); }}
-        bytes={pictureBytes} label={picture?.label ?? ""} opener={pictureOpener.current?.button}
-        restoreFocus={() => (pictureOpener.current ? rowButton(pictureOpener.current.id) : undefined)} />
+        bytes={pictureBytes} label={picture?.label ?? ""} opener={pictureOpener?.button}
+        restoreFocus={() => (pictureOpener ? rowButton(pictureOpener.id) : undefined)} />
 
       <Dialog.Root open={confirming && !readOnly} onOpenChange={setConfirming}>
         <Dialog.Portal>
