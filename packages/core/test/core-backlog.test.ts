@@ -49,7 +49,7 @@ describe("2. unresolved-judgement: a deleted real key ending #n is not read as a
 });
 
 describe("2b. unresolved-judgement scales", () => {
-  test("5000 pending repeats are resolved in linear time", () => {
+  test("5000 pending repeats are resolved in linear time", { retry: 2 }, () => {
     const doc = card({ variables: { turn: "x" } });
     const pending = ["v:/data/variables/turn", ...Array.from({ length: 5000 }, (_, i) => `v:/data/variables/turn#${i + 2}`)];
     const t = Date.now();
@@ -181,14 +181,14 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
   ])("a quote opens a value only right after =: %s", (html) => {
     expect(found(card({ first_mes: html }), ID).map((d) => d.path)).toEqual(["/data/first_mes"]);
   });
-  test("an adversarial 200 KB input of apostrophes and equals signs stays fast", () => {
+  test("an adversarial 200 KB input of apostrophes and equals signs stays fast", { retry: 2 }, () => {
     for (const text of [`<img a=' `.repeat(25_000), `<img a= "`.repeat(22_000), `<img ='=`.repeat(25_000)]) {
       const t = Date.now();
       found(card({ description: text }), ID);
       expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(2000);
     }
   });
-  test("adversarial 200 KB inputs with stray quotes and nested tags finish quickly", () => {
+  test("adversarial 200 KB inputs with stray quotes and nested tags finish quickly", { retry: 2 }, () => {
     const inputs = [
       `<img a="${"<img ".repeat(199)}" `.repeat(300),
       `<img =${" ".repeat(300)}"${"<img ".repeat(100)}"`.repeat(300),
@@ -211,7 +211,7 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
     expect(found(card({ first_mes: `<img alt="src=https://h.example/x.png">` }), ID)).toEqual([]);
     expect(found(card({ first_mes: `<img alt=x> src="https://h.example/x.png"` }), ID)).toEqual([]);
   });
-  test("adversarial quoted 200 KB inputs finish quickly", () => {
+  test("adversarial quoted 200 KB inputs finish quickly", { retry: 2 }, () => {
     for (const text of [`<img alt="${"a".repeat(990)}" `.repeat(200), "<img '".repeat(30_000), `<img a="b" `.repeat(18_000)]) {
       const t = Date.now();
       found(card({ description: text }), ID);

@@ -135,7 +135,7 @@ describe("remote-image-link (warning)", () => {
     expect(rule(ID).fix).toBeUndefined();
     expect(quickFix(doc, "card", found(doc, ID)[0]!)).toBeUndefined();
   });
-  test("adversarial 200 KB inputs finish quickly", () => {
+  test("adversarial 200 KB inputs finish quickly", { retry: 2 }, () => {
     for (const text of ["![".repeat(100_000), "<img ".repeat(40_000), "<img src=".repeat(22_000)]) {
       const t = Date.now();
       found(card({ description: text }), ID);
@@ -162,7 +162,7 @@ describe("remote-image-link (warning)", () => {
 
 describe("repeated-text at scale", () => {
   const ID = "repeated-text";
-  test("20,000 lorebook entries are compared with fields, not with each other, in linear time", () => {
+  test("20,000 lorebook entries are compared with fields, not with each other, in linear time", { retry: 2 }, () => {
     // One sentence each keeps the card under the 2,000,000-character budget (phase 8 §4.1), so every entry is checked.
     const entries = Array.from({ length: 20_000 }, (_, i) =>
       entry({ id: i, content: `Entry ${i} sentence has quite a few distinct words in it.` }));

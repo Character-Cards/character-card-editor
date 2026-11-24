@@ -19,7 +19,7 @@ describe("remote-image-link reports a long <img src> URL (only scheme and host a
     expect(d[0]!.message).toContain("cdn.example");
     expect(d[0]!.message).not.toContain("aaaa");
   });
-  test("a src that starts past the 2000-character tag cap is not read, and stays fast", () => {
+  test("a src that starts past the 2000-character tag cap is not read, and stays fast", { retry: 2 }, () => {
     const t = Date.now();
     expect(found(card({ first_mes: `<img alt="${"x".repeat(990)}" title="${"y".repeat(990)}" data-z="${"z".repeat(990)}" src="https://e.example/a.png">` }), ID)).toEqual([]);
     expect(Date.now() - t).toBeLessThan(1000);

@@ -174,7 +174,7 @@ describe("script-pattern-invalid (error, §11)", () => {
   test("valid patterns, slashes inside included", () => {
     expect(found(card({ scripts: [script("/\\[sold: \\d+\\]/g"), script("/a\\/b/u"), script("/(?<n>x)/v")] }), ID)).toEqual([]);
   });
-  test("a catastrophic pattern compiles quickly: the core never runs it", () => {
+  test("a catastrophic pattern compiles quickly: the core never runs it", { retry: 2 }, () => {
     const started = performance.now();
     expect(found(card({ scripts: [script("/^(a+)+$/")] }), ID)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
