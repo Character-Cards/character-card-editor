@@ -65,6 +65,23 @@ describe("baseNameFor", () => {
     expect(baseNameFor(`${"a".repeat(79)} b`)).toBe("a".repeat(79));
     expect(baseNameFor("é".repeat(81))).toBe("é".repeat(80));
   });
+  test("a first cluster of 100 marks keeps its base letter and as many marks as fit", () => {
+    const out = baseNameFor(`e${"\u0301".repeat(100)} tail`);
+    expect(out).toBe(`e${"\u0301".repeat(79)}`);
+    expect([...out]).toHaveLength(80);
+  });
+  test("a decomposed Hangul syllable at the cut is not split", () => {
+    const syllable = "\u1100\u1161\u11A8";
+    const out = baseNameFor(`${"a".repeat(78)}${syllable}`);
+    expect(out).toBe("a".repeat(78));
+    expect(baseNameFor(`${"a".repeat(77)}${syllable}`)).toBe(`${"a".repeat(77)}${syllable}`);
+  });
+  test("a multi-code-point sequence at the cut is not split (keycap; an emoji ZWJ sequence is dropped before the cut)", () => {
+    const keycap = "1\uFE0F\u20E3";
+    expect(baseNameFor(`${"a".repeat(78)}${keycap}`)).toBe("a".repeat(78));
+    const zwj = "\u{1F469}\u200D\u{1F680}";
+    expect(baseNameFor(`${"a".repeat(79)}${zwj}b`)).toBe("a".repeat(79));
+  });
   test("never contains . or / and never starts or ends with -", () => {
     fc.assert(fc.property(fc.string({ maxLength: 120 }), (name) => {
       const base = baseNameFor(name);
