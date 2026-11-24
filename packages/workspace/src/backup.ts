@@ -141,8 +141,11 @@ function readCard(files: Record<string, Uint8Array>, id: string, format: number)
   if (!isObject(cardFile) || !isObject(cardFile.record) || (cardFile.original !== undefined && !isObject(cardFile.original))) throw new Error("card.json has the wrong shape.");
   const stored = cardFile.record as unknown as Omit<CardRecord, "upgrade">;
   // Format 1 records have no origin: any `origin` in one is ignored and the record reads as imported.
-  const { origin: _ignored, ...withoutOrigin } = stored;
-  const record: Omit<CardRecord, "upgrade"> = format < 2 ? withoutOrigin : stored;
+  let record: Omit<CardRecord, "upgrade"> = stored;
+  if (format < 2) {
+    const { origin: _ignored, ...withoutOrigin } = stored;
+    record = withoutOrigin;
+  }
   if (record.id !== id || (record.kind !== "card" && record.kind !== "lorebook") || !isObject(record.card) || !isObject(record.summary)) {
     throw new Error("card.json has the wrong shape.");
   }
