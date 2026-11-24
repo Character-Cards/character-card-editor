@@ -6,7 +6,6 @@ import { withoutOwn } from "./helpers/without-own.ts";
 /** Cases whose output differs from the spec's expected.json today. A case that starts passing fails its test.fails
  * until it is removed here. */
 const KNOWN_OUTPUT_FAILURES = new Set<string>([
-  "entry-probability-below-zero",
   "v31-depth-prompt-fraction",
   "v31-depth-prompt-negative",
   "v31-nulls-in-keys",

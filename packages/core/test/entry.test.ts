@@ -166,6 +166,14 @@ describe("convertBook", () => {
     expect(rec.changes.filter((c) => c.step === "lorebook.ids").map((c) => c.kind)).toEqual(["mechanical", "mechanical"]);
     expect((out.entries as JsonObject[]).every((e) => !("ccedit" in (e.extensions as JsonObject)))).toBe(true);
   });
+  test("a null entry and a null key are read as absent, silently; pointers still index the source", () => {
+    const rec = new Recorder();
+    const out = convertBook({ entries: [null, { id: 1, keys: [null, "otter", "/eel/i"], content: "A", use_regex: true }] } as JsonObject, rec, "/data/character_book", false);
+    expect((out.entries as JsonObject[]).map((e) => e.keys)).toEqual([["otter", "/eel/i"]]);
+    expect(rec.changes.filter((c) => c.kind === "loss")).toEqual([]);
+    expect((withoutOwn(out) as JsonObject).extensions).toEqual({});
+    expect(rec.sortedSpecLosses()).toEqual([{ pointer: "/data/character_book/entries/1/keys/2", kind: "changed", rule: "§13.4 step 4" }]);
+  });
   test("spec losses point into the source: a bare V2 lorebook's entries sit at /entries", () => {
     const rec = new Recorder();
     convertBook({ entries: ["junk", { id: 1, keys: [], content: "A", position: "x" }] } as JsonObject, rec, "/data", false, "");

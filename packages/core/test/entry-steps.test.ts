@@ -100,7 +100,7 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
     expect(new Set(report.changes.filter((c) => c.step === "lorebook.secondary-keys").map((c) => c.specRef))).toEqual(new Set(["§13.4 step 5"]));
   });
 
-  test("step 6: SillyTavern's at-depth, probability and whole-word settings add @@depth/@@role, @@probability, @@match_*; the entry's own line wins and the setting is kept; settings with no V4 form are kept", () => {
+  test("step 6: SillyTavern's at-depth, probability (below 0 gives 0) and whole-word settings add @@depth/@@role, @@probability, @@match_*; the entry's own line wins and the setting is kept; settings with no V4 form are kept", () => {
     const { entries, losses, report } = lift(
       E({ id: 0, extensions: { position: 4, depth: 2.7, role: 1, useProbability: true, probability: 40, match_whole_words: false } }),
       E({ id: 1, extensions: { position: 4, depth: -3, role: 7 } }),
@@ -110,6 +110,8 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
       E({ id: 4, content: "@@position after_desc\nText.", extensions: { position: 4, depth: 5 } }),
       E({ id: 5, extensions: { position: 2, useProbability: true, probability: 100, delay: 2, exclude_recursion: true, prevent_recursion: true } }),
       E({ id: 6, extensions: { position: 7, useProbability: false, probability: 10, delay: 0, exclude_recursion: false, match_whole_words: null } }),
+      E({ id: 7, extensions: { useProbability: true, probability: -5 } }),
+      E({ id: 8, extensions: { useProbability: true, probability: -0.5 } }),
     );
     expect(entries.map((e) => e.content)).toEqual([
       "@@depth 2\n@@role user\n@@probability 40\n@@match_partial_word\nText.",
@@ -118,6 +120,8 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
       "@@role user\n@@probability 10\n@@match_full_word\n@@depth 5\nText.",
       "@@position after_desc\nText.",
       "Text.",
+      "Text.",
+      "@@probability 0\nText.",
       "Text.",
     ]);
     // The settings stay in extensions, as every unknown key does.
@@ -137,7 +141,7 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
     ]);
     // Mechanical changes (not judgements), naming step 6; the kept settings are only information.
     const st = report.changes.filter((c) => c.step === "lorebook.st-settings");
-    expect(st.filter((c) => c.kind === "mechanical").map((c) => c.path)).toEqual([0, 1, 2, 3].map((i) => `/data/character_book/entries/${i}/content`));
+    expect(st.filter((c) => c.kind === "mechanical").map((c) => c.path)).toEqual([0, 1, 2, 3, 7].map((i) => `/data/character_book/entries/${i}/content`));
     expect(new Set(st.map((c) => `${c.kind} ${c.specRef}`))).toEqual(new Set(["mechanical §13.4 step 6", "info §13.4 step 6"]));
   });
 

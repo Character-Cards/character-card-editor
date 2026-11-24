@@ -23,10 +23,11 @@ export function atDepthLines(ext: JsonObject): string[] {
   return [`@@depth ${depth}`, ...(role === undefined ? [] : [`@@role ${role}`])];
 }
 
-/** §13.4 step 6: `@@probability N` when `useProbability` is true and `probability` a whole number below 100. */
+/** §13.4 step 6: `@@probability N` when `useProbability` is true and `probability` a whole number below 100 (one
+ * below 0 gives 0). */
 export function probabilityLines(ext: JsonObject): string[] {
   const p = ext.probability;
-  return ext.useProbability === true && typeof p === "number" && Number.isInteger(p) && p < 100 ? [`@@probability ${p}`] : [];
+  return ext.useProbability === true && typeof p === "number" && Number.isInteger(p) && p < 100 ? [`@@probability ${Math.max(0, p)}`] : [];
 }
 
 /** §13.4 step 6: `@@match_full_word` or `@@match_partial_word` from `match_whole_words` true or false. */

@@ -18,10 +18,11 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   const raw = listed(book.entries);
   // Each object entry with its place in the source list.
   const rows = raw.flatMap((e, place) => (isObject(e) ? [{ e, place }] : []));
-  if (rows.length !== raw.length) {
-    const dropped = raw.filter((e) => !isObject(e));
+  // A null entry is read as absent (§2.3, §13.2 step 2) and left out silently; any other non-object is a loss.
+  const dropped = raw.filter((e) => !isObject(e) && e !== null);
+  if (dropped.length) {
     raw.forEach((e, i) => {
-      if (!isObject(e)) keepOriginal(book, `/entries/${i}`, e);
+      if (!isObject(e) && e !== null) keepOriginal(book, `/entries/${i}`, e);
     });
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/entries`, before: dropped, after: undefined, specRef: "§8.2",
       message: `${dropped.length} lorebook entries weren't objects and were left out.` });
