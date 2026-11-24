@@ -202,17 +202,20 @@ describe("regex-key-invalid (error, §8.3)", () => {
 describe("unresolved-judgement (warning) and validate's pending option", () => {
   const ID = "unresolved-judgement";
   test("one warning per pending change, at the change's path", () => {
-    const d = found(card(), ID, "card", { pending: ["tags-rating:/data/rating", "appendix-f.scripts:/data/scripts#2"] });
+    const d = found(card(), ID, "card", { pending: ["tags-rating:/data/rating", "appendix-f.scripts:/data/scripts", "appendix-f.scripts:/data/scripts#2"] });
     expect(d).toEqual([
       { rule: ID, severity: "warning", path: "/data/rating", specRef: "§2.6", message: "An upgrade judgement still awaits a decision (tags-rating:/data/rating); accept, reject or edit it in Review." },
+      { rule: ID, severity: "warning", path: "/data/scripts", specRef: "§2.6", message: "An upgrade judgement still awaits a decision (appendix-f.scripts:/data/scripts); accept, reject or edit it in Review." },
       { rule: ID, severity: "warning", path: "/data/scripts", specRef: "§2.6", message: "An upgrade judgement still awaits a decision (appendix-f.scripts:/data/scripts#2); accept, reject or edit it in Review." },
     ]);
   });
-  test("a real trailing #number in the path is kept; only the Recorder's repeat suffix (#2 and up) is dropped", () => {
+  test("a real trailing #number in the path is kept; the Recorder's repeat suffix (#2 and up) is dropped when another pending change of the step names the base", () => {
     const doc = card({ variables: { "hp#1": "1", "turn#3": "x" } });
     const paths = (pending: string[]) => found(doc, ID, "card", { pending }).map((d) => d.path);
+    // phase 8 §4.1: a lone missing path ending #n may be a deleted key, so it points at the object that held it
     expect(paths(["v:/data/variables/hp#1", "v:/data/variables/turn#3", "v:/data/variables/turn#3#2", "v:/data/scripts#2", "v:/data/tags#10"]))
-      .toEqual(["/data/variables/hp#1", "/data/variables/turn#3", "/data/variables/turn#3", "/data/scripts", "/data/tags"]);
+      .toEqual(["/data/variables/hp#1", "/data/variables/turn#3", "/data/variables/turn#3", "/data", "/data"]);
+    expect(paths(["v:/data/tags#2", "v:/data/tags#10"])).toEqual(["/data/tags", "/data/tags"]);
   });
   test("an id without a path points at the whole document (\"\"), not at the key \"\" (\"/\")", () => {
     expect(found(card(), ID, "card", { pending: ["step-only", "step:", "step:#2"] }).map((d) => d.path)).toEqual(["", "", ""]);

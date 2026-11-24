@@ -1,0 +1,197 @@
+import { describe, expect, test } from "vitest";
+import { baseNameFor } from "../src/names.ts";
+import { detect } from "../src/detect.ts";
+import { liftJson } from "../src/lift/lift.ts";
+import { restoreKeptV4 } from "../src/lift/kept-v4.ts";
+import { Recorder } from "../src/recorder.ts";
+import { writeCard } from "../src/write/write.ts";
+import type { Json, JsonObject } from "../src/json.ts";
+import { FOLDER_META, FolderError, packFolder, unpackCard, type FolderFiles, type FolderProblem } from "../src/folder/index.ts";
+import { makePng } from "./helpers/png.ts";
+import { card, entry, found, withEntries } from "./helpers/lint.ts";
+
+// Phase 8 §4.1, the core backlog.
+
+describe("1. baseNameFor keeps a letter and its combining marks together", () => {
+  test("the 80-code-point cut never separates a base letter from its marks", () => {
+    const a79 = "a".repeat(79);
+    expect(baseNameFor(`${a79}e\u0301\u0302x`)).toBe(a79); // e + two marks would straddle the cut: the cluster goes
+    expect(baseNameFor(`${"a".repeat(78)}e\u0301x`)).toBe(`${"a".repeat(78)}e\u0301`); // fits exactly: kept whole
+    expect(baseNameFor("a".repeat(100))).toBe("a".repeat(80)); // unchanged
+  });
+  test("a standalone combining mark (no letter or digit before it) is dropped", () => {
+    expect(baseNameFor("\u0301Ash")).toBe("Ash");
+    expect(baseNameFor("\u0301")).toBe("untitled");
+    expect(baseNameFor("Zoe\u0308 \u0301 Lin")).toBe("Zoe\u0308-Lin");
+    expect(baseNameFor("Zoë")).toBe("Zoë");
+  });
+});
+
+describe("2. unresolved-judgement: a deleted real key ending #n is not read as a sibling's repeat", () => {
+  const ID = "unresolved-judgement";
+  const paths = (doc: JsonObject, pending: string[]) => found(doc, ID, "card", { pending }).map((d) => d.path);
+  test("the deleted key turn#3 beside a key turn: the warning is on the object that held it, not on turn", () => {
+    const doc = card({ variables: { turn: "x" } });
+    expect(paths(doc, ["v:/data/variables/turn#3"])).toEqual(["/data/variables"]);
+  });
+  test("a repeat is read as one when another pending change of the same step names its base path", () => {
+    const doc = card({ variables: { turn: "x" } });
+    expect(paths(doc, ["v:/data/variables/turn", "v:/data/variables/turn#2"])).toEqual(["/data/variables/turn", "/data/variables/turn"]);
+    expect(paths(doc, ["v:/data/variables/turn#2", "v:/data/variables/turn#3"])).toEqual(["/data/variables/turn", "/data/variables/turn"]);
+    // another step at that path is no evidence
+    expect(paths(doc, ["w:/data/variables/turn", "v:/data/variables/turn#2"])).toEqual(["/data/variables/turn", "/data/variables"]);
+  });
+  test("#0 and #1 are never a repeat suffix; a real key that is there is always its own path", () => {
+    const doc = card({ variables: { "hp#1": "1", "turn#3": "x" } });
+    expect(paths(doc, ["v:/data/variables/hp#1", "v:/data/variables/gone#1", "v:/data/variables/gone#0", "v:/data/variables/turn#3"]))
+      .toEqual(["/data/variables/hp#1", "/data/variables/gone#1", "/data/variables/gone#0", "/data/variables/turn#3"]);
+  });
+});
+
+describe("3. kept-v4: * in an own-namespace root is only a list index", () => {
+  test("an object keyed like an entry list is not the editor's namespace: the kept value goes back", () => {
+    const doc: JsonObject = { data: { entries: { foo: { extensions: {} } }, extensions: { ccedit: { v4: {
+      "/data/entries/foo/extensions/ccedit/x": 1,
+      "/data/character_book/entries/0/extensions/ccedit/y": 2,
+    } } } } };
+    const rec = new Recorder();
+    restoreKeptV4(doc, "card", rec);
+    const data = doc.data as JsonObject;
+    expect(((data.entries as JsonObject).foo as JsonObject).extensions).toEqual({ ccedit: { x: 1 } });
+    // an entry's own namespace (a real index) still takes nothing: kept as a loss
+    expect(rec.changes.map((c) => [c.kind, c.path])).toEqual([
+      ["loss", "/data/character_book/entries/0/extensions/ccedit/y"],
+      ["mechanical", "/data/entries/foo/extensions/ccedit/x"],
+    ]);
+  });
+});
+
+describe("4. card folders", () => {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const read = (files: FolderFiles, path: string): JsonObject => JSON.parse(dec.decode(files.get(path))) as JsonObject;
+  const set = (files: FolderFiles, path: string, v: Json): FolderFiles => files.set(path, enc.encode(JSON.stringify(v)));
+  const problems = (files: FolderFiles): FolderProblem[] => {
+    try {
+      packFolder(files);
+    } catch (e) {
+      if (e instanceof FolderError) return e.problems;
+      throw e;
+    }
+    return [];
+  };
+  const assets = { "embeded://z/last.png": new Uint8Array([3]), "embeded://a/first.png": new Uint8Array([1]), "__asset:m.png": new Uint8Array([2]) };
+  const doc = () => card({
+    description: "D",
+    assets: [
+      { type: "icon", uri: "ccdefault:", name: "main", ext: "png" },
+      { type: "emotion", uri: "embeded://z/last.png", name: "z", ext: "png" },
+      { type: "emotion", uri: "embeded://a/first.png", name: "a", ext: "png" },
+    ],
+  });
+  const base = () => unpackCard(doc(), "card", { image: makePng(), assets }, { container: "charx", source: { fileName: "c.charx", sha256: "0".repeat(64) } });
+
+  test("unknown keys in ccedit-folder.json or its source are bad-meta", () => {
+    const meta = read(base(), FOLDER_META);
+    expect(problems(set(base(), FOLDER_META, { ...meta, extra: 1 })).map((p) => [p.path, p.code])).toEqual([[FOLDER_META, "bad-meta"]]);
+    expect(problems(set(base(), FOLDER_META, { ...meta, source: { ...(meta.source as JsonObject), x: 1 } })).map((p) => p.code)).toEqual(["bad-meta"]);
+    expect(problems(set(base(), FOLDER_META, { ...meta, assets: "a" })).map((p) => p.code)).toEqual(["bad-meta"]);
+    expect(problems(base())).toEqual([]);
+  });
+  test.each(["picture.png", "card.json", "book.json", FOLDER_META, "assets/a/first.png", "assets/__asset/m.png"])(
+    "a text marker may not point at %s (bad-marker)", (target) => {
+      const files = base();
+      const c = read(files, "card.json");
+      (c.data as JsonObject).personality = { $file: target };
+      const found = problems(set(files, "card.json", c));
+      expect(found).toContainEqual(expect.objectContaining({ path: "card.json", code: "bad-marker" }));
+      expect(found.find((p) => p.code === "bad-marker")!.message).toContain(target);
+    });
+  test("pack gives the assets back in the order unpack wrote them, so CHARX bytes are stable", () => {
+    const files = base();
+    expect(read(files, FOLDER_META).assets).toEqual(["assets/z/last.png", "assets/a/first.png", "assets/__asset/m.png"]);
+    const back = packFolder(files);
+    expect(Object.keys(back.binaries.assets)).toEqual(Object.keys(assets));
+    const bytes = (d: JsonObject, image: Uint8Array | undefined, a: Record<string, Uint8Array>) =>
+      writeCard(d, image ? { image, assets: a } : { assets: a }, "charx", { target: "v4+v31" }).bytes;
+    expect(bytes(back.doc, back.binaries.image, back.binaries.assets)).toEqual(bytes(doc(), makePng(), assets));
+  });
+  test("a folder without the list (older ccedit) packs its assets in path order, as before", () => {
+    const files = base();
+    const { assets: _gone, ...meta } = read(files, FOLDER_META);
+    const back = packFolder(set(files, FOLDER_META, meta));
+    expect(Object.keys(back.binaries.assets)).toEqual(["__asset:m.png", "embeded://a/first.png", "embeded://z/last.png"]);
+  });
+  test("a card with no assets writes no list (its folder is as before)", () => {
+    expect(Object.keys(read(unpackCard(card(), "card", { assets: {} }, { container: "json" }), FOLDER_META))).toEqual(["format", "kind", "container"]);
+  });
+  test("an on-disk path with a control character is bad-marker", () => {
+    const found = problems(base().set("text/odd\u0007.md", enc.encode("x")));
+    expect(found.map((p) => [p.path, p.code])).toEqual([["text/odd\u0007.md", "bad-marker"]]);
+    expect(problems(base().set("assets/x\n.png", new Uint8Array([1]))).map((p) => p.code)).toEqual(["bad-marker"]);
+  });
+});
+
+describe("5. remote-image-link: a > inside a quoted attribute does not end the tag", () => {
+  const ID = "remote-image-link";
+  test.each([
+    `<img alt="a > b" src="https://h.example/x.png">`,
+    `<img title='1>0' data-x="y" src=https://h.example/x.png>`,
+    `<img alt="say \"hi\"" src="https://h.example/x.png">`,
+  ])("%s", (html) => {
+    expect(found(card({ first_mes: html }), ID).map((d) => d.path)).toEqual(["/data/first_mes"]);
+  });
+  test("src inside a quoted value is not the tag's src; a > outside quotes still ends it", () => {
+    expect(found(card({ first_mes: `<img alt="src=https://h.example/x.png">` }), ID)).toEqual([]);
+    expect(found(card({ first_mes: `<img alt=x> src="https://h.example/x.png"` }), ID)).toEqual([]);
+  });
+  test("adversarial quoted 200 KB inputs finish quickly", () => {
+    for (const text of [`<img alt="${"a".repeat(990)}" `.repeat(200), "<img '".repeat(30_000), `<img a="b" `.repeat(18_000)]) {
+      const t = Date.now();
+      found(card({ description: text }), ID);
+      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(1000);
+    }
+  });
+});
+
+describe("6. repeated-text: a total budget of 2,000,000 characters", () => {
+  const ID = "repeated-text";
+  const sentence = "The harbour master keeps a ledger of every ship.";
+  test("past the budget the remaining places are not checked, and one info says so", () => {
+    const filler = (n: number) => `${"x ".repeat(n / 2)}`;
+    const doc = withEntries(
+      ...Array.from({ length: 11 }, (_, i) => entry({ id: `e${i}`, content: `${filler(190_000)}\n${sentence}` })),
+      entry({ id: "late", content: sentence }),
+    );
+    (doc.data as JsonObject).description = sentence;
+    const ds = found(doc, ID);
+    // the description and 10 entries of about 190,000 characters fit; entry 10 would pass 2,000,000, so it and "late" are skipped
+    expect(ds.filter((d) => d.severity === "warning").map((d) => d.path)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `/data/character_book/entries/${i}/content`));
+    expect(ds.filter((d) => d.severity === "info")).toEqual([{ rule: ID, severity: "info", path: "/data/character_book/entries/10/content",
+      message: "The card's texts pass 2,000,000 characters in all, so 2 places from /data/character_book/entries/10 on were not checked for repeated sentences." }]);
+  });
+  test("under the budget there is no info", () => {
+    const doc = withEntries(entry({ id: "a", content: sentence }));
+    (doc.data as JsonObject).description = sentence;
+    expect(found(doc, ID).map((d) => d.severity)).toEqual(["warning"]);
+  });
+});
+
+describe("7. World Info edge cases (tests of today's behaviour)", () => {
+  test("entries without uid whose keys collide (7 and 007) are renamed and recorded", () => {
+    const { doc, report } = liftJson({ entries: { 7: { key: ["a"], content: "x" }, "007": { key: ["b"], content: "y" } } }, { fileName: "w.json" });
+    const entries = (doc.data as JsonObject).entries as JsonObject[];
+    expect(entries.map((e) => [e.id, e.keys])).toEqual([[7, ["b"]], ["entry-2", ["a"]]]);
+    expect(report.changes.filter((c) => c.step === "lorebook.ids").map((c) => [c.path, c.before, c.after, c.message])).toEqual([
+      ["/data/entries/1/id", 7, "entry-2", "The entry's id was taken, and it was given a new one."],
+    ]);
+  });
+  test("a V1-like object with a string name and an empty entries object is World Info, losing nothing", () => {
+    const json = { name: "Lore", entries: {} };
+    expect(detect(json)).toEqual({ kind: "lorebook", form: "st-world-info", specVersion: null });
+    const { doc, report } = liftJson(json);
+    expect(doc).toEqual({ spec: "lorebook_v4", spec_version: "4.0", data: { entries: [], extensions: {}, name: "Lore" } });
+    expect(report.changes.filter((c) => c.kind === "loss")).toEqual([]);
+  });
+});

@@ -13,10 +13,12 @@ const GREETINGS = ["alternate_greetings", "group_only_greetings"];
 const MAX_CHARS = 200_000;
 
 /** Where text makes a frontend load a picture: a Markdown image, an HTML <img src>, a CSS url(). Group 1, 2 or 3
- * is the http(s) or protocol-relative URL. */
+ * is the http(s) or protocol-relative URL. An <img> tag's body is read as quoted values and other characters, so a
+ * `>` inside quotes does not end it and a `src=` inside quotes is not its src (phase 8 §4.1); at most 1000 of those
+ * pieces, each quoted value at most 1000 characters (the caps that keep adversarial text fast, phase 6). */
 const PATTERNS = [
   /!\[[^\]\n]{0,200}\]\(\s*<?((?:https?:)?\/\/[^\s)>]+)/gi,
-  /<img\b[^>]{0,1000}?(?<![\w-])src\s*=\s*(?:"((?:https?:)?\/\/[^"]*)"|'((?:https?:)?\/\/[^']*)'|((?:https?:)?\/\/[^\s>]+))/gi,
+  /<img\b(?:[^>"']|"[^"]{0,1000}"|'[^']{0,1000}'){0,1000}?(?<![\w-])src\s*=\s*(?:"((?:https?:)?\/\/[^"]*)"|'((?:https?:)?\/\/[^']*)'|((?:https?:)?\/\/[^\s>]+))/gi,
   /\burl\(\s*(?:"((?:https?:)?\/\/[^"]*)"|'((?:https?:)?\/\/[^']*)'|((?:https?:)?\/\/[^\s)]+))/gi,
 ];
 /** The host of an http(s) or protocol-relative (//host) URL: no user, password, port, path or query. */

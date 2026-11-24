@@ -13,6 +13,8 @@ const AFTER_GREETINGS = ["mes_example", "appearance"];
 const MIN_WORDS = 8;
 /** A text longer than this is not scanned. */
 const MAX_CHARS = 200_000;
+/** The texts of all places together: past this, the remaining places are not checked (one info says so). */
+const BUDGET = 2_000_000;
 const QUOTE_CHARS = 60;
 
 interface Place {
@@ -45,13 +47,24 @@ function sentencesOf(text: string): Map<string, string> {
   return out;
 }
 
-function places(doc: Parameters<LintRule["check"]>[0], kind: "card" | "lorebook"): Place[] {
+/** The places in comparison order, as far as the budget reaches; `skipped` counts the ones past it, from `first`. */
+function places(doc: Parameters<LintRule["check"]>[0], kind: "card" | "lorebook"): { out: Place[]; skipped: number; first?: { path: string; label: string } } {
   const out: Place[] = [];
+  let total = 0;
+  let skipped = 0;
+  let first: { path: string; label: string } | undefined;
   const add = (path: string, label: string, text: unknown, entry = false) => {
-    if (typeof text === "string" && text.length <= MAX_CHARS) out.push({ path, label, entry, sentences: sentencesOf(text) });
+    if (typeof text !== "string" || text.length > MAX_CHARS) return;
+    if (skipped || total + text.length > BUDGET) {
+      first ??= { path, label };
+      skipped++;
+      return;
+    }
+    total += text.length;
+    out.push({ path, label, entry, sentences: sentencesOf(text) });
   };
   const data = cardData(doc, kind);
-  if (!data) return [];
+  if (!data) return { out, skipped };
   for (const key of BEFORE_GREETINGS) add(pointer("data", key), key, data[key]);
   for (const key of GREETINGS) {
     const list = data[key];
@@ -61,7 +74,7 @@ function places(doc: Parameters<LintRule["check"]>[0], kind: "card" | "lorebook"
   for (const { entry, path } of entriesOf(doc, kind)) {
     if (typeof entry.content === "string") add(`${path}/content`, path, splitV4(entry.content).body, true);
   }
-  return out;
+  return first ? { out, skipped, first } : { out, skipped };
 }
 
 const quote = (s: string): string => {
@@ -75,7 +88,7 @@ export const repeatedText: LintRule = {
   id: ID,
   maxSeverity: "warning",
   check(doc, kind) {
-    const all = places(doc, kind);
+    const { out: all, skipped, first } = places(doc, kind);
     const out: Diagnostic[] = [];
     // Entries are compared with fields, never with each other, and fields come first: so only field places are
     // indexed (sentence → the field places holding it), and every place looks its sentences up once.
@@ -103,6 +116,10 @@ export const repeatedText: LintRule = {
         }
       }
     });
+    if (first) {
+      out.push({ rule: ID, severity: "info", path: first.path,
+        message: `The card's texts pass 2,000,000 characters in all, so ${skipped} place${skipped === 1 ? "" : "s"} from ${first.label} on ${skipped === 1 ? "was" : "were"} not checked for repeated sentences.` });
+    }
     return out;
   },
 };

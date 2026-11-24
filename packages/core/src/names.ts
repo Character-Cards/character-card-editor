@@ -15,16 +15,21 @@ export function outputName(fileName: string, kind: "card" | "lorebook", format: 
   return `${base}.${target}.${kind === "lorebook" ? "json" : format}`;
 }
 
-/** Characters an output base keeps: letters (with their combining marks) and digits of any script. */
-const KEPT = /[\p{L}\p{M}\p{N}]+/gu;
+/** Characters an output base keeps: letters and digits of any script, each with the combining marks after it. A
+ * mark with no letter or digit before it stands alone and is not kept. */
+const KEPT = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu;
+const MARK = /^\p{M}$/u;
 const MAX_BASE = 80;
 
-/** An output base from a card's name (phase 4 §2.5): letters and digits (any script) kept; every other run of
- * characters becomes one "-"; leading and trailing "-" trimmed; cut to 80 characters (code points); "" becomes
+/** An output base from a card's name (phase 4 §2.5): letters and digits (any script) kept with their combining
+ * marks; every other run of characters becomes one "-"; leading and trailing "-" trimmed; cut to 80 characters (code
+ * points), never between a letter and its marks (phase 8 §4.1: the cut goes before that letter); "" becomes
  * "untitled". Never contains "." or "/", so outputName(baseNameFor(name), …) keeps the whole base. */
 export function baseNameFor(name: string): string {
-  const slug = (name.match(KEPT) ?? []).join("-");
-  const cut = [...slug].slice(0, MAX_BASE).join("").replace(/-+$/, "");
+  const points = [...(name.match(KEPT) ?? []).join("-")];
+  let end = Math.min(points.length, MAX_BASE);
+  if (end < points.length) while (end > 0 && MARK.test(points[end]!)) end--;
+  const cut = points.slice(0, end).join("").replace(/-+$/, "");
   return cut === "" ? "untitled" : cut;
 }
 

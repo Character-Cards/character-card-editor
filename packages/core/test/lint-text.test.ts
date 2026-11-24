@@ -163,8 +163,9 @@ describe("remote-image-link (warning)", () => {
 describe("repeated-text at scale", () => {
   const ID = "repeated-text";
   test("20,000 lorebook entries are compared with fields, not with each other, in linear time", () => {
+    // One sentence each keeps the card under the 2,000,000-character budget (phase 8 §4.1), so every entry is checked.
     const entries = Array.from({ length: 20_000 }, (_, i) =>
-      entry({ id: i, content: Array.from({ length: 10 }, (_, k) => `Entry ${i} sentence ${k} has quite a few distinct words in it.`).join(" ") }));
+      entry({ id: i, content: `Entry ${i} sentence has quite a few distinct words in it.` }));
     entries[19_999] = entry({ id: 19_999, content: `${S8} ${S8b} Nothing else here at all today.` });
     const doc = card({ description: `${S8} ${S8b}`, character_book: { extensions: {}, entries } });
     const t = Date.now();

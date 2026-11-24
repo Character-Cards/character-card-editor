@@ -19,7 +19,8 @@ function byPlace(a: string, b: string): number {
 }
 
 /** Where a holder's own `extensions.ccedit` sits (recorder.ts ownNamespace): the card's (or a standalone lorebook's)
- * data, the card's book, and an entry of either. "*" is any entry index. */
+ * data, the card's book, and an entry of either. "*" is an entry index: a list index only (`/^\d+$/`), so an object
+ * keyed like one (`/data/entries/foo/…`) is not an entry. */
 const OWN_ROOTS: readonly (readonly string[])[] = [
   ["data", "extensions", "ccedit"],
   ["data", "character_book", "extensions", "ccedit"],
@@ -29,7 +30,7 @@ const OWN_ROOTS: readonly (readonly string[])[] = [
 /** Whether the pointer's segments lead into one of those namespaces. An `extensions`/`ccedit` pair deeper in a
  * third-party extension (`/data/extensions/myapp/extensions/ccedit`) is that application's, not the editor's. */
 const inOwnNamespace = (segs: readonly string[]) =>
-  OWN_ROOTS.some((root) => segs.length >= root.length && root.every((r, i) => r === "*" || r === segs[i]));
+  OWN_ROOTS.some((root) => segs.length >= root.length && root.every((r, i) => (r === "*" ? /^\d+$/.test(segs[i]!) : r === segs[i])));
 
 /** Put `value` at `at` (a V4 pointer into `doc`), making its container when only that is missing.
  * An array item is inserted at its index. "same": the value is already there. */

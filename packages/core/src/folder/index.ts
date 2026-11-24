@@ -76,9 +76,16 @@ function entryFolders(ids: Iterable<string | number>): (id: string | number) => 
 /** A path segment starting with "." (`.git`, `.DS_Store`, editor swap files): never written, never read. */
 const hidden = (p: string): boolean => p.split("/").some((s) => s.startsWith("."));
 
+const CONTROL = /[\u0000-\u001f\u007f]/;
 /** A relative POSIX path with no empty segment, no segment starting with "." (so no "." or "..") and no backslash. */
 const safeRelative = (p: string): boolean =>
-  p !== "" && !p.includes("\\") && !/[\u0000-\u001f\u007f]/.test(p) && !hidden(p) && p.split("/").every((s) => s !== "");
+  p !== "" && !p.includes("\\") && !CONTROL.test(p) && !hidden(p) && p.split("/").every((s) => s !== "");
+/** The keys ccedit-folder.json and its source may have (phase 8 §4.1: any other is bad-meta). `assets` is the order
+ * unpack wrote the binaries in (folder paths), so pack gives them back in that order and CHARX bytes are stable. */
+const META_KEYS: readonly string[] = ["format", "kind", "container", "source", "assets"];
+const SOURCE_KEYS: readonly string[] = ["fileName", "sha256"];
+/** Files a text marker may not stand for: the folder's own files, the picture and the assets (phase 8 §4.1). */
+const notText = (path: string): boolean => [PICTURE, CARD_FILE, BOOK_FILE, FOLDER_META].includes(path) || path.startsWith(ASSETS);
 
 /** What a file system that ignores case and Unicode normalization (macOS, Windows) takes for the path's name. */
 const sameName = (p: string): string => p.normalize("NFC").toLowerCase().normalize("NFC");
@@ -176,6 +183,8 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
 
   const metaJson: JsonObject = { format: FORMAT, kind, container: meta.container };
   if (meta.source) metaJson.source = { fileName: meta.source.fileName, sha256: meta.source.sha256 };
+  const order = Object.keys(binaries.assets).flatMap((key) => assetPath(key) ?? []);
+  if (order.length) metaJson.assets = order;
   files.set(FOLDER_META, jsonFile(metaJson));
 
   if (kind === "lorebook") {
@@ -264,6 +273,12 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   const problem = (path: string, code: FolderProblemCode, message: string): void => void problems.push({ path, code, message });
   /** Dot entries (`.git/`, `.DS_Store`, swap files) are not part of the card: ignored, not read. */
   const files: FolderFiles = new Map([...input].filter(([path]) => !hidden(path)));
+  // A name no folder path may have (a file system allows it): reported, and the file is not read.
+  for (const path of [...files.keys()].sort()) {
+    if (!CONTROL.test(path)) continue;
+    problem(path, "bad-marker", `${JSON.stringify(path)} has a control character in its name; a folder path may not.`);
+    files.delete(path);
+  }
   const byLowerCase = new Map<string, string>();
   for (const path of [...files.keys()].sort()) {
     const earlier = byLowerCase.get(sameName(path));
@@ -316,6 +331,10 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
       const target = markerTarget(v);
       if (target === undefined) {
         problem(file, "bad-marker", `${at}: a marker is {"${MARK}": "<relative path>"} with no other key and no empty, "." or ".." segment.`);
+        return v;
+      }
+      if (kind === "text" && notText(dir + target)) {
+        problem(file, "bad-marker", `${at}: a text marker may not point at ${dir + target} (the picture, an asset or one of the folder's own files).`);
         return v;
       }
       return kind === "text" ? (readText(dir + target, file) ?? "") : (readBook(dir + target, "card", file) ?? {});
@@ -390,17 +409,22 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   // ccedit-folder.json
   let kind: "card" | "lorebook" = files.has(CARD_FILE) ? "card" : "lorebook";
   let meta: FolderMeta = { container: "json" };
+  let assetOrder: readonly string[] = [];
   const rawMeta = readJson(FOLDER_META, FOLDER_META, "bad-meta");
   if (rawMeta !== undefined) {
     const m = isObject(rawMeta) ? rawMeta : {};
     const source = m.source;
-    const sourceOk = source === undefined || (isObject(source) && typeof source.fileName === "string" && typeof source.sha256 === "string");
-    if (m.format !== FORMAT || !KINDS.includes(m.kind as never) || !CONTAINERS.includes(m.container as never) || !sourceOk) {
-      problem(FOLDER_META, "bad-meta", `${FOLDER_META} must be {"format": 1, "kind": "card"|"lorebook", "container": "json"|"png"|"charx"} with an optional "source": {"fileName", "sha256"}.`);
+    const sourceOk = source === undefined
+      || (isObject(source) && typeof source.fileName === "string" && typeof source.sha256 === "string" && Object.keys(source).every((k) => SOURCE_KEYS.includes(k)));
+    const assetsOk = m.assets === undefined || (Array.isArray(m.assets) && m.assets.every((p) => typeof p === "string"));
+    if (m.format !== FORMAT || !KINDS.includes(m.kind as never) || !CONTAINERS.includes(m.container as never) || !sourceOk || !assetsOk
+      || !Object.keys(m).every((k) => META_KEYS.includes(k))) {
+      problem(FOLDER_META, "bad-meta", `${FOLDER_META} must be {"format": 1, "kind": "card"|"lorebook", "container": "json"|"png"|"charx"} with an optional "source": {"fileName", "sha256"} and "assets" (a list of paths), and no other key.`);
     } else {
       kind = m.kind as "card" | "lorebook";
       meta = { container: m.container as FolderContainer };
       if (isObject(source)) meta.source = { fileName: source.fileName as string, sha256: source.sha256 as string };
+      if (Array.isArray(m.assets)) assetOrder = m.assets as string[];
     }
   }
 
@@ -414,9 +438,12 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   if (root !== undefined && !isObject(root)) problem(file, "not-json", `${file} must hold a JSON object.`);
   const doc: JsonObject = isObject(root) ? root : {};
 
-  // Binaries: picture.png and everything under assets/
+  // Binaries: picture.png and everything under assets/, the assets in the order ccedit-folder.json lists (the order
+  // unpack wrote them), then any others in path order.
   const binaries: Binaries = { assets: {} };
-  for (const path of [...files.keys()].sort()) {
+  const sorted = [...files.keys()].sort();
+  const listedFirst = new Set(assetOrder.filter((p) => p.startsWith(ASSETS) && files.has(p)));
+  for (const path of [...listedFirst, ...sorted.filter((p) => !listedFirst.has(p))]) {
     if (path === PICTURE && kind === "card") binaries.image = files.get(path)!; // a lorebook has no picture: stray
     else if (path.startsWith(ASSETS)) binaries.assets[assetKey(path)] = files.get(path)!;
     else continue;
