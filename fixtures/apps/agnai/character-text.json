@@ -1,0 +1,19 @@
+{
+  "_id": "ch-text",
+  "kind": "character",
+  "userId": "u-1",
+  "name": "Ash",
+  "persona": {
+    "kind": "text",
+    "attributes": {
+      "text": [
+        "Ash is a fox spirit who keeps the lantern shrine."
+      ]
+    }
+  },
+  "greeting": "Welcome.",
+  "scenario": "The shrine at dusk.",
+  "sampleChat": "",
+  "createdAt": "2026-01-02T03:04:05.000Z",
+  "updatedAt": "2026-01-02T03:04:05.000Z"
+}

@@ -8,6 +8,7 @@ import { unpackItems, type ItemRef, type Payload, type UnpackOptions, type Unpac
 import { ReadError } from "../errors.ts";
 import { assetFolder, safePath } from "../assets.ts";
 import { liftJson, type LiftOptions, type LiftResult } from "./lift.ts";
+import { embedDataAvatar } from "./agnai.ts";
 
 export interface PayloadSummary {
   location: string;
@@ -109,6 +110,7 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
     });
     doc = { ...doc, data: { ...data, assets } };
   }
+  if (lifted.report.form === "agnai-character") embedDataAvatar(doc, binaries, extra);
   const report: UpgradeReport = { ...lifted.report, changes: [...lifted.report.changes, ...extra.changes] };
   return {
     ...lifted,

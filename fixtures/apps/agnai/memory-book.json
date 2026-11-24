@@ -1,0 +1,55 @@
+{
+  "_id": "mb-ash",
+  "kind": "memory",
+  "userId": "u-1",
+  "name": "Lantern Shrine",
+  "description": "Places around the shrine.",
+  "scanDepth": 50,
+  "tokenBudget": 500,
+  "recursiveScanning": false,
+  "entries": [
+    {
+      "name": "The Shrine",
+      "entry": "The shrine sits above the village. <BOT> tends its lantern.",
+      "keywords": [
+        "shrine",
+        "lantern"
+      ],
+      "priority": 10,
+      "weight": 5,
+      "enabled": true
+    },
+    {
+      "name": "Village",
+      "comment": "The village below",
+      "entry": "The village trades in lamp oil.",
+      "keywords": [
+        "village"
+      ],
+      "priority": 0,
+      "weight": 3,
+      "enabled": true,
+      "id": 7,
+      "secondaryKeys": [
+        "market"
+      ],
+      "selective": true,
+      "selectiveLogic": 2,
+      "constant": false,
+      "position": "after_char",
+      "probability": 40,
+      "useProbability": true,
+      "excludeRecursion": true
+    },
+    {
+      "name": "Old Road",
+      "entry": "Nobody walks the old road after dark.",
+      "keywords": [
+        "road"
+      ],
+      "priority": 0,
+      "weight": 1,
+      "enabled": false
+    }
+  ]
+}

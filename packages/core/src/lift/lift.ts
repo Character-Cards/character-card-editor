@@ -10,6 +10,7 @@ import { keepTopLevel, readV4, v1AsV3, v3AsV4 } from "./card.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
 import { worldInfoAsV2 } from "./world-info.ts";
+import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
 
 export interface LiftOptions {
   /** Apply the Appendix F readings (SillyTavern and RisuAI settings) as judgements. Default true. */
@@ -39,9 +40,9 @@ const notYet = (form: SourceForm): FirstStep => () => {
 const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   // World Info is first read as the V2 lorebook SillyTavern would make of it.
   "st-world-info": (json, rec, options) => ({ read: worldInfoAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
-  "agnai-character": notYet("agnai-character"),
-  "agnai-textgen": notYet("agnai-textgen"),
-  "agnai-memory": notYet("agnai-memory"),
+  "agnai-character": (json, rec) => ({ read: agnaiCharacterAsV3(json, rec), form: "v3" }),
+  "agnai-textgen": (json, rec) => ({ read: agnaiTextgenAsV3(json, rec), form: "v3" }),
+  "agnai-memory": (json, rec) => ({ read: agnaiMemoryAsV2(json, rec), form: "lorebook-v2" }),
   "risu-lorebook": notYet("risu-lorebook"),
   "risu-module": notYet("risu-module"),
   "voxta-character": notYet("voxta-character"),
