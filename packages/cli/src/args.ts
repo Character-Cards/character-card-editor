@@ -23,6 +23,8 @@ export interface ConvertArgs {
   target: string | undefined;
   format: string;
   v4Only: string;
+  /** export only: yes or no. */
+  tidyMacros: string;
   /** upgrade only (export has no judgements). */
   guesses: string;
   decisions: string | undefined;
@@ -46,6 +48,7 @@ export function parseConvertArgs(args: readonly string[], command: "upgrade" | "
     options: {
       out: { type: "string", short: "o" },
       ...(command === "unpack" ? {} : { target: { type: "string" }, format: { type: "string", default: "same" }, "v4-only": { type: "string", default: "keep" } } as const),
+      ...(command === "export" ? { "tidy-macros": { type: "string", default: "yes" } } as const : {}),
       ...(command === "upgrade" ? { guesses: { type: "string", default: "fail" }, decisions: { type: "string" } } as const : {}),
       image: { type: "string" },
       report: { type: "string" },
@@ -55,9 +58,9 @@ export function parseConvertArgs(args: readonly string[], command: "upgrade" | "
       help: { type: "boolean", short: "h" },
     },
   });
-  const v = values as typeof values & { target?: string; format?: string; "v4-only"?: string; guesses?: string; decisions?: string };
+  const v = values as typeof values & { target?: string; format?: string; "v4-only"?: string; "tidy-macros"?: string; guesses?: string; decisions?: string };
   return {
-    out: v.out, target: v.target, format: v.format ?? "folder", v4Only: v["v4-only"] ?? "keep", guesses: v.guesses ?? "accept", decisions: v.decisions, image: v.image,
+    out: v.out, target: v.target, format: v.format ?? "folder", v4Only: v["v4-only"] ?? "keep", tidyMacros: v["tidy-macros"] ?? "yes", guesses: v.guesses ?? "accept", decisions: v.decisions, image: v.image,
     report: v.report, provenance: !v["no-provenance"], recursive: v.recursive ?? false, force: v.force ?? false,
     help: v.help ?? false, positionals,
   };

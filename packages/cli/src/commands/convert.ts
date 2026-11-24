@@ -113,6 +113,7 @@ function checkOptions(opts: ConvertArgs, command: ConvertCommand["name"]): strin
   if (!opts.out) return "-o <dir> is required";
   if (opts.target !== undefined && !(OUTPUT_TARGETS as readonly string[]).includes(opts.target)) return `--target ${opts.target} is not one of ${OUTPUT_TARGETS.join(", ")}`;
   if (!["keep", "drop"].includes(opts.v4Only)) return `--v4-only ${opts.v4Only} is not one of keep, drop`;
+  if (command === "export" && !["yes", "no"].includes(opts.tidyMacros)) return `--tidy-macros ${opts.tidyMacros} is not one of yes, no`;
   if (!["same", "json", "png", "charx", "folder"].includes(opts.format)) return `--format ${opts.format} is not one of same, json, png, charx, folder`;
   if (opts.format === "folder" && opts.target !== undefined && opts.target !== "v4") return "a folder holds V4; pack it with --target to write V3.1";
   if (command === "upgrade" && !["fail", "accept", "reject"].includes(opts.guesses)) return `--guesses ${opts.guesses} is not one of fail, accept, reject`;
@@ -303,7 +304,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       const provenance = opts.provenance
         ? { provenance: provenanceOf({ sha256: lifted.source.sha256, fileName: lifted.source.fileName, form: lifted.report.form, item: lifted.item?.id }) }
         : {};
-      const written = writeCard(doc, binaries, item.format as OutputFormat, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance });
+      const written = writeCard(doc, binaries, item.format as OutputFormat, { target: item.target!, v4Only: opts.v4Only as "keep" | "drop", ...provenance, ...(command.name === "export" && opts.tidyMacros === "yes" ? { tidyMacros: true } : {}) });
       await writeOutput(guard, plan, written.bytes);
       item.output = plan.path;
       item.changes = [...item.changes, ...written.changes];

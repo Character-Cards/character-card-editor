@@ -54,6 +54,8 @@ export interface ExportOptions {
   target?: Target;
   /** What a V3.1 target does with V4-only data (core v4AsV3); default "keep". */
   v4Only?: "keep" | "drop";
+  /** Tidy {{User}}-style macro spellings in the written files (core WriteOptions.tidyMacros). Default off. */
+  tidyMacros?: boolean;
 }
 
 /** The format and target an item is written with: a lorebook is JSON only, and has no V4 + V3.1 form (it gets V4). */
@@ -68,6 +70,7 @@ function cardOptions(item: ExportItem, target: Target, options: ExportOptions): 
     target,
     ...(options.v4Only ? { v4Only: options.v4Only } : {}),
     ...(options.provenance ? { provenance: provenanceOfItem(item) } : {}),
+    ...(options.tidyMacros ? { tidyMacros: true } : {}),
   };
 }
 

@@ -1024,7 +1024,7 @@ export class Workspace {
    * Files for `ids` in `options.target` (working copies, so unsaved edits are included); see the module's
    * exportCards. A lorebook is written as JSON, and as V4 when the target is "v4+v31".
    */
-  async exportCards(ids: CardId[], options: { format: OutputFormat; target: Target; provenance: boolean; v4Only?: "keep" | "drop" }): Promise<ExportResult> {
+  async exportCards(ids: CardId[], options: { format: OutputFormat; target: Target; provenance: boolean; v4Only?: "keep" | "drop"; tidyMacros?: boolean }): Promise<ExportResult> {
     const items: ExportItem[] = [];
     const missing: ExportResult["failed"] = [];
     for (const id of ids) {
@@ -1043,7 +1043,7 @@ export class Workspace {
    * The changes exportCards would record for this card in `options` (provenance, assets, binaries, down-conversion),
    * from the working copy, through the same core path; no bytes are written. Throws what the export would fail with.
    */
-  async previewExport(id: CardId, options: { format: OutputFormat; target: Target; provenance?: boolean; v4Only?: "keep" | "drop" }): Promise<Change[]> {
+  async previewExport(id: CardId, options: { format: OutputFormat; target: Target; provenance?: boolean; v4Only?: "keep" | "drop"; tidyMacros?: boolean }): Promise<Change[]> {
     const w = await this.#require(id);
     // Read once: the released losses and the item come from the same binaries.
     const stored = await this.#store.getBinaries(id);

@@ -33,6 +33,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const [target, setTarget] = useState<Target>(defaultTarget("json"));
   const [v4Only, setV4Only] = useState<V4Only>("keep");
   const [provenance, setProvenance] = useState(true);
+  const [tidyMacros, setTidyMacros] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,7 +134,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
       const out: Preview[] = [];
       for (const s of chosen) {
         try {
-          out.push({ id: s.id, name: s.name, changes: await workspace.previewExport(s.id, { format: effective, target: effectiveTarget, provenance, v4Only }) });
+          out.push({ id: s.id, name: s.name, changes: await workspace.previewExport(s.id, { format: effective, target: effectiveTarget, provenance, v4Only, tidyMacros }) });
         } catch (e) {
           out.push({ id: s.id, name: s.name, error: e instanceof Error ? e.message : String(e) });
         }
@@ -142,7 +143,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     })();
     return () => { live = false; };
     // chosenKey stands for `chosen` (a new array each render).
-  }, [open, effective, effectiveTarget, v4Only, provenance, chosenKey, lockState, workspace, flush]);
+  }, [open, effective, effectiveTarget, v4Only, provenance, tidyMacros, chosenKey, lockState, workspace, flush]);
 
   const run = async () => {
     setBusy(true);
@@ -157,7 +158,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
         await flush();
         await workspace.flush();
       }
-      const r = await workspace.exportCards(chosen.map((s) => s.id), { format: effective, target: effectiveTarget, provenance, v4Only });
+      const r = await workspace.exportCards(chosen.map((s) => s.id), { format: effective, target: effectiveTarget, provenance, v4Only, tidyMacros });
       for (const file of r.files) download(file.name, file.bytes, mediaType(file.name));
       setResult(r);
     } catch (e) {
@@ -235,6 +236,10 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
           <label>
             <input type="checkbox" checked={provenance} onChange={(e) => setProvenance(e.target.checked)} />
             Record where each card came from (provenance)
+          </label>
+          <label>
+            <input type="checkbox" checked={tidyMacros} onChange={(e) => setTidyMacros(e.target.checked)} />
+            Tidy macros (write {"{{User}}"} as {"{{user}}"})
           </label>
           {(effectiveTarget !== "v4" || previews?.some((p) => "error" in p || p.changes.length > 0)) && (
             <section aria-label="Export changes" className="export-preview">

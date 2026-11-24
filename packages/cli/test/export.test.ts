@@ -26,6 +26,30 @@ describe("export", () => {
     expect((again.doc.data as JsonObject).appearance).toBe("tall");
   });
 
+  test("--tidy-macros: yes by default, no leaves the text, other values are refused", async () => {
+    const w = await workspace();
+    const four = join(w.inDir, "four.json");
+    await v4File(four, (d) => void (d.first_mes = "Hi {{User}} {user}"));
+    expect((await cliKeeping([...all(w), four], "export", four, "-o", w.outDir, "--target", "v4")).code).toBe(0);
+    const tidied = JSON.parse(await readFile(join(w.outDir, "four.v4.json"), "utf8")) as JsonObject;
+    expect((tidied.data as JsonObject).first_mes).toBe("Hi {{user}} {user}");
+    expect((await cliKeeping([...all(w), four], "export", four, "-o", w.outDir, "--target", "v4", "--tidy-macros", "no", "--force")).code).toBe(0);
+    const kept = JSON.parse(await readFile(join(w.outDir, "four.v4.json"), "utf8")) as JsonObject;
+    expect((kept.data as JsonObject).first_mes).toBe("Hi {{User}} {user}");
+    const bad = await cliKeeping([...all(w), four], "export", four, "-o", w.outDir, "--tidy-macros", "maybe");
+    expect(bad.code).toBe(1);
+    expect(bad.out + bad.err).toMatch(/--tidy-macros maybe is not one of yes, no/);
+  });
+
+  test("upgrade and unpack don't take --tidy-macros", async () => {
+    const w = await workspace();
+    for (const command of ["upgrade", "unpack"]) {
+      const r = await cliKeeping(all(w), command, w.files.plain, "-o", w.outDir, "--tidy-macros", "no");
+      expect(r.code, command).toBe(1);
+      expect(r.out + r.err, command).toMatch(/tidy-macros/);
+    }
+  });
+
   test("a card that isn't V4 fails that card only; the run goes on", async () => {
     const w = await workspace();
     await cliKeeping(all(w), "upgrade", w.files.pic, "-o", w.root); // pic.v4+v31.png: a V4 picture

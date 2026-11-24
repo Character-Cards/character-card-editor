@@ -25,6 +25,8 @@ does. The input files are never written, replaced, renamed or deleted.
                                    A lorebook, JSON output or a CHARX without a ccdefault: icon can't take it
   --report <file.json|file.md>     write the report
   --no-provenance                  leave out extensions.ccedit.source
+  --tidy-macros yes|no             write {{User}}, {{ CHAR }} and the like as {{user}} and {{char}} (default yes;
+                                   not for --format folder); the inputs are never changed
   -r, --recursive                  read directories recursively (card folders found there are not read)
   --force                          replace earlier outputs (never inputs)
 `;

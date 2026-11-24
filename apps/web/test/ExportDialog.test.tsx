@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { liftFile, validate, writeChunks } from "@ccedit/core";
+import { liftFile, liftJson, validate, writeChunks } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { download } from "../src/download.ts";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
@@ -14,6 +14,11 @@ vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await imp
 beforeEach(() => vi.mocked(download).mockClear());
 
 const MINIMAL = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Minimal", description: "Plain." } };
+const UNTIDY = (() => {
+  const doc = liftJson(MINIMAL).doc;
+  Object.assign(doc.data as Record<string, unknown>, { first_mes: "Hi {{User}}" });
+  return doc;
+})();
 const TAGGED = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Tagged", tags: ["nsfw"] } };
 const BOOK = { spec: "lorebook_v3", data: { name: "Book", entries: [{ keys: ["castle"], content: "A castle.", enabled: true, insertion_order: 0, use_regex: false, extensions: {} }], extensions: {} } };
 
@@ -44,6 +49,30 @@ describe("ExportDialog", () => {
     const written = JSON.parse(new TextDecoder().decode(bytes));
     expect(written.data.extensions.ccedit.source.fileName).toBe("minimal.json");
     expect(await within(dialog).findByText("Downloaded minimal.v4.json.")).toBeTruthy();
+  });
+
+  test("Tidy macros is on by default and tidies the download", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["untidy.json", UNTIDY]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/^1 card: Minimal/);
+    expect(within(dialog).getByLabelText(/Tidy macros/)).toHaveProperty("checked", true);
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(new TextDecoder().decode(vi.mocked(download).mock.calls[0]![1])).data.first_mes).toBe("Hi {{user}}");
+  });
+
+  test("Tidy macros off leaves the spelling as written", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["untidy.json", UNTIDY]]);
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/^1 card: Minimal/);
+    await user.click(within(dialog).getByLabelText(/Tidy macros/));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(new TextDecoder().decode(vi.mocked(download).mock.calls[0]![1])).data.first_mes).toBe("Hi {{User}}");
   });
 
   test("provenance off leaves no source record", async () => {

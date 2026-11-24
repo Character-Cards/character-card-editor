@@ -7,6 +7,7 @@ import { isPng, readChunks, readText, textChunk, writeChunks } from "../containe
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
+import { tidyDocMacros } from "../macro-tidy.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
@@ -32,6 +33,8 @@ export function authoredProvenance(origin: "new" | "extracted", form: SourceForm
 
 export interface WriteOptions {
   provenance?: Provenance;
+  /** Write {{User}}, {{ CHAR }} and the like as {{user}} and {{char}} (case fixes only; phase 9 §2.4). Default off. */
+  tidyMacros?: boolean;
 }
 
 export interface Written {
@@ -158,6 +161,7 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Record<string, Uint8Array> } {
   const doc = clone(source);
   if (options.provenance) withProvenance(doc, options.provenance);
+  if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
   const carried: Carried = new Set();
 
   if (format === "json") {
