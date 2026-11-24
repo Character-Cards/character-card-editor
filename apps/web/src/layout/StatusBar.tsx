@@ -10,6 +10,9 @@ export function formatBytes(n: number): string {
   return `${u === 0 ? v : v.toFixed(1)} ${units[u]}`;
 }
 
+/** How long a workspace notice stays in the status bar. */
+const NOTICE_MS = 8_000;
+
 const SAVE_TEXT = { saved: "All changes saved", pending: "Saving…", failed: "Not saved — back up the workspace" } as const;
 
 /** Storage mode, the current card's save state and storage used (§4.2). */
@@ -21,11 +24,18 @@ export function StatusBar() {
   /** The latest workspace notice (a refused undo, say) and the card it names; shown only for the selected card. */
   const [notice, setNotice] = useState<{ id: string; message: string } | undefined>();
   useEffect(() => { setNotice(undefined); }, [cardId]);
-  // It goes at the card's next change or save (a later undo that worked, an edit), or when another card is selected.
-  useEffect(() => workspace.on((e) => {
-    if (e.type === "notice") setNotice({ id: e.id, message: e.message });
-    else if (e.type === "cardChanged" || e.type === "saveState") setNotice((n) => (n?.id === e.id ? undefined : n));
-  }), [workspace]);
+  // It goes after NOTICE_MS (each new notice restarts that), or when another card is selected. Not at the card's next
+  // change or save: a refused undo is followed at once by the other undo's own change and save.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = workspace.on((e) => {
+      if (e.type !== "notice") return;
+      setNotice({ id: e.id, message: e.message });
+      clearTimeout(timer);
+      timer = setTimeout(() => setNotice(undefined), NOTICE_MS);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, [workspace]);
   const [usage, setUsage] = useState<{ used: number; quota: number } | undefined>();
   useEffect(() => {
     let live = true;

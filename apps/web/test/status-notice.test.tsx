@@ -37,23 +37,55 @@ describe("the status bar's notice", () => {
     expect(region.textContent).toBe(REFUSED);
   });
 
-  test("the notice clears at that card's next change or save, not at another card's", async () => {
-    const ws = await openWorkspace();
-    const a = await importCard(ws, v1Card("Amy"), "a.json");
-    const b = await importCard(ws, v1Card("Bob"), "b.json");
-    const emit = emitter(ws);
-    await renderWithWorkspace(ws, <><Pick a={a} b={b} /><StatusBar /></>);
-    act(() => screen.getByRole("button", { name: "pick a" }).click());
-    const region = screen.getByTestId("status-notice");
-    emit({ type: "notice", id: a, message: REFUSED });
-    emit({ type: "cardChanged", id: b });
-    emit({ type: "saveState", id: b, state: "saved" });
-    expect(region.textContent).toBe(REFUSED);
-    emit({ type: "cardChanged", id: a });
-    expect(region.textContent).toBe("");
-    emit({ type: "notice", id: a, message: REFUSED });
-    emit({ type: "saveState", id: a, state: "saved" });
-    expect(region.textContent).toBe("");
+  describe("how long it stays", () => {
+    const setup = async () => {
+      const ws = await openWorkspace();
+      const a = await importCard(ws, v1Card("Amy"), "a.json");
+      const b = await importCard(ws, v1Card("Bob"), "b.json");
+      const emit = emitter(ws);
+      await renderWithWorkspace(ws, <><Pick a={a} b={b} /><StatusBar /></>);
+      act(() => screen.getByRole("button", { name: "pick a" }).click());
+      vi.useFakeTimers();
+      return { a, b, emit, region: screen.getByTestId("status-notice") };
+    };
+    afterEach(() => vi.useRealTimers());
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+    test("a cardChanged and saveState right after it (the other undo running) do not clear it", async () => {
+      const { a, emit, region } = await setup();
+      emit({ type: "notice", id: a, message: REFUSED });
+      emit({ type: "cardChanged", id: a });
+      emit({ type: "saveState", id: a, state: "pending" });
+      emit({ type: "saveState", id: a, state: "saved" });
+      expect(region.textContent).toBe(REFUSED);
+    });
+
+    test("it is gone after 8 seconds, and a second notice restarts the 8 seconds", async () => {
+      const { a, emit, region } = await setup();
+      emit({ type: "notice", id: a, message: REFUSED });
+      wait(7_999);
+      expect(region.textContent).toBe(REFUSED);
+      wait(1);
+      expect(region.textContent).toBe("");
+      emit({ type: "notice", id: a, message: REFUSED });
+      wait(5_000);
+      emit({ type: "notice", id: a, message: "again" });
+      wait(5_000);
+      expect(region.textContent).toBe("again");
+      wait(3_000);
+      expect(region.textContent).toBe("");
+    });
+
+    test("selecting another card clears it", async () => {
+      const { a, b, emit, region } = await setup();
+      emit({ type: "notice", id: a, message: REFUSED });
+      act(() => screen.getByRole("button", { name: "pick b" }).click());
+      expect(region.textContent).toBe("");
+      act(() => screen.getByRole("button", { name: "pick a" }).click());
+      expect(region.textContent).toBe("");
+      emit({ type: "notice", id: b, message: "for Bob" });
+      expect(region.textContent).toBe("");
+    });
   });
 
   test("shows a notice for the selected card, not one for another card, and clears it when the selection changes", async () => {
