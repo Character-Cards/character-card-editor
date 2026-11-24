@@ -74,7 +74,6 @@ describe("diff (phase 8 §4.4 items 3 and 4)", () => {
     expect((await cliKeeping(all(w), "unpack", four, "-o", w.root)).code).toBe(0);
     const dir = join(w.root, "four.v4");
     const card = join(dir, "card.json");
-    await symlink(four, join(w.root, "elsewhere.json"));
     await (await import("node:fs/promises")).rm(card);
     await symlink(four, card); // a link where card.json should be: one problem, and packing would add "missing card.json"
     const r = await cliKeeping([...all(w), four], "diff", four, dir);
