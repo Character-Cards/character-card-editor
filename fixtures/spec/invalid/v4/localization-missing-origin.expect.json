@@ -1,0 +1,5 @@
+{
+  "reason": "a translation's meta needs origin",
+  "section": "§6.5 Who made a translation, and from what",
+  "match": "'origin' is a required property"
+}

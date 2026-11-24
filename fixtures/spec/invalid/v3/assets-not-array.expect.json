@@ -1,0 +1,5 @@
+{
+  "reason": "assets is an array",
+  "section": "`assets`",
+  "match": "is not of type 'array'"
+}

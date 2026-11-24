@@ -1,0 +1,5 @@
+{
+  "reason": "secondary_keys is an array or one string",
+  "section": "`entries` Fields (`secondary_keys`)",
+  "match": "is not valid under any of the given schemas"
+}

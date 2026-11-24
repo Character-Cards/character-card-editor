@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs use_regex",
+  "section": "`use_regex`",
+  "match": "'use_regex' is a required property"
+}

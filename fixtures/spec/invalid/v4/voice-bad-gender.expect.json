@@ -1,0 +1,5 @@
+{
+  "reason": "voice gender is female, male or neutral",
+  "section": "§5.6 Appearance and voice",
+  "match": "is not one of ['female', 'male', 'neutral']"
+}

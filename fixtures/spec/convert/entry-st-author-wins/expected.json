@@ -1,0 +1,125 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@depth 1\nAuthor's @@depth beside ST at-depth.",
+          "extensions": {
+            "position": 4,
+            "depth": 5,
+            "role": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 1,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@position after_desc\nAuthor's @@position beside ST at-depth.",
+          "extensions": {
+            "position": 4,
+            "depth": 5
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 2,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@role user\n@@depth 5\nAuthor's @@role only.",
+          "extensions": {
+            "position": 4,
+            "depth": 5,
+            "role": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 3,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@probability 10\nAuthor's @@probability.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 50
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 4,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@match_full_word\nAuthor's @@match_full_word.",
+          "extensions": {
+            "match_whole_words": true
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 5,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@depth 0\nAuthor's @@end beside ST at-depth.",
+          "extensions": {
+            "position": 4,
+            "depth": 3,
+            "role": 1
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 6,
+          "keys": [
+            "eel"
+          ],
+          "content": "@@match_partial_word\nAuthor's @@match_partial_word.",
+          "extensions": {
+            "match_whole_words": true
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

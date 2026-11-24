@@ -1,0 +1,33 @@
+{
+ "kind": "png",
+ "cards": {
+  "a": {
+   "spec": "chara_card_v3",
+   "spec_version": "3.0",
+   "data": {
+    "name": "Ccv3 Only",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {},
+    "group_only_greetings": []
+   }
+  }
+ },
+ "chunks": [
+  {
+   "keyword": "ccv3",
+   "card": "a",
+   "compressed": false
+  }
+ ]
+}

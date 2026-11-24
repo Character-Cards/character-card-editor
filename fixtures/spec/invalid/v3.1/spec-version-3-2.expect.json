@@ -1,0 +1,5 @@
+{
+  "reason": "spec_version is 3.0 or 3.1",
+  "section": "`spec_version`",
+  "match": "is not one of ['3.0', '3.1']"
+}

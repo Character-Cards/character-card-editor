@@ -1,0 +1,5 @@
+{
+  "reason": "extensions must be an object",
+  "section": "§3.5 `extensions`",
+  "match": "is not of type 'object'"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "min_depth is not negative",
+  "section": "§11.1 Fields",
+  "match": "is less than the minimum of 0"
+}

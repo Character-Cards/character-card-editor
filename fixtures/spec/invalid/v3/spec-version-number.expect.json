@@ -1,0 +1,5 @@
+{
+  "reason": "spec_version must be a string",
+  "section": "`spec_version`",
+  "match": "'3.0' was expected"
+}

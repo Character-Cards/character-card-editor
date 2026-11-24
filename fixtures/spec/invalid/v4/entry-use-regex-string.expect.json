@@ -1,0 +1,5 @@
+{
+  "reason": "use_regex is a boolean",
+  "section": "§8.2 The entry",
+  "match": "'false' is not of type 'boolean'"
+}

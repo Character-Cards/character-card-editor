@@ -1,0 +1,5 @@
+{
+  "reason": "appearance is a string",
+  "section": "§5.6 Appearance and voice",
+  "match": "is not of type 'string'"
+}

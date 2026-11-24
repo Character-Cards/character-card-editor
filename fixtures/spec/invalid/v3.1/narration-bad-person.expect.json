@@ -1,0 +1,5 @@
+{
+  "reason": "person is first, second or third",
+  "section": "`extensions.narration`",
+  "match": "is not one of ['first', 'second', 'third']"
+}

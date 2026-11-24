@@ -1,0 +1,5 @@
+{
+  "reason": "a script needs mode",
+  "section": "§11.1 Fields",
+  "match": "'mode' is a required property"
+}

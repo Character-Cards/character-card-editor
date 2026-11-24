@@ -1,0 +1,5 @@
+{
+  "reason": "data.scenario is required",
+  "section": "§5 The card object",
+  "match": "'scenario' is a required property"
+}

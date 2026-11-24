@@ -1,0 +1,5 @@
+{
+  "reason": "alternate_greetings holds strings",
+  "section": "What it defines",
+  "match": "3 is not of type 'string'"
+}

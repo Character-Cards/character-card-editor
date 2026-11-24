@@ -1,0 +1,5 @@
+{
+  "reason": "modification_date is a number (Unix seconds)",
+  "section": "`modification_date`",
+  "match": "is not of type 'number'"
+}

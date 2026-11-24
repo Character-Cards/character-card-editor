@@ -1,0 +1,5 @@
+{
+  "reason": "asset localization keys are BCP 47 tags",
+  "section": "§7.8 About the asset",
+  "match": "does not match '^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$'"
+}

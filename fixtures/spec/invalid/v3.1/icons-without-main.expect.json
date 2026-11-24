@@ -1,0 +1,5 @@
+{
+  "reason": "with more than one icon, exactly one is named main",
+  "section": "`assets` (name)",
+  "match": "does not contain items matching the given schema"
+}

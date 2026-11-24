@@ -1,0 +1,5 @@
+{
+  "reason": "recursive_scanning must be a boolean",
+  "section": "The character book",
+  "match": "is not of type 'boolean'"
+}

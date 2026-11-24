@@ -1,0 +1,219 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Wren Halloway",
+    "description": "{{char}} runs the Greywater ferry.",
+    "personality": "Cheerful.",
+    "scenario": "The last ferry of the night.",
+    "first_mes": "Last crossing! Hop on.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [
+      "ferry"
+    ],
+    "creator": "Fixture Author",
+    "character_version": "",
+    "extensions": {
+      "fav": false,
+      "world": "Greywater"
+    },
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "ferry",
+            "boat"
+          ],
+          "content": "@@dont_activate\n@@additional_keys night,late\n@@depth 2\n@@role user\n@@probability 40\n@@match_full_word\nThe ferry seats twelve.",
+          "extensions": {
+            "position": 4,
+            "exclude_recursion": false,
+            "display_index": 0,
+            "probability": 40,
+            "useProbability": true,
+            "depth": 2,
+            "selectiveLogic": 0,
+            "outlet_name": "",
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "prevent_recursion": false,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "match_whole_words": true,
+            "use_group_scoring": false,
+            "case_sensitive": null,
+            "automation_id": "",
+            "role": 1,
+            "vectorized": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "comment": "ferry"
+        },
+        {
+          "id": 1,
+          "keys": [
+            "toll"
+          ],
+          "content": "@@position before_char\n@@exclude_keys_all free,waive\n@@match_partial_word\nThe fare is one copper bit.",
+          "extensions": {
+            "position": 0,
+            "exclude_recursion": false,
+            "display_index": 1,
+            "probability": 100,
+            "useProbability": true,
+            "depth": 4,
+            "selectiveLogic": 1,
+            "outlet_name": "",
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "prevent_recursion": false,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "match_whole_words": false,
+            "use_group_scoring": false,
+            "case_sensitive": null,
+            "automation_id": "",
+            "role": 0,
+            "vectorized": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "comment": "fare"
+        },
+        {
+          "id": 2,
+          "keys": [
+            "river"
+          ],
+          "content": "@@position after_char\n@@exclude_keys calm\nThe river runs fast in spring.",
+          "extensions": {
+            "position": 1,
+            "exclude_recursion": false,
+            "display_index": 2,
+            "probability": 50,
+            "useProbability": false,
+            "depth": 4,
+            "selectiveLogic": 2,
+            "outlet_name": "",
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "prevent_recursion": false,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "match_whole_words": null,
+            "use_group_scoring": false,
+            "case_sensitive": null,
+            "automation_id": "",
+            "role": 0,
+            "vectorized": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "comment": "river"
+        },
+        {
+          "id": 3,
+          "keys": [
+            "wren"
+          ],
+          "content": "@@probability 20\n@@position after_char\n@@additional_keys song\n@@additional_keys tune\nWren hums old songs.",
+          "extensions": {
+            "position": 1,
+            "exclude_recursion": false,
+            "display_index": 3,
+            "probability": 70,
+            "useProbability": true,
+            "depth": 4,
+            "selectiveLogic": 3,
+            "outlet_name": "",
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "prevent_recursion": false,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "match_whole_words": null,
+            "use_group_scoring": false,
+            "case_sensitive": null,
+            "automation_id": "",
+            "role": 0,
+            "vectorized": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "comment": "songs"
+        },
+        {
+          "id": 4,
+          "keys": [
+            "lantern"
+          ],
+          "content": "@@position after_char\n@@additional_keys signal\nThe ferry lantern is green.",
+          "extensions": {
+            "position": 1,
+            "exclude_recursion": true,
+            "display_index": 4,
+            "probability": 100,
+            "useProbability": true,
+            "depth": 4,
+            "selectiveLogic": null,
+            "outlet_name": "",
+            "group": "",
+            "group_override": false,
+            "group_weight": 100,
+            "prevent_recursion": true,
+            "delay_until_recursion": false,
+            "scan_depth": null,
+            "match_whole_words": null,
+            "use_group_scoring": false,
+            "case_sensitive": null,
+            "automation_id": "",
+            "role": 0,
+            "vectorized": false,
+            "sticky": 0,
+            "cooldown": 0,
+            "delay": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "comment": "lantern"
+        }
+      ],
+      "name": "Greywater ferry"
+    },
+    "depth_prompt": {
+      "prompt": "",
+      "depth": 4,
+      "role": "system"
+    },
+    "talkativeness": 0.5
+  }
+}

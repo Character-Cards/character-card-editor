@@ -1,0 +1,5 @@
+{
+  "reason": "translated greetings are an array",
+  "section": "§6.2 `localizations`",
+  "match": "is not of type 'array'"
+}

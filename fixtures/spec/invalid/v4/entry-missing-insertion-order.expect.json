@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs insertion_order",
+  "section": "§8.2 The entry",
+  "match": "'insertion_order' is a required property"
+}

@@ -1,0 +1,164 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {
+      "localizations": {
+        "language": "en"
+      }
+    },
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "lamp"
+          ],
+          "content": "Logic 0.",
+          "extensions": {
+            "selectiveLogic": 0,
+            "localizations": {
+              "fr": {
+                "keys": [
+                  "lampe"
+                ],
+                "secondary_keys": [
+                  "huile"
+                ],
+                "content": "Logique 0.",
+                "name": "Lampe",
+                "comment": "note"
+              }
+            }
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "oil"
+          ]
+        },
+        {
+          "id": 1,
+          "keys": [
+            "lamp"
+          ],
+          "content": "Logic 2.",
+          "extensions": {
+            "selectiveLogic": 2,
+            "localizations": {
+              "fr": {
+                "keys": [
+                  "lampe"
+                ],
+                "secondary_keys": [
+                  "huile"
+                ],
+                "content": "Logique 2."
+              }
+            }
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "oil"
+          ]
+        },
+        {
+          "id": 2,
+          "keys": [
+            "lamp"
+          ],
+          "content": "Logic 1.",
+          "extensions": {
+            "selectiveLogic": 1,
+            "localizations": {
+              "fr": {
+                "secondary_keys": [
+                  "huile"
+                ]
+              }
+            }
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "oil",
+            "wick"
+          ]
+        },
+        {
+          "id": 3,
+          "keys": [
+            "lamp"
+          ],
+          "content": "Logic 3.",
+          "extensions": {
+            "selectiveLogic": 3,
+            "localizations": {
+              "fr": {
+                "secondary_keys": [
+                  "huile",
+                  "mèche"
+                ]
+              },
+              "de": {
+                "content": "Logik 3."
+              }
+            }
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "oil",
+            "wick"
+          ]
+        },
+        {
+          "id": 4,
+          "keys": [
+            "lamp"
+          ],
+          "content": "No logic, selective off.",
+          "extensions": {
+            "localizations": {
+              "ja": {
+                "keys": [
+                  "ランプ"
+                ],
+                "secondary_keys": [
+                  "油"
+                ]
+              }
+            }
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

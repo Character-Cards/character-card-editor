@@ -1,0 +1,5 @@
+{
+  "reason": "data.group_only_greetings is required",
+  "section": "§5 The card object",
+  "match": "'group_only_greetings' is a required property"
+}

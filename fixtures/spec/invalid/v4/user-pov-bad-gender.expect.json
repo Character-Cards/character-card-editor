@@ -1,0 +1,5 @@
+{
+  "reason": "genders are female, male or nonbinary",
+  "section": "§5.5 Style and behaviour",
+  "match": "is not one of ['female', 'male', 'nonbinary']"
+}

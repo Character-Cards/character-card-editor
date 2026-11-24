@@ -1,0 +1,5 @@
+{
+  "reason": "enabled must be a boolean",
+  "section": "The character book",
+  "match": "'true' is not of type 'boolean'"
+}

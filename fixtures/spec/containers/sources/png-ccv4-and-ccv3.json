@@ -1,0 +1,59 @@
+{
+ "kind": "png",
+ "cards": {
+  "v3": {
+   "spec": "chara_card_v3",
+   "spec_version": "3.0",
+   "data": {
+    "name": "Ccv3 Beside",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {},
+    "group_only_greetings": []
+   }
+  },
+  "v4": {
+   "spec": "chara_card_v4",
+   "spec_version": "4.0",
+   "data": {
+    "name": "Ccv4 Card",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {},
+    "group_only_greetings": []
+   }
+  }
+ },
+ "chunks": [
+  {
+   "keyword": "ccv3",
+   "card": "v3",
+   "compressed": false
+  },
+  {
+   "keyword": "ccv4",
+   "card": "v4",
+   "compressed": false
+  }
+ ]
+}

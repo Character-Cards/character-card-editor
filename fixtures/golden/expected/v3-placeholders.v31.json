@@ -1,30 +1,29 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
   "data": {
+    "name": "P",
+    "description": "{{char}} and {{char}} meet {{user}} by the <door>",
+    "personality": "{{char}}",
+    "first_mes": "{{user}}!",
+    "mes_example": "<START>\n{{char}}: hi",
     "alternate_greetings": [
       "{{char}} waves",
       ""
     ],
-    "appearance": "{{char}} is tall",
-    "character_version": "",
-    "creator": "",
     "creator_notes": "<BOT> unchanged in notes",
-    "description": "{{char}} and {{char}} meet {{user}} by the <door>",
     "extensions": {
       "depth_prompt": {
-        "depth": 2,
-        "prompt": "{{char}} depth"
+        "prompt": "{{char}} depth",
+        "depth": 2
       }
     },
-    "first_mes": "{{user}}!",
-    "group_only_greetings": [],
-    "mes_example": "<START>\n{{char}}: hi",
-    "name": "P",
-    "personality": "{{char}}",
-    "post_history_instructions": "",
+    "creator": "",
+    "character_version": "",
     "scenario": "",
     "system_prompt": "",
-    "tags": []
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "tags": [],
+    "group_only_greetings": []
+  }
 }

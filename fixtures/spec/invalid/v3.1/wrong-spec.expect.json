@@ -1,0 +1,5 @@
+{
+  "reason": "spec must be chara_card_v3",
+  "section": "`spec`",
+  "match": "'chara_card_v3' was expected"
+}

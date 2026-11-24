@@ -1,0 +1,5 @@
+{
+  "reason": "variant_of is a string",
+  "section": "§7.6 Language variants",
+  "match": "1 is not of type 'string'"
+}

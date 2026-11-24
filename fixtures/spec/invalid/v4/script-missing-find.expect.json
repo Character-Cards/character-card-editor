@@ -1,0 +1,5 @@
+{
+  "reason": "a script needs find",
+  "section": "§11.1 Fields",
+  "match": "'find' is a required property"
+}

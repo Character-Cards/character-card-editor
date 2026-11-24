@@ -1,0 +1,247 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, depth and role given.",
+          "extensions": {
+            "position": 4,
+            "depth": 2,
+            "role": 1
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 1,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, depth and role absent.",
+          "extensions": {
+            "position": 4
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 2,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, role 2.",
+          "extensions": {
+            "position": 4,
+            "depth": 0,
+            "role": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 3,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, role not 0-2.",
+          "extensions": {
+            "position": 4,
+            "depth": 6,
+            "role": 5
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 4,
+          "keys": [
+            "eel"
+          ],
+          "content": "Probability 25.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 25
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 5,
+          "keys": [
+            "eel"
+          ],
+          "content": "Probability 100.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 100
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 6,
+          "keys": [
+            "eel"
+          ],
+          "content": "Probability off.",
+          "extensions": {
+            "useProbability": false,
+            "probability": 30
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 7,
+          "keys": [
+            "eel"
+          ],
+          "content": "Whole words.",
+          "extensions": {
+            "match_whole_words": true
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 8,
+          "keys": [
+            "eel"
+          ],
+          "content": "Partial words.",
+          "extensions": {
+            "match_whole_words": false
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 9,
+          "keys": [
+            "eel"
+          ],
+          "content": "Whole words null.",
+          "extensions": {
+            "match_whole_words": null
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 10,
+          "keys": [
+            "eel"
+          ],
+          "content": "All three, before_char.",
+          "extensions": {
+            "position": 4,
+            "depth": 3,
+            "role": 0,
+            "useProbability": true,
+            "probability": 60,
+            "match_whole_words": false
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        },
+        {
+          "id": 11,
+          "keys": [
+            "eel"
+          ],
+          "content": "Position 2, no V4 equivalent.",
+          "extensions": {
+            "position": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 12,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, a depth that is not a whole number, role null.",
+          "extensions": {
+            "position": 4,
+            "depth": 2.7,
+            "role": null
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 13,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, a negative depth.",
+          "extensions": {
+            "position": 4,
+            "depth": -3,
+            "role": 1
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 14,
+          "keys": [
+            "eel"
+          ],
+          "content": "At depth, a depth that is not a number.",
+          "extensions": {
+            "position": 4,
+            "depth": "deep"
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        }
+      ]
+    }
+  }
+}

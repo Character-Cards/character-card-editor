@@ -1,0 +1,203 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic absent.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 1,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic 0.",
+          "extensions": {
+            "selectiveLogic": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 2,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic 1.",
+          "extensions": {
+            "selectiveLogic": 1
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 3,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic 2.",
+          "extensions": {
+            "selectiveLogic": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 4,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic 3.",
+          "extensions": {
+            "selectiveLogic": 3
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 5,
+          "keys": [
+            "storm"
+          ],
+          "content": "Logic 7, not in the table.",
+          "extensions": {
+            "selectiveLogic": 7
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "rain",
+            "hail"
+          ]
+        },
+        {
+          "id": 6,
+          "keys": [
+            "storm"
+          ],
+          "content": "Second keys as one string, with a backslash.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": "rain, sleet\\snow"
+        },
+        {
+          "id": 7,
+          "keys": [
+            "toll"
+          ],
+          "content": "Keys with commas.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": [
+            "Rusk, Toven",
+            "a\\b"
+          ]
+        },
+        {
+          "id": 8,
+          "keys": [
+            "storm"
+          ],
+          "content": "Selective off.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": false,
+          "secondary_keys": [
+            "rain"
+          ]
+        },
+        {
+          "id": 9,
+          "keys": [
+            "storm"
+          ],
+          "content": "Selective on, no second keys.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "selective": true,
+          "secondary_keys": []
+        },
+        {
+          "id": 10,
+          "keys": [
+            "storm"
+          ],
+          "content": "Second keys without selective.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "secondary_keys": [
+            "rain"
+          ]
+        }
+      ]
+    }
+  }
+}

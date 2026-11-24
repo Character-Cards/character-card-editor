@@ -1,0 +1,5 @@
+{
+  "reason": "an id is a non-empty string or an integer",
+  "section": "§8.2 The entry",
+  "match": "is not valid under any of the given schemas"
+}

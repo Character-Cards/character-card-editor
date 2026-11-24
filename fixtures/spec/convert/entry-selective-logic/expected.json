@@ -1,0 +1,157 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@additional_keys rain,hail\nLogic absent.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 1,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@additional_keys rain,hail\nLogic 0.",
+          "extensions": {
+            "selectiveLogic": 0
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 2,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@exclude_keys_all rain,hail\nLogic 1.",
+          "extensions": {
+            "selectiveLogic": 1
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 3,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@exclude_keys rain,hail\nLogic 2.",
+          "extensions": {
+            "selectiveLogic": 2
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 4,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@additional_keys rain\n@@additional_keys hail\nLogic 3.",
+          "extensions": {
+            "selectiveLogic": 3
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 5,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@additional_keys rain,hail\nLogic 7, not in the table.",
+          "extensions": {
+            "selectiveLogic": 7
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 6,
+          "keys": [
+            "storm"
+          ],
+          "content": "@@additional_keys rain,sleet\\\\snow\nSecond keys as one string, with a backslash.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 7,
+          "keys": [
+            "toll"
+          ],
+          "content": "@@additional_keys Rusk\\, Toven,a\\\\b\nKeys with commas.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 8,
+          "keys": [
+            "storm"
+          ],
+          "content": "Selective off.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 9,
+          "keys": [
+            "storm"
+          ],
+          "content": "Selective on, no second keys.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 10,
+          "keys": [
+            "storm"
+          ],
+          "content": "Second keys without selective.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

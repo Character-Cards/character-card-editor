@@ -1,0 +1,81 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "mill"
+          ],
+          "content": "\n@@depth 2\n\n@@role user\n\nThe mill wheel turns.\n@@not_a_decorator stays text.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 1,
+          "keys": [
+            "mill"
+          ],
+          "content": "@@scan_depth 3\nThe mill is shut.",
+          "extensions": {
+            "useProbability": true,
+            "probability": 40
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char",
+          "selective": true,
+          "secondary_keys": [
+            "wheel"
+          ]
+        },
+        {
+          "id": 2,
+          "keys": [
+            "mill"
+          ],
+          "content": "The miller is away.\n@@depth 2",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        },
+        {
+          "id": 3,
+          "keys": [
+            "mill"
+          ],
+          "content": "@@myapp_glow 3\n@@@scan_depth 4\nGrain dust hangs in the air.",
+          "extensions": {
+            "match_whole_words": true
+          },
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

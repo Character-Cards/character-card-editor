@@ -1,0 +1,5 @@
+{
+  "reason": "in V2 an entry id is a number",
+  "section": "The character book",
+  "match": "'a1' is not of type 'number'"
+}

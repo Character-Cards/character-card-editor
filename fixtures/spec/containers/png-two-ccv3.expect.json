@@ -1,0 +1,6 @@
+{
+ "reads": "first",
+ "via": "ccv3",
+ "why": "Two ccv3 chunks: §4.2 says a reader that finds more than one ccv3 chunk uses the first.",
+ "basis": "spec"
+}

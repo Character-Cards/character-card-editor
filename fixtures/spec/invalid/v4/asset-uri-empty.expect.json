@@ -1,0 +1,5 @@
+{
+  "reason": "uri is not empty",
+  "section": "§7.2 `uri`",
+  "match": "should be non-empty"
+}

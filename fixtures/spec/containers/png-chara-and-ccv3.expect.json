@@ -1,0 +1,6 @@
+{
+ "reads": "v3",
+ "via": "ccv3",
+ "why": "V4 §4.2 has a reader of a file without ccv4 convert a ccv3 chunk, and only says it MAY read a chara chunk (Appendix D). Preferring ccv3 over chara is therefore inferred from that, not stated.",
+ "basis": "inferred"
+}

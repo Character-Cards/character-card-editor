@@ -1,0 +1,5 @@
+{
+  "reason": "keys is an array",
+  "section": "`entries` Fields",
+  "match": "is not of type 'array'"
+}

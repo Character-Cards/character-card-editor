@@ -1,0 +1,5 @@
+{
+  "reason": "in V2 secondary_keys is an array",
+  "section": "The character book",
+  "match": "is not of type 'array'"
+}

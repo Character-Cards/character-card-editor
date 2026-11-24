@@ -1,0 +1,5 @@
+{
+  "reason": "type is not empty",
+  "section": "§7.3 `type`",
+  "match": "should be non-empty"
+}

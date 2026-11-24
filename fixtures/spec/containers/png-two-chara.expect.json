@@ -1,0 +1,6 @@
+{
+ "reads": "first",
+ "via": "chara",
+ "why": "Two chara chunks: §4.2 says a reader that finds more than one chara chunk uses the first of those.",
+ "basis": "spec"
+}

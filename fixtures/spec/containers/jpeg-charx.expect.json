@@ -1,0 +1,6 @@
+{
+ "reads": "a",
+ "via": "card.json",
+ "why": "A JPEG-prefixed CHARX is outside V4 §4 (§4.1 names only JSON, PNG/APNG and CHARX). This case records how applications behave: they find the archive by its first PK signature and read card.json (formats/cards/charx.md).",
+ "basis": "convention"
+}

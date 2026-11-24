@@ -1,0 +1,97 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "quay"
+          ],
+          "content": "The quay is old stone.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        },
+        {
+          "id": 1,
+          "keys": [
+            "lamp"
+          ],
+          "content": "@@scan_depth 2\nLamps burn whale oil.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 2,
+          "keys": [
+            "bridge"
+          ],
+          "content": "@@position after_desc\nThe bridge is closed.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        },
+        {
+          "id": 3,
+          "keys": [
+            "ferry"
+          ],
+          "content": "The ferry runs hourly.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 4,
+          "keys": [
+            "ferry"
+          ],
+          "content": "@@depth 2\nThe ferry bell.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        },
+        {
+          "id": 5,
+          "keys": [
+            "ferry"
+          ],
+          "content": "@@instruct_depth 200\nThe ferry timetable.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "before_char"
+        }
+      ]
+    }
+  }
+}

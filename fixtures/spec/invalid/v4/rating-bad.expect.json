@@ -1,0 +1,5 @@
+{
+  "reason": "rating is general, mature or adult",
+  "section": "§5.4 For people, not for the prompt",
+  "match": "is not one of ['general', 'mature', 'adult']"
+}

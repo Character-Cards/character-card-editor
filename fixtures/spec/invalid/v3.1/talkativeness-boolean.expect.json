@@ -1,0 +1,5 @@
+{
+  "reason": "talkativeness is a number or a string holding a number",
+  "section": "`extensions.talkativeness`",
+  "match": "is not valid under any of the given schemas"
+}

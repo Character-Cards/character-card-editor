@@ -1,0 +1,5 @@
+{
+  "reason": "data.name is required",
+  "section": "§5 The card object",
+  "match": "'name' is a required property"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "data is required",
+  "section": "What it defines",
+  "match": "'data' is a required property"
+}

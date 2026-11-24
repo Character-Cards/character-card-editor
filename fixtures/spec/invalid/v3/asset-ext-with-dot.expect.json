@@ -1,0 +1,5 @@
+{
+  "reason": "ext has no dot",
+  "section": "`assets`",
+  "match": "does not match '^[^.A-Z]+$'"
+}

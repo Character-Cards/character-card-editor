@@ -1,0 +1,5 @@
+{
+  "reason": "position is before_char or after_char",
+  "section": "`entries` Fields",
+  "match": "is not one of ['before_char', 'after_char']"
+}

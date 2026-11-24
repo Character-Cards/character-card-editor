@@ -1,0 +1,5 @@
+{
+  "reason": "depth is an integer",
+  "section": "§5.2 Text for the prompt",
+  "match": "is not of type 'integer'"
+}

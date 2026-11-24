@@ -1,0 +1,5 @@
+{
+  "reason": "a script needs targets",
+  "section": "§11.1 Fields",
+  "match": "'targets' is a required property"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "data.first_mes is required",
+  "section": "§5 The card object",
+  "match": "'first_mes' is a required property"
+}

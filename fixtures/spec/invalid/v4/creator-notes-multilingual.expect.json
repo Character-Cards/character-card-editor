@@ -1,0 +1,5 @@
+{
+  "reason": "creator_notes_multilingual was removed in V4; use localizations",
+  "section": "§3.6 Legacy forms",
+  "match": "should not be valid under"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "asset_info is an array",
+  "section": "`extensions.asset_info`",
+  "match": "is not of type 'array'"
+}

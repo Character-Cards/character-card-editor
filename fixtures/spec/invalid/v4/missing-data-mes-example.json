@@ -1,0 +1,256 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "Example Author",
+    "character_version": "1.0",
+    "tags": [
+      "test",
+      "fictional"
+    ],
+    "description": "A fictional keeper of an imaginary lighthouse.",
+    "personality": "calm and curious",
+    "scenario": "A storm at sea.",
+    "system_prompt": "You are {{char}}.",
+    "post_history_instructions": "Stay in character.",
+    "first_mes": "Come in, {{user}}.",
+    "alternate_greetings": [
+      "The lamp is lit."
+    ],
+    "group_only_greetings": [
+      "Everyone, gather round."
+    ],
+    "creator_notes": "Synthetic test card.",
+    "extensions": {
+      "x_example": {
+        "note": "open space"
+      }
+    },
+    "nickname": "Test",
+    "source": [
+      "https://example.invalid/test-character"
+    ],
+    "creation_date": 1700000000,
+    "modification_date": 1700003600.5,
+    "depth_prompt": {
+      "prompt": "Remember the storm.",
+      "depth": 4,
+      "role": "system"
+    },
+    "rating": "mature",
+    "license": {
+      "id": "CC-BY-4.0",
+      "url": "https://example.invalid/license"
+    },
+    "content_warnings": [
+      "storm peril"
+    ],
+    "characters_adult": true,
+    "narration": {
+      "person": "third",
+      "tense": "past"
+    },
+    "user_pov": {
+      "genders": [
+        "female",
+        "male",
+        "nonbinary"
+      ],
+      "role": "a visitor"
+    },
+    "talkativeness": 0.5,
+    "appearance": "Tall, with a grey coat.",
+    "picture_prompt": {
+      "positive": "a lighthouse keeper, grey coat",
+      "negative": "blurry"
+    },
+    "voice": {
+      "gender": "neutral",
+      "age": "adult",
+      "pitch": "medium",
+      "pace": "slow",
+      "accent": "coastal",
+      "description": "Low and steady.",
+      "engines": {
+        "example-engine": {
+          "voice_id": "v1"
+        }
+      }
+    },
+    "language": "en",
+    "localizations": {
+      "fr": {
+        "name": "Personnage de test",
+        "nickname": "Test",
+        "description": "Une gardienne fictive.",
+        "personality": "calme",
+        "scenario": "Une tempête.",
+        "first_mes": "Entrez.",
+        "alternate_greetings": [
+          "La lampe est allumée."
+        ],
+        "group_only_greetings": [
+          "Rassemblez-vous."
+        ],
+        "mes_example": "<START>\n{{user}}: Salut.\n{{char}}: Bonsoir.",
+        "system_prompt": "Vous êtes {{char}}.",
+        "post_history_instructions": "Restez dans le rôle.",
+        "creator_notes": "Carte de test.",
+        "appearance": "Grande, en manteau gris.",
+        "user_pov": {
+          "role": "un visiteur"
+        },
+        "depth_prompt": {
+          "prompt": "Rappel."
+        },
+        "voice": {
+          "accent": "côtier",
+          "description": "Grave et calme."
+        },
+        "meta": {
+          "origin": "community",
+          "translator": "Example Translator",
+          "based_on": 1,
+          "base_hashes": {
+            "description": "0123456789abcdef",
+            "alternate_greetings": [
+              "0123456789abcdef",
+              ""
+            ]
+          }
+        }
+      },
+      "pt-BR": {
+        "name": "Personagem de teste",
+        "meta": {
+          "origin": "machine"
+        }
+      }
+    },
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/main.png",
+        "name": "main",
+        "ext": "png",
+        "lang": "en",
+        "variant_of": "main",
+        "alt": "A grey-coated keeper",
+        "rating": "general",
+        "credit": "Example Artist",
+        "license": {
+          "id": "CC0-1.0",
+          "url": "https://example.invalid/art-license"
+        },
+        "localizations": {
+          "fr": {
+            "alt": "Une gardienne en manteau gris"
+          }
+        }
+      },
+      {
+        "type": "background",
+        "uri": "https://example.invalid/bg.webp",
+        "name": "main",
+        "ext": "webp"
+      }
+    ],
+    "character_book": {
+      "extensions": {
+        "x_example": true
+      },
+      "entries": [
+        {
+          "id": 7,
+          "keys": [
+            "^lamp\\w*$"
+          ],
+          "use_regex": true,
+          "enabled": true,
+          "content": "The lamp has burned for a century.",
+          "insertion_order": 0,
+          "extensions": {
+            "x_example": 1
+          },
+          "name": "Lamp",
+          "comment": "A note for authors",
+          "case_sensitive": false,
+          "constant": true,
+          "priority": 3,
+          "localizations": {
+            "fr": {
+              "keys": [
+                "lampe"
+              ],
+              "additional_keys": [
+                "phare"
+              ],
+              "content": "La lampe brûle depuis un siècle.",
+              "name": "Lampe",
+              "comment": "Note",
+              "base_hash": "0123456789abcdef"
+            }
+          }
+        },
+        {
+          "id": "second",
+          "keys": [
+            "storm"
+          ],
+          "use_regex": false,
+          "enabled": true,
+          "content": "The lamp has burned for a century.",
+          "insertion_order": 0,
+          "extensions": {}
+        }
+      ],
+      "name": "Test Lorebook",
+      "description": "A fictional lorebook.",
+      "scan_depth": 4,
+      "token_budget": 512,
+      "recursive_scanning": true,
+      "localizations": {
+        "fr": {
+          "name": "Livre de test",
+          "description": "Un livre fictif."
+        }
+      }
+    },
+    "scripts": [
+      {
+        "id": "s1",
+        "name": "Trim ellipses",
+        "find": "/\\.{3,}/g",
+        "replace": "...",
+        "targets": [
+          "user_input",
+          "ai_output",
+          "reasoning",
+          "lorebook",
+          "translation"
+        ],
+        "mode": "display",
+        "enabled": true,
+        "min_depth": 0,
+        "max_depth": 10,
+        "trim": [
+          "  "
+        ],
+        "lang": "en"
+      },
+      {
+        "find": "/a/",
+        "replace": "b",
+        "targets": [
+          "ai_output"
+        ],
+        "mode": "save"
+      }
+    ],
+    "variables": {
+      "mood": "calm",
+      "weather": "storm"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "an asset needs uri",
+  "section": "§7.1 The list",
+  "match": "'uri' is a required property"
+}

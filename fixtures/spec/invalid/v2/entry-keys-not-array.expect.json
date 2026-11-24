@@ -1,0 +1,5 @@
+{
+  "reason": "keys must be an array",
+  "section": "The character book",
+  "match": "is not of type 'array'"
+}

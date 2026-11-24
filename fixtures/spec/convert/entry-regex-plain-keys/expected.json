@@ -1,0 +1,94 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "lamp",
+            "lantern"
+          ],
+          "content": "Plain keys under use_regex.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 1,
+          "keys": [
+            "/eel(s)?/i",
+            "otter"
+          ],
+          "content": "A regex key beside a plain key.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 2,
+          "keys": [
+            "/dock(s)?/i"
+          ],
+          "content": "Regex keys only.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": true
+        },
+        {
+          "id": 3,
+          "keys": [
+            "/rope/i"
+          ],
+          "content": "Plain second keys, selective off.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": true
+        },
+        {
+          "id": 4,
+          "keys": [
+            "/sail/i"
+          ],
+          "content": "@@additional_keys /wind/i,mast\nPlain second keys, selective on.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 5,
+          "keys": [
+            "/oar/i"
+          ],
+          "content": "Regex second keys, selective on.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": true
+        }
+      ]
+    }
+  }
+}

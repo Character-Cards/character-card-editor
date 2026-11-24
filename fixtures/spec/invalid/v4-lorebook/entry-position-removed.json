@@ -1,0 +1,66 @@
+{
+  "spec": "lorebook_v4",
+  "spec_version": "4.0",
+  "data": {
+    "extensions": {
+      "x_example": true
+    },
+    "entries": [
+      {
+        "id": 7,
+        "keys": [
+          "^lamp\\w*$"
+        ],
+        "use_regex": true,
+        "enabled": true,
+        "content": "The lamp has burned for a century.",
+        "insertion_order": 0,
+        "extensions": {
+          "x_example": 1
+        },
+        "name": "Lamp",
+        "comment": "A note for authors",
+        "case_sensitive": false,
+        "constant": true,
+        "priority": 3,
+        "localizations": {
+          "fr": {
+            "keys": [
+              "lampe"
+            ],
+            "additional_keys": [
+              "phare"
+            ],
+            "content": "La lampe brûle depuis un siècle.",
+            "name": "Lampe",
+            "comment": "Note",
+            "base_hash": "0123456789abcdef"
+          }
+        },
+        "position": "after_char"
+      },
+      {
+        "id": "second",
+        "keys": [
+          "storm"
+        ],
+        "use_regex": false,
+        "enabled": true,
+        "content": "The lamp has burned for a century.",
+        "insertion_order": 0,
+        "extensions": {}
+      }
+    ],
+    "name": "Test Lorebook",
+    "description": "A fictional lorebook.",
+    "scan_depth": 4,
+    "token_budget": 512,
+    "recursive_scanning": true,
+    "localizations": {
+      "fr": {
+        "name": "Livre de test",
+        "description": "Un livre fictif."
+      }
+    }
+  }
+}

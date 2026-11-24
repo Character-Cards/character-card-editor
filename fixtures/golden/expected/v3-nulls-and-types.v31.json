@@ -1,32 +1,32 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
   "data": {
+    "description": "",
+    "tags": [
+      "a"
+    ],
     "alternate_greetings": [
       "one",
       "",
       "three"
     ],
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
+    "system_prompt": "",
+    "unknown_field": null,
     "extensions": {
       "myapp": {
         "x": null
       }
     },
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
     "name": "",
+    "creator": "",
+    "character_version": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
-    "system_prompt": "",
-    "tags": [
-      "a"
-    ],
-    "unknown_field": null
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "mes_example": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "group_only_greetings": []
+  }
 }

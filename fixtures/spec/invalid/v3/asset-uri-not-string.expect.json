@@ -1,0 +1,5 @@
+{
+  "reason": "uri is a string",
+  "section": "`assets`",
+  "match": "5 is not of type 'string'"
+}

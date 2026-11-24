@@ -1,0 +1,13 @@
+{
+  "spec": "lorebook_v3",
+  "data": {
+    "extensions": {
+      "x_example": true
+    },
+    "name": "Test Lorebook",
+    "description": "A fictional lorebook.",
+    "scan_depth": 4,
+    "token_budget": 512,
+    "recursive_scanning": false
+  }
+}

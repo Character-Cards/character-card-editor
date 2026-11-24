@@ -1,0 +1,5 @@
+{
+  "reason": "depth_prompt needs prompt",
+  "section": "§5.2 Text for the prompt",
+  "match": "'prompt' is a required property"
+}

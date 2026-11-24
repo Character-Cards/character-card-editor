@@ -1,0 +1,5 @@
+{
+  "reason": "an asset needs uri",
+  "section": "`assets`",
+  "match": "'uri' is a required property"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "name must be a string",
+  "section": "CharacterCard Object",
+  "match": "None is not of type 'string'"
+}

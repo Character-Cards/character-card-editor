@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lorebook V3",
+  "description": "A lorebook saved on its own (specs/v3/SPEC_V3.md, Lorebook Fields). The lorebook itself is defined in card.schema.json, beside this file.",
+  "type": "object",
+  "required": [
+    "spec",
+    "data"
+  ],
+  "properties": {
+    "spec": {
+      "const": "lorebook_v3",
+      "description": "specs/v3/SPEC_V3.md, Lorebook Fields: the wrapper's spec."
+    },
+    "data": {
+      "$ref": "card.schema.json#/$defs/Lorebook"
+    }
+  }
+}

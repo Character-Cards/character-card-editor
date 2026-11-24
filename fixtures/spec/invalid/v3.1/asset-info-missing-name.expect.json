@@ -1,0 +1,5 @@
+{
+  "reason": "each asset_info object has type and name",
+  "section": "`extensions.asset_info`",
+  "match": "'name' is a required property"
+}

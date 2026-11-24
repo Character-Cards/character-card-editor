@@ -1,0 +1,5 @@
+{
+  "reason": "pitch is low, medium or high",
+  "section": "§5.6 Appearance and voice",
+  "match": "is not one of ['low', 'medium', 'high']"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "data must be an object",
+  "section": "What it defines",
+  "match": "is not of type 'object'"
+}

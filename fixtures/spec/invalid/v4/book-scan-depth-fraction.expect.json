@@ -1,0 +1,5 @@
+{
+  "reason": "scan_depth is an integer",
+  "section": "§8.1 The book",
+  "match": "is not of type 'integer'"
+}

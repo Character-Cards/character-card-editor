@@ -1,0 +1,5 @@
+{
+  "reason": "tags must be an array",
+  "section": "What it defines",
+  "match": "is not of type 'array'"
+}

@@ -1,21 +1,21 @@
 {
-  "data": {
-    "alternate_greetings": [],
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
-    "extensions": {},
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Minimal",
-    "personality": "",
-    "post_history_instructions": "",
-    "scenario": "",
-    "system_prompt": "",
-    "tags": []
-  },
   "spec": "chara_card_v3",
-  "spec_version": "3.1"
+  "spec_version": "3.0",
+  "data": {
+    "name": "Minimal",
+    "extensions": {},
+    "creator": "",
+    "character_version": "",
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "tags": [],
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

@@ -1,0 +1,5 @@
+{
+  "reason": "pace is slow, medium or fast",
+  "section": "§5.6 Appearance and voice",
+  "match": "is not one of ['slow', 'medium', 'fast']"
+}

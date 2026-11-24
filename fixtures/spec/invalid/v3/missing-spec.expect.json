@@ -1,0 +1,5 @@
+{
+  "reason": "spec is required",
+  "section": "`spec`",
+  "match": "'spec' is a required property"
+}

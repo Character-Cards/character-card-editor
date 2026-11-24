@@ -1,0 +1,5 @@
+{
+  "reason": "a translated name is a string",
+  "section": "`extensions.localizations`",
+  "match": "4 is not of type 'string'"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "characters_adult is a boolean",
+  "section": "§5.4 For people, not for the prompt",
+  "match": "'yes' is not of type 'boolean'"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "a target is one of the listed names",
+  "section": "§11.2 Targets and modes",
+  "match": "is not one of ['user_input', 'ai_output', 'reasoning', 'lorebook', 'translation']"
+}

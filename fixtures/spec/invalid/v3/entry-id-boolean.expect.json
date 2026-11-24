@@ -1,0 +1,5 @@
+{
+  "reason": "id is a string or a number",
+  "section": "`entries` Fields (`id`)",
+  "match": "is not of type 'string', 'number'"
+}

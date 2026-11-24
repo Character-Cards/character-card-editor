@@ -1,0 +1,5 @@
+{
+  "reason": "base_hash is 16 lowercase hex characters",
+  "section": "§8.6 Languages",
+  "match": "does not match '^[0-9a-f]{16}$'"
+}

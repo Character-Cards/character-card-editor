@@ -1,0 +1,15 @@
+[
+  {"pointer": "/data/character_book/entries/0/extensions/depth", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/0/extensions/position", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/0/extensions/role", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/1/extensions/depth", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/1/extensions/position", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/2/extensions/role", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/3/extensions/probability", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/3/extensions/useProbability", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/4/extensions/match_whole_words", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/5/extensions/depth", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/5/extensions/position", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/5/extensions/role", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/6/extensions/match_whole_words", "kind": "kept", "rule": "§13.4 step 6"}
+]

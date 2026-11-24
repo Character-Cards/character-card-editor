@@ -1,0 +1,5 @@
+{
+  "reason": "name is required",
+  "section": "What it defines",
+  "match": "'name' is a required property"
+}

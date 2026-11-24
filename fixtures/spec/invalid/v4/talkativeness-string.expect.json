@@ -1,0 +1,5 @@
+{
+  "reason": "talkativeness is a number, not a string",
+  "section": "§5.5 Style and behaviour",
+  "match": "is not of type 'number'"
+}

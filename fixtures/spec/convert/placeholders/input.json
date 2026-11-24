@@ -1,0 +1,58 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "<BOT> lights the lamps; <user> follows. <BOTS> and <START> stay.",
+    "personality": "<Char> is patient.",
+    "scenario": "<USER> arrives at dusk.",
+    "first_mes": "Evening, <User>.",
+    "mes_example": "<START>\n<USER>: Hi.\n<BOT>: Hi.",
+    "creator_notes": "<BOT> is not replaced here.",
+    "system_prompt": "You are <char>.",
+    "post_history_instructions": "Stay as <bot>.",
+    "alternate_greetings": [
+      "<user>, again?"
+    ],
+    "group_only_greetings": [
+      "Hello, all of <USER>'s friends."
+    ],
+    "tags": [
+      "<BOT>"
+    ],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {
+      "depth_prompt": {
+        "prompt": "<BOT> speaks softly.",
+        "depth": 4,
+        "role": "system"
+      },
+      "localizations": {
+        "language": "en",
+        "locales": {
+          "fr": {
+            "description": "<BOT> allume les réverbères.",
+            "creator_notes": "<BOT> reste ici."
+          }
+        }
+      }
+    },
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "<BOT>"
+          ],
+          "content": "<bot> owns the lamp hook.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

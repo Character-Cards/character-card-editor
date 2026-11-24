@@ -1,0 +1,7 @@
+[
+  {"pointer": "/data/character_book/entries/1/keys/0", "kind": "changed", "rule": "§13.4 step 4"},
+  {"pointer": "/data/character_book/entries/3/secondary_keys", "kind": "dropped", "rule": "§13.4 step 5"},
+  {"pointer": "/data/character_book/entries/4/keys/0", "kind": "changed", "rule": "§13.4 step 4"},
+  {"pointer": "/data/character_book/entries/4/secondary_keys/0", "kind": "changed", "rule": "§13.4 step 4"},
+  {"pointer": "/data/character_book/entries/5/secondary_keys", "kind": "dropped", "rule": "§13.4 step 5"}
+]

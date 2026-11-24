@@ -1,0 +1,5 @@
+{
+  "reason": "data.character_version is required",
+  "section": "§5 The card object",
+  "match": "'character_version' is a required property"
+}

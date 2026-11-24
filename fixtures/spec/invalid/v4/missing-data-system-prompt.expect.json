@@ -1,0 +1,5 @@
+{
+  "reason": "data.system_prompt is required",
+  "section": "§5 The card object",
+  "match": "'system_prompt' is a required property"
+}

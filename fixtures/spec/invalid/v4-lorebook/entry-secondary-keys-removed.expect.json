@@ -1,0 +1,5 @@
+{
+  "reason": "secondary_keys was removed in V4",
+  "section": "§3.6 Legacy forms and §8.2 The entry",
+  "match": "should not be valid under"
+}

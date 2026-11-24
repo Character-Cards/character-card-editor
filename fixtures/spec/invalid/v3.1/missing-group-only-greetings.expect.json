@@ -1,0 +1,5 @@
+{
+  "reason": "group_only_greetings is required",
+  "section": "`group_only_greetings`",
+  "match": "'group_only_greetings' is a required property"
+}

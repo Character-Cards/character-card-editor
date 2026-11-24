@@ -1,0 +1,5 @@
+{
+  "reason": "origin is author, machine or community",
+  "section": "`extensions.localizations`",
+  "match": "is not one of ['author', 'machine', 'community']"
+}

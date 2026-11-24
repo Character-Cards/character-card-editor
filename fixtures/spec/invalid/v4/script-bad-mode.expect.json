@@ -1,0 +1,5 @@
+{
+  "reason": "mode is save, display or prompt",
+  "section": "§11.2 Targets and modes",
+  "match": "is not one of ['save', 'display', 'prompt']"
+}

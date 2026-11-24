@@ -10,7 +10,7 @@ function message(e: ValidationError): string {
   return `${where} ${e.message ?? "is not valid"}${allowed ? `: ${allowed.join(", ")}` : ""}`;
 }
 
-/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-schemas.mjs). */
+/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-specs.mjs). */
 export function schemaDiagnostics(doc: unknown, kind: "card" | "lorebook"): Diagnostic[] {
   const validate = VALIDATORS[kind];
   if (validate(doc)) return [];

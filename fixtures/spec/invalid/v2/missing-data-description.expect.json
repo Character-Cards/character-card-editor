@@ -1,0 +1,5 @@
+{
+  "reason": "data.description is required",
+  "section": "What it defines",
+  "match": "'description' is a required property"
+}

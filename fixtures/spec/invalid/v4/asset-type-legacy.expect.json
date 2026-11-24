@@ -1,0 +1,6 @@
+{
+  "reason": "a writer never writes it; a reader accepts it as inline",
+  "section": "§3.6 and §7.3",
+  "match": "should not be valid under",
+  "reader_accepts": true
+}

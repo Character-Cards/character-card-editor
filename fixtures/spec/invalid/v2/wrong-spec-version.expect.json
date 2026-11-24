@@ -1,0 +1,5 @@
+{
+  "reason": "spec_version must be 2.0",
+  "section": "What it defines",
+  "match": "'2.0' was expected"
+}

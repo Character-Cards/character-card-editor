@@ -1,0 +1,5 @@
+{
+  "reason": "data.creator is required",
+  "section": "What it defines",
+  "match": "'creator' is a required property"
+}

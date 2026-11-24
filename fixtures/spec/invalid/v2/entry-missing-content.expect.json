@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs content",
+  "section": "The character book",
+  "match": "'content' is a required property"
+}

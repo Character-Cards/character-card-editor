@@ -1,0 +1,5 @@
+{
+  "reason": "license needs id",
+  "section": "§5.4 For people, not for the prompt",
+  "match": "'id' is a required property"
+}

@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Character Card V3.1",
+  "description": "A V3 card plus version 3.1's standard `extensions` keys (specs/v3.1/SPEC.md). Unknown fields are allowed everywhere. Not expressible: behavioural MUSTs, asset_info matching an asset, and `translated content has no decorators` (needs the whole card).",
+  "allOf": [
+    {
+      "$ref": "../v3/card.schema.json#/$defs/Card"
+    },
+    {
+      "properties": {
+        "spec_version": {
+          "enum": [
+            "3.0",
+            "3.1"
+          ],
+          "description": "specs/v3.1/SPEC.md, `spec_version`: must be \"3.0\" or \"3.1\"."
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "extensions": {
+              "$ref": "#/$defs/StandardExtensions"
+            },
+            "character_book": {
+              "type": "object",
+              "properties": {
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "extensions": {
+                        "type": "object",
+                        "properties": {
+                          "localizations": {
+                            "$ref": "#/$defs/EntryLocalizations"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "StandardExtensions": {
+      "type": "object",
+      "description": "specs/v3.1/SPEC.md, Standard `extensions` keys. Every key is optional.",
+      "properties": {
+        "localizations": {
+          "type": "object",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: an object or undefined.",
+          "properties": {
+            "language": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+              "description": "specs/v3.1/SPEC.md, extensions.localizations: a BCP 47 tag (shape only)."
+            },
+            "locales": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/Localization"
+              },
+              "description": "specs/v3.1/SPEC.md, extensions.localizations: keys are BCP 47 tags, values Localization objects."
+            }
+          }
+        },
+        "asset_info": {
+          "type": "array",
+          "description": "specs/v3.1/SPEC.md, extensions.asset_info: an array of objects or undefined.",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "name"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "lang": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                "description": "specs/v3.1/SPEC.md, extensions.asset_info: a BCP 47 tag."
+              },
+              "variant_of": {
+                "type": "string"
+              }
+            },
+            "description": "specs/v3.1/SPEC.md, extensions.asset_info: each object has `type` and `name`."
+          }
+        },
+        "narration": {
+          "type": "object",
+          "description": "specs/v3.1/SPEC.md, extensions.narration.",
+          "properties": {
+            "person": {
+              "enum": [
+                "first",
+                "second",
+                "third"
+              ],
+              "description": "specs/v3.1/SPEC.md, extensions.narration: first, second or third."
+            },
+            "tense": {
+              "enum": [
+                "present",
+                "past"
+              ],
+              "description": "specs/v3.1/SPEC.md, extensions.narration: present or past."
+            }
+          }
+        },
+        "user_pov": {
+          "type": "object",
+          "description": "specs/v3.1/SPEC.md, extensions.user_pov.",
+          "properties": {
+            "genders": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "female",
+                  "male",
+                  "nonbinary"
+                ]
+              },
+              "description": "specs/v3.1/SPEC.md, extensions.user_pov: female, male or nonbinary."
+            },
+            "role": {
+              "type": "string",
+              "description": "specs/v3.1/SPEC.md, extensions.user_pov: a string."
+            }
+          }
+        },
+        "depth_prompt": {
+          "type": "object",
+          "required": [
+            "prompt"
+          ],
+          "description": "specs/v3.1/SPEC.md, extensions.depth_prompt: `prompt` is a string; `depth` a number; `role` system, user or assistant.",
+          "properties": {
+            "prompt": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "number"
+            },
+            "role": {
+              "enum": [
+                "system",
+                "user",
+                "assistant"
+              ]
+            }
+          }
+        },
+        "rating": {
+          "enum": [
+            "general",
+            "mature",
+            "adult"
+          ],
+          "description": "specs/v3.1/SPEC.md, extensions.rating."
+        },
+        "license": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "description": "specs/v3.1/SPEC.md, extensions.license: `id` an SPDX expression or LicenseRef- name; `url` an https link.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://"
+            }
+          }
+        },
+        "talkativeness": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?\\s*$"
+            }
+          ],
+          "description": "specs/v3.1/SPEC.md, extensions.talkativeness: a number or a string holding a number. The text says it is between 0 and 1 but also says how an out-of-range value is read, so the range is not enforced."
+        }
+      }
+    },
+    "Localization": {
+      "type": "object",
+      "description": "specs/v3.1/SPEC.md, extensions.localizations: one Localization.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `name`."
+        },
+        "nickname": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `nickname`."
+        },
+        "description": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `description`."
+        },
+        "personality": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `personality`."
+        },
+        "scenario": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `scenario`."
+        },
+        "first_mes": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `first_mes`."
+        },
+        "mes_example": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `mes_example`."
+        },
+        "system_prompt": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `system_prompt`."
+        },
+        "post_history_instructions": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `post_history_instructions`."
+        },
+        "creator_notes": {
+          "type": "string",
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translation of `creator_notes`."
+        },
+        "alternate_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translations by index."
+        },
+        "group_only_greetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: translations by index."
+        },
+        "meta": {
+          "type": "object",
+          "required": [
+            "origin"
+          ],
+          "properties": {
+            "origin": {
+              "enum": [
+                "author",
+                "machine",
+                "community"
+              ],
+              "description": "specs/v3.1/SPEC.md, extensions.localizations: who made the translation."
+            },
+            "translator": {
+              "type": "string",
+              "description": "specs/v3.1/SPEC.md, extensions.localizations: translator name."
+            },
+            "based_on": {
+              "type": "number"
+            }
+          },
+          "description": "specs/v3.1/SPEC.md, extensions.localizations: `origin` is required."
+        },
+        "user_pov": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string"
+            }
+          }
+        },
+        "depth_prompt": {
+          "type": "object",
+          "properties": {
+            "prompt": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "EntryLocalizations": {
+      "type": "object",
+      "description": "specs/v3.1/SPEC.md, extensions.localizations of an entry: keys are BCP 47 tags.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "specs/v3.1/SPEC.md, extensions.localizations of an entry: translation of `keys`."
+          },
+          "secondary_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "specs/v3.1/SPEC.md, extensions.localizations of an entry: translation of `secondary_keys`."
+          },
+          "content": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

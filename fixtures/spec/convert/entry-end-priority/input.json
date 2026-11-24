@@ -1,0 +1,83 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 0,
+          "keys": [
+            "weir"
+          ],
+          "content": "@@end\nAlone.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "position": "after_char"
+        },
+        {
+          "id": 1,
+          "keys": [
+            "weir"
+          ],
+          "content": "@@depth 3\n@@role user\n@@end\nLater @@end.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 2,
+          "keys": [
+            "weir"
+          ],
+          "content": "@@end\n@@depth 3\nEarlier @@end.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 3,
+          "keys": [
+            "weir"
+          ],
+          "content": "@@priority 7\nPriority from a decorator.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false
+        },
+        {
+          "id": 4,
+          "keys": [
+            "weir"
+          ],
+          "content": "@@priority 9\nBoth a field and a decorator.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 100,
+          "use_regex": false,
+          "priority": 3
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "scan_depth must be a number",
+  "section": "The character book",
+  "match": "'4' is not of type 'number'"
+}

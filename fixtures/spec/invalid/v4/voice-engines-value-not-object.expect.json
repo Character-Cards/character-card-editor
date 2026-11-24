@@ -1,0 +1,5 @@
+{
+  "reason": "each engine's settings are an object",
+  "section": "§5.6 Appearance and voice",
+  "match": "is not of type 'object'"
+}

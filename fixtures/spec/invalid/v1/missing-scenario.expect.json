@@ -1,0 +1,5 @@
+{
+  "reason": "scenario is required",
+  "section": "What it defines",
+  "match": "'scenario' is a required property"
+}

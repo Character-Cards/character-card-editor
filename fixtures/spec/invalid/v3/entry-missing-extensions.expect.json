@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs extensions",
+  "section": "`entries` Fields",
+  "match": "'extensions' is a required property"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "the V3 schema pins spec_version to 3.0; a 3.1 card belongs to the 3.1 schema",
+  "section": "`spec_version`",
+  "match": "'3.0' was expected"
+}

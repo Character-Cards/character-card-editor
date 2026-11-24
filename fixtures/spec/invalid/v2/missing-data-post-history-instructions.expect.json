@@ -1,0 +1,5 @@
+{
+  "reason": "data.post_history_instructions is required",
+  "section": "What it defines",
+  "match": "'post_history_instructions' is a required property"
+}

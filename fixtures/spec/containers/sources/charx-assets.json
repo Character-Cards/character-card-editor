@@ -1,0 +1,45 @@
+{
+ "kind": "charx",
+ "cards": {
+  "a": {
+   "spec": "chara_card_v3",
+   "spec_version": "3.0",
+   "data": {
+    "name": "Charx Assets",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {},
+    "assets": [
+     {
+      "type": "icon",
+      "uri": "embeded://assets/icon/images/main.png",
+      "name": "main",
+      "ext": "png"
+     },
+     {
+      "type": "other",
+      "uri": "embeded://assets/other/images/extra.png",
+      "name": "extra",
+      "ext": "png"
+     }
+    ],
+    "group_only_greetings": []
+   }
+  }
+ },
+ "card": "a",
+ "assets": [
+  "assets/icon/images/main.png",
+  "assets/other/images/extra.png"
+ ]
+}

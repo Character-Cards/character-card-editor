@@ -1,0 +1,6 @@
+{
+ "reads": "a",
+ "via": "ccv3",
+ "why": "The only card chunk is ccv3; §4.2 says a file without a ccv4 chunk with a ccv3 chunk is read as a V3 card (converted, §13).",
+ "basis": "spec"
+}

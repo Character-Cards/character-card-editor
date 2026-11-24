@@ -1,0 +1,5 @@
+{
+  "reason": "data.extensions is required",
+  "section": "What it defines",
+  "match": "'extensions' is a required property"
+}

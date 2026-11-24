@@ -1,0 +1,57 @@
+{
+ "kind": "png",
+ "cards": {
+  "first": {
+   "spec": "chara_card_v2",
+   "spec_version": "2.0",
+   "data": {
+    "name": "First Chara",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {}
+   }
+  },
+  "second": {
+   "spec": "chara_card_v2",
+   "spec_version": "2.0",
+   "data": {
+    "name": "Second Chara",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {}
+   }
+  }
+ },
+ "chunks": [
+  {
+   "keyword": "chara",
+   "card": "first",
+   "compressed": false
+  },
+  {
+   "keyword": "chara",
+   "card": "second",
+   "compressed": false
+  }
+ ]
+}

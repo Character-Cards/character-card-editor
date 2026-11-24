@@ -1,0 +1,5 @@
+{
+  "reason": "find is written /pattern/flags",
+  "section": "§11.3 Patterns and replacements",
+  "match": "does not match '^/[\\\\s\\\\S]+/[a-z]*$'"
+}

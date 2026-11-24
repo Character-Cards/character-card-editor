@@ -1,0 +1,5 @@
+{
+  "reason": "description must be a string",
+  "section": "What it defines",
+  "match": "12 is not of type 'string'"
+}

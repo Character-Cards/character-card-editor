@@ -1,0 +1,5 @@
+{
+  "reason": "data is required",
+  "section": "CharacterCard Object",
+  "match": "'data' is a required property"
+}

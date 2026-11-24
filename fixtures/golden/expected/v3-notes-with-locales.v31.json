@@ -1,10 +1,8 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
   "data": {
-    "alternate_greetings": [],
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
+    "name": "Notes2",
     "extensions": {
       "localizations": {
         "locales": {
@@ -14,16 +12,18 @@
         }
       }
     },
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Notes2",
+    "creator": "",
+    "character_version": "",
+    "description": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": []
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "tags": [],
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

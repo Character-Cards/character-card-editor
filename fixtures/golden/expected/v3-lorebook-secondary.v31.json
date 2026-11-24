@@ -1,92 +1,92 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
   "data": {
-    "alternate_greetings": [],
+    "name": "Second",
     "character_book": {
       "entries": [
         {
+          "keys": [
+            "k"
+          ],
           "content": "@@additional_keys tower\\, old,back\\\\slash\n\nx",
-          "enabled": true,
           "extensions": {},
-          "id": "entry-1",
+          "use_regex": false,
+          "enabled": true,
           "insertion_order": 0,
+          "id": "entry-1"
+        },
+        {
           "keys": [
             "k"
           ],
-          "use_regex": false
-        },
-        {
           "content": "@@additional_keys a,b\n\ny",
-          "enabled": true,
           "extensions": {},
-          "id": "entry-2",
+          "use_regex": false,
+          "enabled": true,
           "insertion_order": 0,
+          "id": "entry-2"
+        },
+        {
           "keys": [
             "k"
           ],
-          "use_regex": false
-        },
-        {
           "content": "z",
-          "enabled": true,
           "extensions": {},
-          "id": "entry-3",
+          "use_regex": false,
+          "enabled": true,
           "insertion_order": 0,
-          "keys": [
-            "k"
-          ],
-          "use_regex": false
+          "id": "entry-3"
         },
         {
-          "content": "r",
-          "enabled": true,
-          "extensions": {},
-          "id": "entry-4",
-          "insertion_order": 0,
           "keys": [
             "/k/"
           ],
-          "use_regex": true
+          "content": "r",
+          "use_regex": true,
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 0,
+          "id": "entry-4"
         },
         {
+          "keys": [
+            "k"
+          ],
           "content": "@@additional_keys first\n@@additional_keys z\n\nbody",
-          "enabled": true,
           "extensions": {},
-          "id": "entry-5",
+          "use_regex": false,
+          "enabled": true,
           "insertion_order": 0,
-          "keys": [
-            "k"
-          ],
-          "use_regex": false
+          "id": "entry-5"
         },
         {
-          "content": "e",
-          "enabled": true,
-          "extensions": {},
-          "id": "entry-6",
-          "insertion_order": 0,
           "keys": [
             "k"
           ],
-          "use_regex": false
+          "content": "e",
+          "extensions": {},
+          "use_regex": false,
+          "enabled": true,
+          "insertion_order": 0,
+          "id": "entry-6"
         }
       ],
       "extensions": {}
     },
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
     "extensions": {},
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Second",
+    "creator": "",
+    "character_version": "",
+    "description": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": []
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "tags": [],
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Character Card V1",
+  "description": "A V1 card: six text fields at the top level (specs/v1/README.md, What it defines). Unknown fields are allowed.",
+  "type": "object",
+  "required": [
+    "name",
+    "description",
+    "personality",
+    "scenario",
+    "first_mes",
+    "mes_example"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: the character's name. Present on every card; empty is the empty string, never null or missing."
+    },
+    "description": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: free-text portrait of the character. Present on every card; empty is the empty string, never null or missing."
+    },
+    "personality": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: brief summary of temperament. Present on every card; empty is the empty string, never null or missing."
+    },
+    "scenario": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: the situation the conversation starts in. Present on every card; empty is the empty string, never null or missing."
+    },
+    "first_mes": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: the character's opening message. Present on every card; empty is the empty string, never null or missing."
+    },
+    "mes_example": {
+      "type": "string",
+      "description": "specs/v1/README.md, What it defines: sample dialogue showing the character's voice. Present on every card; empty is the empty string, never null or missing."
+    }
+  }
+}

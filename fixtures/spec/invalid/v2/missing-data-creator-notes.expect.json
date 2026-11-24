@@ -1,0 +1,5 @@
+{
+  "reason": "data.creator_notes is required",
+  "section": "What it defines",
+  "match": "'creator_notes' is a required property"
+}

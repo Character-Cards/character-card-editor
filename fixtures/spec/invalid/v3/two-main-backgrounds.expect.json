@@ -1,0 +1,5 @@
+{
+  "reason": "at most one main background",
+  "section": "`assets` (name)",
+  "match": "Too many items match the given schema"
+}

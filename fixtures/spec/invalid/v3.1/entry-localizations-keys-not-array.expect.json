@@ -1,0 +1,5 @@
+{
+  "reason": "translated keys are an array",
+  "section": "`extensions.localizations` of an entry",
+  "match": "is not of type 'array'"
+}

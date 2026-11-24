@@ -1,0 +1,5 @@
+{
+  "reason": "depth is a number",
+  "section": "`extensions.depth_prompt`",
+  "match": "'4' is not of type 'number'"
+}

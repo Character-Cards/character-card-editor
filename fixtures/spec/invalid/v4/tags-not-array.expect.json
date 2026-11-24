@@ -1,0 +1,5 @@
+{
+  "reason": "tags is an array",
+  "section": "§5.1 Identity",
+  "match": "is not of type 'array'"
+}

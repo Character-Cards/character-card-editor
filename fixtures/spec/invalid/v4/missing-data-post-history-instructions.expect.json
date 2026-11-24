@@ -1,0 +1,5 @@
+{
+  "reason": "data.post_history_instructions is required",
+  "section": "§5 The card object",
+  "match": "'post_history_instructions' is a required property"
+}

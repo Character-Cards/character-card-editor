@@ -1,0 +1,5 @@
+{
+  "reason": "name must be a string",
+  "section": "What it defines",
+  "match": "7 is not of type 'string'"
+}

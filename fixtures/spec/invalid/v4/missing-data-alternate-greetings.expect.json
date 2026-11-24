@@ -1,0 +1,5 @@
+{
+  "reason": "data.alternate_greetings is required",
+  "section": "§5 The card object",
+  "match": "'alternate_greetings' is a required property"
+}

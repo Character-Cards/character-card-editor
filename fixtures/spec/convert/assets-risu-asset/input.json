@@ -1,0 +1,60 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {
+      "asset_info": [
+        {
+          "type": "x-risu-asset",
+          "name": "lantern",
+          "lang": "en"
+        },
+        {
+          "type": "x-risu-asset",
+          "name": "lantern-ja",
+          "lang": "ja",
+          "variant_of": "lantern"
+        },
+        {
+          "type": "emotion",
+          "name": "happy",
+          "lang": "en"
+        }
+      ]
+    },
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png"
+      },
+      {
+        "type": "x-risu-asset",
+        "uri": "embeded://assets/other/images/lantern.png",
+        "name": "lantern",
+        "ext": "png"
+      },
+      {
+        "type": "x-risu-asset",
+        "uri": "embeded://assets/other/images/lantern-ja.png",
+        "name": "lantern-ja",
+        "ext": "png"
+      }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+{
+ "kind": "png",
+ "cards": {
+  "v2": {
+   "spec": "chara_card_v2",
+   "spec_version": "2.0",
+   "data": {
+    "name": "Chara Copy",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {}
+   }
+  },
+  "v3": {
+   "spec": "chara_card_v3",
+   "spec_version": "3.0",
+   "data": {
+    "name": "Ccv3 Copy",
+    "description": "A synthetic card",
+    "personality": "Calm.",
+    "scenario": "A test.",
+    "first_mes": "Hello.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "fixtures",
+    "character_version": "1",
+    "extensions": {},
+    "group_only_greetings": []
+   }
+  }
+ },
+ "chunks": [
+  {
+   "keyword": "chara",
+   "card": "v2",
+   "compressed": false
+  },
+  {
+   "keyword": "ccv3",
+   "card": "v3",
+   "compressed": false
+  }
+ ]
+}

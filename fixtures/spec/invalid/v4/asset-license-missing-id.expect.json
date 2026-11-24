@@ -1,0 +1,5 @@
+{
+  "reason": "license needs id",
+  "section": "§7.8 About the asset",
+  "match": "'id' is a required property"
+}

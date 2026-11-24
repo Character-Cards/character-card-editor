@@ -1,0 +1,6 @@
+{
+ "reads": "v4",
+ "via": "ccv4",
+ "why": "A V4 reader that finds a ccv4 chunk uses it and ignores every other card in the file (§4.2, A V3 card in the same file), whatever the chunk order.",
+ "basis": "spec"
+}

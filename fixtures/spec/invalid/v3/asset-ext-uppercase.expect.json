@@ -1,0 +1,5 @@
+{
+  "reason": "ext is lowercase",
+  "section": "`assets`",
+  "match": "does not match '^[^.A-Z]+$'"
+}

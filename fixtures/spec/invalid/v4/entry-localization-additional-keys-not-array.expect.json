@@ -1,0 +1,5 @@
+{
+  "reason": "translated additional_keys is an array",
+  "section": "§8.6 Languages",
+  "match": "is not of type 'array'"
+}

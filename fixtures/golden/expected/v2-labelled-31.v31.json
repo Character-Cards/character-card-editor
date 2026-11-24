@@ -1,28 +1,28 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
   "data": {
-    "alternate_greetings": [],
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
+    "name": "Relabelled",
+    "tags": [
+      "nsfw"
+    ],
     "extensions": {
       "narration": {
         "person": "third"
       },
       "rating": "adult"
     },
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Relabelled",
+    "creator": "",
+    "character_version": "",
+    "description": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": [
-      "nsfw"
-    ]
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

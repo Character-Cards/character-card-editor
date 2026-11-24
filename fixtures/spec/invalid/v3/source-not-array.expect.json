@@ -1,0 +1,5 @@
+{
+  "reason": "source is an array of strings",
+  "section": "`source`",
+  "match": "is not of type 'array'"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "an asset needs name",
+  "section": "`assets`",
+  "match": "'name' is a required property"
+}

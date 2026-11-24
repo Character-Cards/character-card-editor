@@ -1,0 +1,5 @@
+{
+  "reason": "data.mes_example is required",
+  "section": "§5 The card object",
+  "match": "'mes_example' is a required property"
+}

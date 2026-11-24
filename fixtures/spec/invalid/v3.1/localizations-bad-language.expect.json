@@ -1,0 +1,5 @@
+{
+  "reason": "language is a BCP 47 tag",
+  "section": "`extensions.localizations`",
+  "match": "does not match '^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$'"
+}

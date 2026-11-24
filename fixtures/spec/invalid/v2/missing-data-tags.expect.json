@@ -1,0 +1,5 @@
+{
+  "reason": "data.tags is required",
+  "section": "What it defines",
+  "match": "'tags' is a required property"
+}

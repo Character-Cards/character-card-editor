@@ -1,0 +1,5 @@
+{
+  "reason": "data.creator_notes is required",
+  "section": "§5 The card object",
+  "match": "'creator_notes' is a required property"
+}

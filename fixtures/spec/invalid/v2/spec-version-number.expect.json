@@ -1,0 +1,5 @@
+{
+  "reason": "spec_version is the string 2.0, not a number",
+  "section": "What it defines",
+  "match": "'2.0' was expected"
+}

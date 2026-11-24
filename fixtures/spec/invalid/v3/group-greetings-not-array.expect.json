@@ -1,0 +1,5 @@
+{
+  "reason": "group_only_greetings is an array of strings",
+  "section": "`group_only_greetings`",
+  "match": "is not of type 'array'"
+}

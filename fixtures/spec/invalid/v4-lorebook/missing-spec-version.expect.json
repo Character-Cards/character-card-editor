@@ -1,0 +1,5 @@
+{
+  "reason": "spec_version is required",
+  "section": "§3.2 `spec_version`",
+  "match": "'spec_version' is a required property"
+}

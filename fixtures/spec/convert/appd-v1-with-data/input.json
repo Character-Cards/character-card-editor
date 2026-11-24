@@ -1,0 +1,26 @@
+{
+  "name": "Ilsabet Fenwick",
+  "description": "An older description.",
+  "personality": "Quick to laugh.",
+  "scenario": "A knock at the door.",
+  "first_mes": "Come in.",
+  "mes_example": "",
+  "data": {
+    "name": "Ilsabet Fenwick",
+    "description": "Keeper of the Greywater lock cottage.",
+    "personality": "Quick to laugh.",
+    "scenario": "A knock at the door.",
+    "first_mes": "Come in.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [
+      "cosy"
+    ],
+    "creator": "Fixture Author",
+    "character_version": "3",
+    "extensions": {}
+  }
+}

@@ -1,67 +1,67 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
   "data": {
-    "alternate_greetings": [],
+    "name": "StRisu",
     "character_book": {
       "entries": [
         {
-          "content": "The gate",
-          "enabled": true,
-          "extensions": {
-            "depth": 3,
-            "display_index": 2,
-            "excludeRecursion": true,
-            "group": "g1",
-            "position": 4,
-            "probability": 80,
-            "role": 0,
-            "selectiveLogic": 1,
-            "sticky": 2,
-            "useProbability": true
-          },
-          "id": "entry-1",
-          "insertion_order": 0,
           "keys": [
             "gate"
           ],
-          "use_regex": false
+          "content": "The gate",
+          "extensions": {
+            "position": 4,
+            "depth": 3,
+            "selectiveLogic": 1,
+            "role": 0,
+            "probability": 80,
+            "useProbability": true,
+            "display_index": 2,
+            "excludeRecursion": true,
+            "group": "g1",
+            "sticky": 2
+          },
+          "use_regex": false,
+          "enabled": true,
+          "insertion_order": 0,
+          "id": "entry-1"
         }
       ],
       "extensions": {
         "risu_fullWordMatching": true
       }
     },
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
     "extensions": {
-      "fav": true,
       "risuai": {
         "customScripts": [
           {
-            "ableFlag": true,
             "comment": "s",
-            "flag": "g",
             "in": "a",
             "out": "b",
-            "type": "editinput"
+            "type": "editinput",
+            "flag": "g",
+            "ableFlag": true
           }
         ],
         "defaultVariables": "mood=happy\nlevel=1",
         "utilityBot": false
       },
-      "world": "w"
+      "world": "w",
+      "fav": true
     },
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "StRisu",
+    "creator": "",
+    "character_version": "",
+    "description": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": []
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "tags": [],
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

@@ -1,0 +1,5 @@
+{
+  "reason": "values are strings",
+  "section": "`creator_notes_multilingual`",
+  "match": "3 is not of type 'string'"
+}

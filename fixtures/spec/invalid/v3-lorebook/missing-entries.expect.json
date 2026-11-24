@@ -1,0 +1,5 @@
+{
+  "reason": "a lorebook needs entries",
+  "section": "Lorebook Fields",
+  "match": "'entries' is a required property"
+}

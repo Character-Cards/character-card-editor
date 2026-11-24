@@ -1,0 +1,5 @@
+{
+  "reason": "a hash in a base_hashes array is 16 lowercase hex characters or empty",
+  "section": "§6.5 Who made a translation, and from what",
+  "match": "is not valid under any of the given schemas"
+}

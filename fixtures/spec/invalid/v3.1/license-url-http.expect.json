@@ -1,0 +1,5 @@
+{
+  "reason": "license url is an https link",
+  "section": "`extensions.license`",
+  "match": "does not match '^https://'"
+}

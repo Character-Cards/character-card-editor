@@ -1,0 +1,5 @@
+{
+  "reason": "depth_prompt needs prompt",
+  "section": "`extensions.depth_prompt`",
+  "match": "'prompt' is a required property"
+}

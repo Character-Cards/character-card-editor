@@ -1,0 +1,5 @@
+{
+  "reason": "a card is a JSON object",
+  "section": "What it defines",
+  "match": "is not of type 'object'"
+}

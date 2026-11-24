@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs enabled",
+  "section": "§8.2 The entry",
+  "match": "'enabled' is a required property"
+}

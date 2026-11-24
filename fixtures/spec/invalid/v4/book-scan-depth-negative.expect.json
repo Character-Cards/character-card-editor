@@ -1,0 +1,5 @@
+{
+  "reason": "scan_depth is not negative",
+  "section": "§8.1 The book",
+  "match": "is less than the minimum of 0"
+}

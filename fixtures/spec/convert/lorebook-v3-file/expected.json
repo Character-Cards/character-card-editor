@@ -1,0 +1,36 @@
+{
+  "spec": "lorebook_v4",
+  "spec_version": "4.0",
+  "data": {
+    "extensions": {},
+    "entries": [
+      {
+        "id": 0,
+        "keys": [
+          "quay"
+        ],
+        "content": "@@position before_char\nThe quay is old stone.",
+        "extensions": {},
+        "enabled": true,
+        "insertion_order": 100,
+        "use_regex": false
+      },
+      {
+        "keys": [
+          "lock"
+        ],
+        "content": "@@depth 0\n@@exclude_keys night\nThe lock keeper sleeps by day.",
+        "extensions": {
+          "selectiveLogic": 2
+        },
+        "enabled": true,
+        "insertion_order": 100,
+        "use_regex": false,
+        "id": 1
+      }
+    ],
+    "name": "Greywater gazetteer",
+    "description": "Places in the river town.",
+    "scan_depth": 4
+  }
+}

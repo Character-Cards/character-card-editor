@@ -1,0 +1,5 @@
+{
+  "reason": "keys is an array",
+  "section": "§8.2 The entry",
+  "match": "is not of type 'array'"
+}

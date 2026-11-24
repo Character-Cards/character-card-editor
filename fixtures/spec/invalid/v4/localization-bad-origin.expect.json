@@ -1,0 +1,5 @@
+{
+  "reason": "origin is author, machine or community",
+  "section": "§6.5 Who made a translation, and from what",
+  "match": "is not one of ['author', 'machine', 'community']"
+}

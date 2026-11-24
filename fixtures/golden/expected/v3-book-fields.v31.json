@@ -1,40 +1,40 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
   "data": {
-    "alternate_greetings": [],
+    "name": "Book",
     "character_book": {
       "description": "Book",
+      "token_budget": 500,
+      "recursive_scanning": false,
+      "extensions": {},
       "entries": [
         {
-          "content": "a",
-          "enabled": true,
-          "extensions": {},
-          "id": "entry-1",
-          "insertion_order": 0,
           "keys": [
             "a"
           ],
-          "use_regex": false
+          "content": "a",
+          "insertion_order": 0,
+          "extensions": {},
+          "use_regex": false,
+          "enabled": true,
+          "id": "entry-1"
         }
-      ],
-      "extensions": {},
-      "recursive_scanning": false,
-      "token_budget": 500
+      ]
     },
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "",
     "extensions": {},
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Book",
+    "creator": "",
+    "character_version": "",
+    "description": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": []
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "tags": [],
+    "alternate_greetings": [],
+    "group_only_greetings": []
+  }
 }

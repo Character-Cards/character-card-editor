@@ -1,0 +1,5 @@
+{
+  "reason": "rating is general, mature or adult",
+  "section": "§7.8 About the asset",
+  "match": "is not one of ['general', 'mature', 'adult']"
+}

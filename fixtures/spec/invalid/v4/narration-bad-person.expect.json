@@ -1,0 +1,5 @@
+{
+  "reason": "person is first, second or third",
+  "section": "§5.5 Style and behaviour",
+  "match": "is not one of ['first', 'second', 'third']"
+}

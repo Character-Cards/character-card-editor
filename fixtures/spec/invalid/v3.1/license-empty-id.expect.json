@@ -1,0 +1,5 @@
+{
+  "reason": "license id is not empty",
+  "section": "`extensions.license`",
+  "match": "should be non-empty"
+}

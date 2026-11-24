@@ -1,0 +1,5 @@
+{
+  "reason": "token_budget is a number",
+  "section": "Lorebook Fields",
+  "match": "is not of type 'number'"
+}

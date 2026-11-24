@@ -1,0 +1,36 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Test Character",
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "",
+    "character_version": "",
+    "extensions": {},
+    "group_only_greetings": [],
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "keys": [
+            "lamp"
+          ],
+          "content": "The lamp has burned for a century.",
+          "extensions": {},
+          "enabled": true,
+          "insertion_order": 0,
+          "use_regex": false
+        }
+      ]
+    }
+  }
+}

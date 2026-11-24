@@ -1,0 +1,5 @@
+{
+  "reason": "a base hash is lowercase hex",
+  "section": "§6.5 Who made a translation, and from what",
+  "match": "is not valid under any of the given schemas"
+}

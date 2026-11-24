@@ -1,0 +1,9 @@
+[
+  {"pointer": "/data/character_book/entries/0/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/1/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/10/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/11/extensions/position", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/12/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/13/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/14/position", "kind": "dropped", "rule": "§13.4 step 3"}
+]

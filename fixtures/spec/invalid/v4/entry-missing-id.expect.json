@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs id",
+  "section": "§8.2 The entry",
+  "match": "'id' is a required property"
+}

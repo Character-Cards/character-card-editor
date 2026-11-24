@@ -1,0 +1,5 @@
+{
+  "reason": "spec must be chara_card_v2",
+  "section": "What it defines",
+  "match": "'chara_card_v2' was expected"
+}

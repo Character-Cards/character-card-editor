@@ -1,0 +1,5 @@
+{
+  "reason": "assets is an array",
+  "section": "§7.1 The list",
+  "match": "is not of type 'array'"
+}

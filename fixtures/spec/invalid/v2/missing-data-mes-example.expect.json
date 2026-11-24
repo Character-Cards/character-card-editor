@@ -1,0 +1,5 @@
+{
+  "reason": "data.mes_example is required",
+  "section": "What it defines",
+  "match": "'mes_example' is a required property"
+}

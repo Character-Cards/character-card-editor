@@ -1,0 +1,5 @@
+{
+  "reason": "insertion_order must be a number",
+  "section": "The character book",
+  "match": "'0' is not of type 'number'"
+}

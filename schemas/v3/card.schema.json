@@ -1,0 +1,388 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Character Card V3",
+  "description": "A V3 card (specs/v3/SPEC_V3.md). Unknown fields are allowed everywhere. Behavioural MUSTs, and the shape of an embedded-asset path, are not expressible here.",
+  "allOf": [
+    {
+      "$ref": "#/$defs/Card"
+    },
+    {
+      "properties": {
+        "spec_version": {
+          "const": "3.0",
+          "description": "specs/v3/SPEC_V3.md, `spec_version`: must be 3.0."
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Lorebook": {
+      "type": "object",
+      "description": "specs/v3/SPEC_V3.md, Lorebook Fields: a lorebook.",
+      "required": [
+        "extensions",
+        "entries"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: a label."
+        },
+        "description": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: a note."
+        },
+        "scan_depth": {
+          "type": "number",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: how many recent messages are searched."
+        },
+        "token_budget": {
+          "type": "number",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: cap on inserted text."
+        },
+        "recursive_scanning": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: whether inserted text can trigger more entries."
+        },
+        "extensions": {
+          "type": "object",
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: open space for any JSON. Required."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Entry"
+          },
+          "description": "specs/v3/SPEC_V3.md, Lorebook Fields: the entries. Required; may be empty."
+        }
+      }
+    },
+    "Entry": {
+      "type": "object",
+      "required": [
+        "keys",
+        "content",
+        "extensions",
+        "enabled",
+        "insertion_order",
+        "use_regex"
+      ],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: words that trigger the entry."
+        },
+        "content": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: text inserted when the entry triggers."
+        },
+        "extensions": {
+          "type": "object",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: open space for any JSON."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: whether the entry is active."
+        },
+        "insertion_order": {
+          "type": "number",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: order among inserted entries; lower goes earlier."
+        },
+        "case_sensitive": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: whether key matching respects case."
+        },
+        "name": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: a label, not used in the prompt."
+        },
+        "priority": {
+          "type": "number",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: when the budget runs out, lower is dropped first."
+        },
+        "id": {
+          "type": [
+            "string",
+            "number"
+          ],
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields (`id`): an identifier, a string or a number."
+        },
+        "comment": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: a note, not used in the prompt."
+        },
+        "selective": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: when true, a key and a secondary key are both needed."
+        },
+        "secondary_keys": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "An array of strings."
+            },
+            {
+              "type": "string",
+              "description": "One string of values separated by commas."
+            }
+          ],
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields (`secondary_keys`): V3's text says one comma-separated string and its interface says an array; both are accepted (specs/v4/SPEC.md 13.4 reads both)."
+        },
+        "constant": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: when true, the entry is always inserted."
+        },
+        "position": {
+          "enum": [
+            "before_char",
+            "after_char"
+          ],
+          "description": "specs/v3/SPEC_V3.md, `entries` Fields: placement relative to the character's own definition."
+        },
+        "use_regex": {
+          "type": "boolean",
+          "description": "specs/v3/SPEC_V3.md, `use_regex`: keys are regular expressions when true. Required in V3."
+        }
+      }
+    },
+    "Asset": {
+      "type": "object",
+      "required": [
+        "type",
+        "uri",
+        "name",
+        "ext"
+      ],
+      "description": "specs/v3/SPEC_V3.md, `assets`: one asset.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `assets`: the kind of asset (icon, background, user_icon, emotion, or an x_ type)."
+        },
+        "uri": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `assets`: an HTTP or HTTPS URL, a base64 data URL, an embedded-asset path, or `ccdefault:`."
+        },
+        "name": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `assets`: identifies the asset."
+        },
+        "ext": {
+          "type": "string",
+          "pattern": "^[^.A-Z]+$",
+          "description": "specs/v3/SPEC_V3.md, `assets`: file extension in lowercase, without the dot; may be `unknown`."
+        }
+      }
+    },
+    "Card": {
+      "type": "object",
+      "required": [
+        "spec",
+        "spec_version",
+        "data"
+      ],
+      "properties": {
+        "spec": {
+          "const": "chara_card_v3",
+          "description": "specs/v3/SPEC_V3.md, `spec`."
+        },
+        "spec_version": {
+          "type": "string",
+          "description": "specs/v3/SPEC_V3.md, `spec_version`: a string. The top-level schema pins it to 3.0; specs/v3.1/SPEC.md, `spec_version` allows 3.1."
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "name",
+            "description",
+            "personality",
+            "scenario",
+            "first_mes",
+            "mes_example",
+            "creator_notes",
+            "system_prompt",
+            "post_history_instructions",
+            "alternate_greetings",
+            "tags",
+            "creator",
+            "character_version",
+            "extensions",
+            "group_only_greetings"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): the character's name."
+            },
+            "description": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): free-text portrait of the character."
+            },
+            "personality": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): brief summary of temperament."
+            },
+            "scenario": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): the situation the conversation starts in."
+            },
+            "first_mes": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): the character's opening message."
+            },
+            "mes_example": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): sample dialogue showing the character's voice."
+            },
+            "creator_notes": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): author's note to readers."
+            },
+            "system_prompt": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): stands in for the front end's system prompt; may hold {{original}}."
+            },
+            "post_history_instructions": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): text after the chat history; may hold {{original}}."
+            },
+            "alternate_greetings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): extra opening messages."
+            },
+            "character_book": {
+              "$ref": "#/$defs/Lorebook",
+              "description": "specs/v3/SPEC_V3.md, `character_book`: a Lorebook object or undefined."
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): free labels."
+            },
+            "creator": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): who made the card."
+            },
+            "character_version": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): the author's version label."
+            },
+            "extensions": {
+              "type": "object",
+              "description": "specs/v3/SPEC_V3.md, CharacterCard Object (fields from V2): open space for any JSON."
+            },
+            "nickname": {
+              "type": "string",
+              "description": "specs/v3/SPEC_V3.md, `nickname`: a string or undefined."
+            },
+            "creator_notes_multilingual": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[a-z]{2}$"
+              },
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "specs/v3/SPEC_V3.md, `creator_notes_multilingual`: keys are ISO 639-1 codes without region, values are strings."
+            },
+            "source": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "specs/v3/SPEC_V3.md, `source`: an array of strings or undefined."
+            },
+            "assets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Asset"
+              },
+              "description": "specs/v3/SPEC_V3.md, `assets`: an array of objects or undefined. specs/v3/SPEC_V3.md, `assets` (name): with more than one `icon` asset, exactly one has the name `main`; there is at most one `main` `background`.",
+              "if": {
+                "contains": {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "icon"
+                    }
+                  }
+                },
+                "minContains": 2
+              },
+              "then": {
+                "contains": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "name"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "icon"
+                    },
+                    "name": {
+                      "const": "main"
+                    }
+                  }
+                },
+                "minContains": 1,
+                "maxContains": 1
+              },
+              "allOf": [
+                {
+                  "minContains": 0,
+                  "maxContains": 1,
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "name"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "background"
+                      },
+                      "name": {
+                        "const": "main"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "group_only_greetings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "specs/v3/SPEC_V3.md, `group_only_greetings`: an array of strings; must be present, may be empty."
+            },
+            "creation_date": {
+              "type": "number",
+              "description": "specs/v3/SPEC_V3.md, `creation_date`: a number (Unix seconds, UTC) or undefined."
+            },
+            "modification_date": {
+              "type": "number",
+              "description": "specs/v3/SPEC_V3.md, `modification_date`: a number (Unix seconds, UTC) or undefined."
+            }
+          }
+        }
+      },
+      "description": "The shape of a V3 card, with spec_version left open so that 3.1 can reuse it (specs/v3/SPEC_V3.md, CharacterCard Object)."
+    }
+  }
+}

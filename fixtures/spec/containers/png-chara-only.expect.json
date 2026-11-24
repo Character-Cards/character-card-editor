@@ -1,0 +1,6 @@
+{
+ "reads": "a",
+ "via": "chara",
+ "why": "The only card chunk in the file is a tEXt chunk with keyword chara; §4.2 lets a reader that finds no ccv4 or ccv3 chunk read a chara chunk (V2 card, Appendix D).",
+ "basis": "inferred"
+}

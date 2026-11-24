@@ -1,0 +1,6 @@
+{
+ "reads": "a",
+ "via": "card.json",
+ "why": "A CHARX archive with card.json and no card_v4.json is a V3 file (§4.3); the card is read from card.json and its two assets are named by embeded:// URIs.",
+ "basis": "spec"
+}

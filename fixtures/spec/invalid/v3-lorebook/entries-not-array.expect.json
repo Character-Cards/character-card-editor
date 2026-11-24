@@ -1,0 +1,5 @@
+{
+  "reason": "entries is an array",
+  "section": "Lorebook Fields",
+  "match": "is not of type 'array'"
+}

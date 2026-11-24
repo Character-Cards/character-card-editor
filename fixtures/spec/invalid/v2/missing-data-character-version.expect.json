@@ -1,0 +1,5 @@
+{
+  "reason": "data.character_version is required",
+  "section": "What it defines",
+  "match": "'character_version' is a required property"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "position is before_char or after_char",
+  "section": "The character book",
+  "match": "is not one of ['before_char', 'after_char']"
+}

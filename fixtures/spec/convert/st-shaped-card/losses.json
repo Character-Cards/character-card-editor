@@ -1,0 +1,8 @@
+[
+  {"pointer": "/data/character_book/entries/0/position", "kind": "dropped", "rule": "§13.4 step 3"},
+  {"pointer": "/data/character_book/entries/3/extensions/probability", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/3/extensions/useProbability", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/4/extensions/delay", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/4/extensions/exclude_recursion", "kind": "kept", "rule": "§13.4 step 6"},
+  {"pointer": "/data/character_book/entries/4/extensions/prevent_recursion", "kind": "kept", "rule": "§13.4 step 6"}
+]

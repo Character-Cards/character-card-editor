@@ -1,0 +1,5 @@
+{
+  "reason": "spec must be lorebook_v3",
+  "section": "Lorebook Fields",
+  "match": "'lorebook_v3' was expected"
+}

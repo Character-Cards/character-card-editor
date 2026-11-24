@@ -1,0 +1,5 @@
+{
+  "reason": "role is system, user or assistant",
+  "section": "§5.2 Text for the prompt",
+  "match": "is not one of ['system', 'user', 'assistant']"
+}

@@ -1,0 +1,5 @@
+{
+  "reason": "an entry needs keys",
+  "section": "`entries` Fields",
+  "match": "'keys' is a required property"
+}

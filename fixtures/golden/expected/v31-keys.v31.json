@@ -1,84 +1,78 @@
 {
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
   "data": {
+    "name": "Locale",
+    "description": "{{char}} waves",
+    "tags": [
+      "female pov"
+    ],
     "alternate_greetings": [
       "Hi",
       "Hello"
     ],
     "assets": [
       {
-        "ext": "png",
-        "name": "main",
         "type": "icon",
-        "uri": "ccdefault:"
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png"
       }
     ],
-    "character_version": "",
-    "creator": "",
-    "creator_notes": "",
-    "description": "{{char}} waves",
     "extensions": {
-      "asset_info": [
-        {
-          "lang": "en",
-          "name": "main",
-          "type": "icon"
-        }
-      ],
-      "depth_prompt": {
-        "depth": 4,
-        "prompt": "Stay {{char}}."
-      },
-      "license": {
-        "id": "CC-BY-4.0"
+      "myapp": {
+        "keep": true
       },
       "localizations": {
         "language": "en-GB",
         "locales": {
           "fr": {
+            "description": "{{char}} salue",
             "alternate_greetings": [
               "",
               "Salut"
             ],
-            "description": "{{char}} salue",
             "meta": {
-              "base_hashes": {
-                "alternate_greetings": [
-                  "",
-                  "0123456789abcdef"
-                ]
-              },
               "origin": "author"
             }
           }
         }
       },
-      "myapp": {
-        "keep": true
-      },
       "narration": {
         "person": "second",
         "tense": "present"
       },
-      "rating": "mature",
-      "talkativeness": 0.7,
       "user_pov": {
         "genders": [
           "female"
         ]
-      }
+      },
+      "depth_prompt": {
+        "prompt": "Stay {{char}}.",
+        "depth": 4
+      },
+      "rating": "mature",
+      "license": {
+        "id": "CC-BY-4.0"
+      },
+      "talkativeness": 0.7,
+      "asset_info": [
+        {
+          "type": "icon",
+          "name": "main",
+          "lang": "en"
+        }
+      ]
     },
-    "first_mes": "",
-    "group_only_greetings": [],
-    "mes_example": "",
-    "name": "Locale",
+    "creator": "",
+    "character_version": "",
     "personality": "",
-    "post_history_instructions": "",
     "scenario": "",
+    "mes_example": "",
     "system_prompt": "",
-    "tags": [
-      "female pov"
-    ]
-  },
-  "spec": "chara_card_v3",
-  "spec_version": "3.1"
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "group_only_greetings": []
+  }
 }

@@ -1,0 +1,5 @@
+{
+  "reason": "data is required",
+  "section": "§8 Lorebook",
+  "match": "'data' is a required property"
+}

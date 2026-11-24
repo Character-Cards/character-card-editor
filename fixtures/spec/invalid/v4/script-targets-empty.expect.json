@@ -1,0 +1,5 @@
+{
+  "reason": "targets has at least one item",
+  "section": "§11.2 Targets and modes",
+  "match": "should be non-empty"
+}

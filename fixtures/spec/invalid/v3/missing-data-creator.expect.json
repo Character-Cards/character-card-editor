@@ -1,0 +1,5 @@
+{
+  "reason": "data.creator is required",
+  "section": "CharacterCard Object",
+  "match": "'creator' is a required property"
+}

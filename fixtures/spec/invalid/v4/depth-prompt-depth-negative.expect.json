@@ -1,0 +1,5 @@
+{
+  "reason": "depth is not negative",
+  "section": "§5.2 Text for the prompt",
+  "match": "is less than the minimum of 0"
+}

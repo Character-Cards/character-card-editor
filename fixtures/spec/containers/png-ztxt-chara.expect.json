@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "V4 §4.2 describes the card as carried in a tEXt chunk and says nothing about zTXt. That no card is read from a compressed zTXt chunk is inferred from that; formats/cards/png.md records that applications ignore zTXt.",
+ "basis": "inferred"
+}
