@@ -20,7 +20,15 @@ function unplaced(v4: JsonObject): string[] {
     if (isObject(a)) for (const k of ASSET_V4_ONLY) if (Object.hasOwn(a, k)) out.push(pointer("data", "assets", i, k));
   });
   const book = data.character_book;
-  if (isObject(book) && Object.hasOwn(book, "localizations")) out.push(pointer("data", "character_book", "localizations"));
+  if (isObject(book)) {
+    if (Object.hasOwn(book, "localizations")) out.push(pointer("data", "character_book", "localizations"));
+    listed(book.entries).forEach((e, i) => {
+      const locs = isObject(e) && isObject(e.localizations) ? e.localizations : undefined;
+      for (const [tag, loc] of Object.entries(locs ?? {})) {
+        if (isObject(loc) && Object.hasOwn(loc, "additional_keys")) out.push(pointer("data", "character_book", "entries", i, "localizations", tag, "additional_keys"));
+      }
+    });
+  }
   return out;
 }
 
