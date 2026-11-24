@@ -39,7 +39,7 @@ function inlined(row: Json | undefined, file: Uint8Array): Json[] {
 }
 
 /** The module a `.risum` file's bytes hold, its listed assets inlined. */
-function parseRisum(bytes: Uint8Array): JsonObject {
+export function parseRisum(bytes: Uint8Array): JsonObject {
   if (bytes.length < 6 || !isRisum(bytes)) throw damaged();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const length = view.getUint32(2, true);

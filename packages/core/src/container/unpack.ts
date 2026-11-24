@@ -2,7 +2,7 @@ import { unzipSync } from "fflate";
 import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
 import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
-import { moduleMember, readRisum } from "./risum.ts";
+import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -149,7 +149,7 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
   const member = moduleMember(files);
   if (!payloads.length && member !== undefined) {
     // A module CHARX (§2.2): its module.risum is the file; a lorebook has no place for the archive's other files.
-    const payload: Payload = { location: { kind: "risum", path: member }, json: readRisum(files[member]!) };
+    const payload: Payload = { location: { kind: "risum", path: member }, json: parseRisum(files[member]!) };
     const others = Object.keys(files).filter((p) => p !== member && !p.endsWith("/"));
     const notes: UnpackNote[] = others.length
       ? [{ kind: "loss", message: `The module CHARX also holds ${others.join(", ")}; a lorebook has no place for files, so ${others.length === 1 ? "it was" : "they were"} left out.` }]

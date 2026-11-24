@@ -39,6 +39,13 @@ export function risuModuleAsV2(json: JsonObject, rec: Recorder, fileName?: strin
   for (const [k, v] of Object.entries(module)) {
     if (k === "type" && !wrapped) continue;
     if (BOOK_FIELDS.has(k)) continue;
+    if (k === "type") {
+      // The module's own type must not overwrite risuai.type (the file's); kept under its own pointer.
+      keepOriginal(book, at(k), clone(v));
+      rec.add({ step: "risu-module", kind: "loss", path: "/data", before: v, after: undefined, specRef: "§4",
+        message: "The module's own type is kept in extensions.ccedit.original; extensions.risuai.type is the file's." });
+      continue;
+    }
     own(risuai, k, clone(v));
     kept.push(k);
   }

@@ -16,7 +16,8 @@ export function assetFolder(ext: unknown): string {
 }
 
 export function mediaType(ext: unknown): string {
-  return MIME[typeof ext === "string" ? ext.toLowerCase() : ""] ?? "application/octet-stream";
+  const e = typeof ext === "string" ? ext.toLowerCase() : "";
+  return Object.hasOwn(MIME, e) ? MIME[e]! : "application/octet-stream";
 }
 
 /** A path safe in a zip archive (§4.3: ASCII, `/` separators, no empty, `.` or `..` segments).

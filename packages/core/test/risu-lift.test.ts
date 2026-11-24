@@ -205,6 +205,22 @@ describe("the lifted fixtures", () => {
       message: "The entry's id was taken, and it was given a new one." }));
     expect(extOf(entries[3]!).risu_child_of).toBe("lighthouse");
   });
+  test("a module's own type key is kept, not written over risuai.type", () => {
+    const { doc, report } = liftJson({ type: "risuModule", module: { name: "M", type: "custom", lorebook: [] } });
+    const risuai = ((doc.data as JsonObject).extensions as JsonObject).risuai as JsonObject;
+    expect(risuai.type).toBe("risuModule");
+    expect(keptOf(doc.data as JsonObject)).toEqual({ "/module/type": "custom" });
+    expect(report.changes.some((c) => c.step === "risu-module" && c.kind === "loss" && c.message.includes("type"))).toBe(true);
+  });
+  test("a child entry sharing an earlier entry's id is renamed, and the rename is recorded", () => {
+    const entry = (id: string, mode: string) => ({ key: "k", secondkey: "", comment: id === "a" && mode === "child" ? "Kid" : "Parent", content: "c", mode, insertorder: 1, alwaysActive: false, selective: false, id });
+    const { doc, report } = liftJson({ type: "risu", ver: 1, data: [entry("a", "normal"), entry("a", "child")] });
+    const ids = entriesOf(doc).map((e) => e.id);
+    expect(ids[0]).toBe("a");
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(extOf(entriesOf(doc)[1]!).risu_child_of).toBe("a");
+    expect(report.changes.filter((c) => c.step === "lorebook.ids").length).toBeGreaterThan(0);
+  });
   test("re-reading the output changes nothing but provenance", () => {
     const { doc } = liftFile(bytesOf("tidewatch.risum"), "tidewatch.risum");
     const again = liftJson(doc);

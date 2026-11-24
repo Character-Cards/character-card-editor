@@ -102,6 +102,23 @@ describe("readRisum", () => {
   });
 });
 
+describe("review fixes", () => {
+  test("an asset ext naming an Object.prototype key is octet-stream", () => {
+    for (const ext of ["constructor", "__proto__", "toString"]) {
+      const row = (readRisum(writeRisum({ name: "M", assets: [["a", "", ext]] }, [Uint8Array.from([1])])).module as JsonObject).assets as string[][];
+      expect(row[0]![1]).toBe("data:application/octet-stream;base64,AQ==");
+    }
+  });
+  test("a zip inside a module CHARX's module.risum is damaged, not unzipped again", () => {
+    const inner = zipSync({ "module.risum": writeRisum(CHARX_MODULE) });
+    expect(() => unpack(zipSync({ "module.risum": inner }))).toThrow(expect.objectContaining({ code: "damaged", message: RISUM_DAMAGED }));
+  });
+  test("unpack's maxExpanded limits a module CHARX", () => {
+    const zip = zipSync({ "module.risum": writeRisum(CHARX_MODULE) });
+    expect(() => unpack(zip, { maxExpanded: 10 })).toThrow(expect.objectContaining({ code: "too-large" }));
+  });
+});
+
 describe("the committed fixtures", () => {
   test("are what the generator builds (node packages/core/test/helpers/risu-fixtures.ts)", () => {
     for (const [name, bytes] of Object.entries(buildFixtures())) expect(fixture(name), name).toEqual(bytes);
