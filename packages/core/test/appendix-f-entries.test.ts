@@ -156,3 +156,46 @@ test("an existing @@role: §13.4 step 6 adds only @@depth, mechanically, and not
   // the author's own @@role overrides the fields, so nothing is derived and no record is made (phase 8 §2)
   expect((entriesOf(doc)[0]!.extensions as JsonObject).ccedit).toBeUndefined();
 });
+
+// §13.4 reads these settings only as numbers (the base path); SillyTavern also writes them as numeric text, and
+// with extras on ccedit offers SillyTavern's reading as an Appendix F judgement whose rejection gives the §13 result.
+describe("SillyTavern settings written as numeric text (Appendix F judgements; §13.4 reads them as absent)", () => {
+  const sel = (logic: string) => ({ content: "lore", secondary_keys: ["a", "b"], selective: true, extensions: { selectiveLogic: logic } });
+  test.each([
+    ["extensions.position \"4\"", { content: "lore", position: "before_char", extensions: { position: "4", depth: 2, role: 1 } },
+      "@@depth 2\n@@role user\nlore", "@@position before_char\nlore"],
+    ["depth \"3\"", { content: "lore", extensions: { position: 4, depth: "3" } }, "@@depth 3\n@@role system\nlore", "@@depth 4\n@@role system\nlore"],
+    ["role \"1\"", { content: "lore", extensions: { position: 4, role: "1" } }, "@@depth 4\n@@role user\nlore", "@@depth 4\nlore"],
+    ["probability \"50\"", { content: "lore", extensions: { useProbability: true, probability: "50" } }, "@@probability 50\nlore", "lore"],
+    ["selectiveLogic \"1\"", sel("1"), "@@exclude_keys_all a,b\nlore", "@@additional_keys a,b\nlore"],
+    ["selectiveLogic \"2\"", sel("2"), "@@exclude_keys a,b\nlore", "@@additional_keys a,b\nlore"],
+    ["selectiveLogic \"3\"", sel("3"), "@@additional_keys a\n@@additional_keys b\nlore", "@@additional_keys a,b\nlore"],
+  ])("%s", (_name, entry, on, off) => {
+    const input = card(entry as JsonObject);
+    const lifted = liftJson(input);
+    const plain = liftJson(input, { extras: false });
+    expect(contents(lifted.doc)).toEqual([on]);
+    expect(contents(plain.doc)).toEqual([off]);
+    expect(judgements(lifted.report)).toHaveLength(1);
+    expect(applyGuesses(lifted.doc, lifted.report, "reject")).toEqual(plain.doc);
+    // The spec's loss report is the base path's either way.
+    expect(lifted.report.specLosses).toEqual(plain.report.specLosses);
+  });
+  test("selectiveLogic \"2\" merges into the author's @@exclude_keys and keeps a translation's second keys aside", () => {
+    const input = card({ content: "@@exclude_keys calm\nlore", secondary_keys: ["a"], selective: true,
+      extensions: { selectiveLogic: "2", localizations: { fr: { secondary_keys: ["q"], content: "fr" } } } });
+    const lifted = liftJson(input);
+    const entry = entriesOf(lifted.doc)[0]!;
+    expect(entry.content).toBe("@@exclude_keys calm,a\nlore");
+    expect(entry.localizations).toEqual({ fr: { content: "fr" } });
+    expect(((entry.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/extensions/localizations/fr/secondary_keys": ["q"] });
+    const plain = liftJson(input, { extras: false });
+    expect(entriesOf(plain.doc)[0]!.localizations).toEqual({ fr: { additional_keys: ["q"], content: "fr" } });
+    expect(applyGuesses(lifted.doc, lifted.report, "reject")).toEqual(plain.doc);
+  });
+  test("a delay written as text is reported kept by §13.4 step 6 and read by Appendix F, one reading", () => {
+    const lifted = liftJson(card({ content: "lore", extensions: { delay: "2" } }));
+    expect(contents(lifted.doc)).toEqual(["@@activate_only_after 2\nlore"]);
+    expect(lifted.report.specLosses).toEqual([{ pointer: "/data/character_book/entries/0/extensions/delay", kind: "kept", rule: "§13.4 step 6" }]);
+  });
+});

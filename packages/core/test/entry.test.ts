@@ -172,6 +172,7 @@ describe("convertBook", () => {
     expect((out.entries as JsonObject[]).map((e) => e.keys)).toEqual([["otter", "/eel/i"]]);
     expect(rec.changes.filter((c) => c.kind === "loss")).toEqual([]);
     expect((withoutOwn(out) as JsonObject).extensions).toEqual({});
+    expect(rec.changes.find((c) => c.path === "/data/character_book/entries")).toMatchObject({ kind: "info", step: "nulls-and-types", specRef: "§2.3" });
     expect(rec.sortedSpecLosses()).toEqual([{ pointer: "/data/character_book/entries/1/keys/2", kind: "changed", rule: "§13.4 step 4" }]);
   });
   test("spec losses point into the source: a bare V2 lorebook's entries sit at /entries", () => {

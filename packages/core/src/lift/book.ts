@@ -20,6 +20,11 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   const rows = raw.flatMap((e, place) => (isObject(e) ? [{ e, place }] : []));
   // A null entry is read as absent (§2.3, §13.2 step 2) and left out silently; any other non-object is a loss.
   const dropped = raw.filter((e) => !isObject(e) && e !== null);
+  const nulls = raw.flatMap((e, i) => (e === null ? [i] : []));
+  if (nulls.length) {
+    rec.add({ step: "nulls-and-types", kind: "info", path: `${path}/entries`, before: undefined, after: undefined, specRef: "§2.3",
+      message: `Null lorebook entries were read as absent and left out (places ${nulls.join(", ")}).` });
+  }
   if (dropped.length) {
     raw.forEach((e, i) => {
       if (!isObject(e) && e !== null) keepOriginal(book, `/entries/${i}`, e);

@@ -7,7 +7,7 @@ import {
   type RunParts,
 } from "../decorators.ts";
 import { splitPattern } from "../validate/pattern.ts";
-import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wordMatchLines } from "./st-settings.ts";
+import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wholeNumber, wordMatchLines } from "./st-settings.ts";
 
 export interface EntryContext {
   /** §13.4 step 2's decision for this entry (book.ts): undefined when it keeps its id, else its new id. */
@@ -304,7 +304,8 @@ function step6StSettings(b: Building, ctx: EntryContext): void {
   // Appendix F.1 gives these a V4 form; §13.4 leaves them to a converter that follows the appendix.
   if (ext.exclude_recursion === true) keep("exclude_recursion");
   if (ext.prevent_recursion === true) keep("prevent_recursion");
-  if (typeof ext.delay === "number" && ext.delay > 0) keep("delay");
+  // As Appendix F reads it (one reading, so the report and the judgement agree).
+  if ((wholeNumber(ext.delay) ?? 0) > 0) keep("delay");
   if (added.length) {
     b.parts.run.push(...added);
     b.touched = true;
