@@ -280,3 +280,12 @@ describe("a book with no name of its own", () => {
     expect(nameOf(liftJson({ entries: {} }).doc)).toBeUndefined();
   });
 });
+
+describe("spec losses (V1–V4 cards and lorebooks only)", () => {
+  test("a World Info book's report has no spec losses: its pointers would not point into the input", () => {
+    const wi = { entries: { "7": { uid: 7, key: ["a"], content: "x", position: 4, depth: 2, delay: 3 } } };
+    expect(liftJson(wi, { extras: false }).report.specLosses).toEqual([]);
+    expect(liftJson(wi).report.specLosses).toEqual([]);
+    expect(liftJson(fixture()).report.specLosses).toEqual([]);
+  });
+});

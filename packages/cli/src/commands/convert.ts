@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, extname } from "node:path";
 import {
   applyDecisions, applyGuesses, checkTarget, DecisionsFileError, defaultTarget, FolderError, itemFileName, provenanceOf, OUTPUT_TARGETS,
-  outputName, parseDecisionsFile, PatchError, unpackCard, validate, writeCard, WriteError,
+  outputName, parseDecisionsFile, PatchError, readsDirectly, unpackCard, validate, writeCard, WriteError,
   type Binaries, type Decision, type FolderMeta, type ItemRef, type LiftedFile, type LiftedItem, type OutputFormat, type SpecLoss, type Target as CardTarget,
 } from "@ccedit/core";
 import type { Io } from "../io.ts";
@@ -251,15 +251,23 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
     ? { path: underDir(opts.out!, i.under ?? "", folderName(outputBase(i.input, i.item))), kind: "folder", from: itemTitle(i) }
     : { path: underDir(opts.out!, i.under ?? "", outputName(outputBase(i.input, i.item), i.kind!, i.format!, i.target!)), kind: "card", from: itemTitle(i),
       source: basename(i.input), ...(i.item ? { item: i.item.id } : {}) });
-  // --loss-report: one file for one card written, else (or when the name is a folder) a folder of <output stem>.losses.json.
+  // --loss-report: one file for one input, else (or when the name is a folder) a folder of <output stem>.losses.json,
+  // a directory's files keeping their sub-folders as under -o. Only V1–V4 cards and lorebooks have one: another
+  // application's format gets a note instead.
   const lossAt: { item: Item; n: number }[] = [];
   if (opts.lossReport !== undefined) {
-    const folder = ready.length > 1 || (await stat(opts.lossReport).catch(() => undefined))?.isDirectory() === true;
+    const folder = items.length > 1 || (await stat(opts.lossReport).catch(() => undefined))?.isDirectory() === true;
+    const noted = new Set<string>();
     for (const i of ready) {
+      if (i.form !== undefined && !readsDirectly(i.form)) {
+        if (!noted.has(i.input)) io.err(`${i.input}: no loss report: loss reports cover V1–V4 cards and lorebooks only\n`);
+        noted.add(i.input);
+        continue;
+      }
       const outName = basename(targets[ready.indexOf(i)]!.path);
       const lossStem = i.format === "folder" ? outName : stem(outName);
       lossAt.push({ item: i, n: targets.length });
-      targets.push({ path: folder ? join(opts.lossReport, `${lossStem}.losses.json`) : opts.lossReport, kind: "report", from: `the loss report of ${itemTitle(i)}` });
+      targets.push({ path: folder ? underDir(opts.lossReport, i.under ?? "", `${lossStem}.losses.json`) : opts.lossReport, kind: "report", from: `the loss report of ${itemTitle(i)}` });
     }
   }
   if (opts.report) targets.push({ path: opts.report, kind: "report", from: "the report" });

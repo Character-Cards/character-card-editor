@@ -52,6 +52,10 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
 
 const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
 
+/** Whether the spec's steps read `form` directly (a V1–V4 card or lorebook): only those have a spec loss report,
+ * whose pointers point into the input. */
+export const readsDirectly = (form: SourceForm): boolean => !hasFirstStep(form);
+
 function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObject {
   const wrapped = form !== "lorebook-v2";
   const book = wrapped ? clone(dictOf(src.data)) : clone(src);
@@ -104,5 +108,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
     // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
     restoreKeptV4(doc, detected.kind, rec);
   }
-  return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
+  return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes,
+    // The steps' pointers point into what the first step made, not into another application's file.
+    specLosses: hasFirstStep(detected.form) ? [] : rec.sortedSpecLosses() } };
 }

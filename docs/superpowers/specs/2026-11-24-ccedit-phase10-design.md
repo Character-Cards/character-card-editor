@@ -197,3 +197,7 @@ Rulings made during execution:
   convert more; the README and `docs/BEYOND-SPEC.md` say so in one sentence each. Loss reports stay comparable with
   the spec fixtures and the reference library. Cost if wrong: a user reads `kept` for a setting an accepted extra
   converted.
+- `--force` may replace a `--loss-report` (or `--report`) target whose bytes are exactly `[]` or `[]\n`: replacing an
+  empty array destroys no data. Every other file that isn't an earlier ccedit output is still refused (`[ ]`, `["a"]`,
+  an object, an array of malformed losses). This supersedes the earlier ruling that `[]` is never replaced. Cost if
+  wrong: a user's own empty-array file is replaced by a loss report.

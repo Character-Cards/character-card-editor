@@ -5,7 +5,9 @@ conversion rules (§13) are the base path: what every converter must do. This pa
 does differently. The spec's `fixtures/` (vendored in `fixtures/spec/`) test the base path.
 
 `report.specLosses`, and so `ccedit upgrade --loss-report`, always describes the base path, even where the extras
-below convert more, so the reports stay comparable with the spec's `losses.json` files.
+below convert more, so the reports stay comparable with the spec's `losses.json` files. It covers V1–V4 cards and
+lorebooks only: for another application's format (World Info, Agnaistic, RisuAI, Voxta) it is `[]`, since its pointers
+would point into the V2 or V3 shape ccedit first reads that file as, not into the input.
 
 ## The extras
 

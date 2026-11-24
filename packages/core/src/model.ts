@@ -37,6 +37,8 @@ export interface UpgradeReport {
   form: SourceForm;
   specVersion: [number, number] | null;
   changes: Change[];
+  /** The spec's loss report: V1–V4 cards and lorebooks only; [] for other applications' formats, whose pointers would
+   * not point into the input. */
   specLosses: SpecLoss[];
 }
 

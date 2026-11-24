@@ -31,7 +31,7 @@ export interface ConvertArgs {
   /** --image: a PNG whose picture the one card written gets. */
   image: string | undefined;
   report: string | undefined;
-  /** upgrade only: where the spec loss reports go (a file, or a folder for several cards). */
+  /** upgrade only: where the spec loss reports go (a file, or a folder for several inputs). */
   lossReport: string | undefined;
   provenance: boolean;
   recursive: boolean;

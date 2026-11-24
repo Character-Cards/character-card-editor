@@ -72,8 +72,8 @@ export interface Planned {
 const decoder = new TextDecoder();
 
 /** A spec loss report written by upgrade --loss-report: a non-empty array of exactly { pointer, kind, rule } with the
- * spec's kinds and rule forms. An empty report `[]` is never one: its content can't be told apart from a user's own
- * file, so it is never replaced (the refusal says to delete it first). */
+ * spec's kinds and rule forms. An empty report `[]` is not one (its content can't be told apart from a user's own
+ * file), but planOutputs lets --force replace a file that is exactly `[]` or `[]\n`: an empty array holds no data. */
 export function isLossReport(parsed: unknown): boolean {
   return Array.isArray(parsed) && parsed.length > 0 && parsed.every((l) => {
     if (!isObject(l)) return false;
@@ -112,10 +112,12 @@ export async function isEarlierOutput(path: string, kind: "card" | "report", sou
   }
 }
 
+/** Whether the file's bytes are exactly `[]` or `[]\n` (what an empty loss report is): any other spacing or content
+ * is refused like any file that isn't an earlier output. */
 async function isEmptyArrayFile(path: string): Promise<boolean> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-    return Array.isArray(parsed) && parsed.length === 0;
+    const text = decoder.decode(new Uint8Array(await readFile(path)));
+    return text === "[]" || text === "[]\n";
   } catch {
     return false;
   }
@@ -218,8 +220,10 @@ export async function planOutputs(guard: Guard, targets: readonly (Target | stri
       problems.push(`${full}: exists (use --force to replace an earlier output)`);
       continue;
     }
-    if (await isEarlierOutput(full, kind as "card" | "report", source, item)) plan.replaces = { dev: entry.dev, ino: entry.ino };
-    else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}${item === undefined ? "" : ` (item ${item})`}`}; not replaced${kind === "report" && (await isEmptyArrayFile(full)) ? " (an empty loss report can't be told from your own file: delete it first)" : ""}`;
+    // An empty array (an empty loss report, or a user's own `[]`) holds no data, so replacing it loses none.
+    if ((await isEarlierOutput(full, kind as "card" | "report", source, item)) || (kind === "report" && (await isEmptyArrayFile(full)))) {
+      plan.replaces = { dev: entry.dev, ino: entry.ino };
+    } else plan.blocked = `${full} exists and is not an earlier ccedit output${source === undefined ? "" : ` of ${source}${item === undefined ? "" : ` (item ${item})`}`}; not replaced`;
   }
   const folders = targets.flatMap((t, n) => (typeof t !== "string" && t.kind === "folder" ? [planned[n]!.path] : []));
   for (const p of planned) {

@@ -68,11 +68,12 @@ ccedit diff     <a> <b> [--json]
   reject.
 - **`--loss-report <file.json|dir>`** (upgrade only) also writes what the spec's conversion rules (§13 of
   character-card-specs) drop, keep or change, as a JSON list of `{ pointer, kind, rule }` (the form of the spec
-  fixtures' `losses.json`). With one card written the name is the file; with several it is a folder, and each report
-  is `<output name>.losses.json` in it. It always describes the spec's base path, even where ccedit's extras convert
-  more (see `docs/BEYOND-SPEC.md`). Without the flag nothing extra is written.
-  `--force` replaces an earlier loss report only if it holds entries; an empty one (`[]`) can't be told from your own
-  file, so delete it first.
+  fixtures' `losses.json`). With one input the name is the file; with several it is a folder, and each report is
+  `<output name>.losses.json` in it, in the same sub-folder as the card under `-o`. It always describes the spec's
+  base path, even where ccedit's extras convert more (see `docs/BEYOND-SPEC.md`). Without the flag nothing extra is
+  written. Loss reports cover V1–V4 cards and lorebooks only: another application's format (World Info, Agnaistic,
+  RisuAI, Voxta) gets no loss report and one note on stderr.
+  `--force` replaces an earlier loss report, or a file that is exactly `[]`; it refuses any other file.
 - **Targets** (`--target`, for `upgrade` and `export`):
   - `v4`: Card V4 only (a PNG gets a `ccv4` chunk; a CHARX gets `card_v4.json`).
   - `v4+v31`: V4 with a V3.1 companion for readers that know only V3 (a PNG gets a `ccv4` and a `ccv3` chunk; a
