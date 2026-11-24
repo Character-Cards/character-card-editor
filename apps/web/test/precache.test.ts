@@ -68,7 +68,12 @@ describe("listFiles and writeServiceWorker", () => {
 });
 
 /** Runs a written sw.js in a fake ServiceWorkerGlobalScope at https://ccedit.test/app/. */
-async function loadWorker(dir: string, respond: (r: Request) => Response | Promise<Response> = (r) => new Response(`body of ${r.url}`)) {
+async function loadWorker(
+  dir: string,
+  respond: (r: Request) => Response | Promise<Response> = (r) => new Response(`body of ${r.url}`),
+  /** Cache puts of these urls fail (a full disk, say). */
+  putFails: (url: string) => boolean = () => false,
+) {
   const code = readFileSync(join(dir, SW_FILE), "utf8");
   const listeners = new Map<string, (e: unknown) => void>();
   const stores = new Map<string, Map<string, Response>>();
@@ -78,10 +83,14 @@ async function loadWorker(dir: string, respond: (r: Request) => Response | Promi
       const store = stores.get(name) ?? new Map<string, Response>();
       stores.set(name, store);
       return {
-        put: async (url: string, response: Response) => { store.set(url, response); },
+        put: async (url: string, response: Response) => {
+          if (putFails(url)) throw new DOMException("quota", "QuotaExceededError");
+          store.set(url, response);
+        },
         match: async (url: string) => store.get(url)?.clone(),
       };
     },
+    has: async (name: string) => stores.has(name),
     keys: async () => [...stores.keys()],
     delete: async (name: string) => stores.delete(name),
   };
@@ -140,6 +149,22 @@ describe("the service worker", () => {
     const sw = await loadWorker(dir, (r) => (r.url.endsWith("w.worker-b2.js") ? new Response("gone", { status: 404 }) : new Response("ok")));
     await expect(sw.lifecycle("install")).rejects.toThrow(/404/);
     expect([...sw.stores.values()].every((s) => s.size === 0)).toBe(true);
+  });
+  test("an install that fails while storing deletes the partial cache it made", async () => {
+    const dir = fakeDist();
+    const { files } = await writeServiceWorker(dir);
+    const sw = await loadWorker(dir, undefined, (url) => url.endsWith(files[1]!));
+    sw.stores.set("someone-else", new Map([["k", new Response("kept")]]));
+    await expect(sw.lifecycle("install")).rejects.toThrow(/quota/);
+    expect([...sw.stores.keys()]).toEqual(["someone-else"]);
+  });
+  test("…but a ccedit-<version> cache that was already there is left alone", async () => {
+    const dir = fakeDist();
+    const { version, files } = await writeServiceWorker(dir);
+    const sw = await loadWorker(dir, undefined, (url) => url.endsWith(files[1]!));
+    sw.stores.set(`ccedit-${version}`, new Map([["https://ccedit.test/app/index.html", new Response("complete")]]));
+    await expect(sw.lifecycle("install")).rejects.toThrow(/quota/);
+    expect([...sw.stores.keys()]).toEqual([`ccedit-${version}`]);
   });
   test("activate deletes every other ccedit-* cache and nothing else", async () => {
     const dir = fakeDist();

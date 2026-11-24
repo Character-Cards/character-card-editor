@@ -31,8 +31,16 @@ worker.addEventListener("install", (event) => {
   // Fetch everything first, store only if all of it arrived: all or nothing.
   event.waitUntil(
     Promise.all(PRECACHE.files.map(fetchListed)).then(async (entries) => {
+      // A cache this install made and could not fill (a full disk) is deleted, so no half-stored version is left
+      // behind; one that was already there is not this install's to delete.
+      const existed = await caches.has(CACHE);
       const cache = await caches.open(CACHE);
-      await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+      try {
+        await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
+      } catch (e) {
+        if (!existed) await caches.delete(CACHE);
+        throw e;
+      }
     }),
   );
 });
