@@ -16,10 +16,21 @@ const requireFromCore = createRequire(here("../core/package.json"));
 async function licenceOf(name) {
   let dir = dirname(requireFromCore.resolve(name));
   for (;;) {
+    let named = false;
     try {
-      if (JSON.parse(await readFile(join(dir, "package.json"), "utf8")).name === name) return (await readFile(join(dir, "LICENSE"), "utf8")).trim();
+      named = JSON.parse(await readFile(join(dir, "package.json"), "utf8")).name === name;
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
+    }
+    if (named) {
+      // The package is found: a missing LICENSE is an error here, not a reason to climb to another package.
+      const file = join(dir, "LICENSE");
+      try {
+        return (await readFile(file, "utf8")).trim();
+      } catch (e) {
+        if (e.code === "ENOENT") throw new Error(`no LICENSE file for ${name} at ${file}`);
+        throw e;
+      }
     }
     const parent = dirname(dir);
     if (parent === dir) throw new Error(`${name}: no package.json naming it above its entry file`);

@@ -46,6 +46,7 @@ test("the error count is unchanged on the golden corpus", () => {
   const root = new URL("../../../fixtures/golden/inputs/", import.meta.url);
   const files = readdirSync(root).filter((f) => f.endsWith(".json")).sort();
   expect(files).toHaveLength(19);
+  let withErrors = 0;
   for (const f of files) {
     const card = liftJson(JSON.parse(readFileSync(new URL(f, root), "utf8"))).doc;
     // a few errors too, so the count is not trivially zero: a duplicated first entry id and a bad decorator value
@@ -55,7 +56,9 @@ test("the error count is unchanged on the golden corpus", () => {
     if (entries.length) entries[0]!.content = `@@depth x\n\n${String(entries[0]!.content)}`;
     const full = validate(card, "card").filter((d) => d.severity === "error").length;
     expect(summarize({ id: f, kind: "card", card }, base).errors, f).toBe(full);
+    if (full > 0) withErrors++;
   }
+  expect(withErrors, "the golden test must not go vacuous: some fixture has errors").toBeGreaterThan(0);
 });
 
 test("a card with a 20,000-entry lorebook is summarized in under 1500 ms", () => {

@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,14 +17,15 @@ const cliDir = join(root, "packages/cli");
 const EXPECTED_FILES = ["package/LICENSE", "package/README.md", "package/dist/ccedit.js", "package/dist/ccedit.js.map", "package/package.json"];
 
 const tmp = await mkdtemp(join(tmpdir(), "ccedit-pack-smoke-"));
+// Removed on every exit: success, fail() and any other throw.
+process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
 function fail(message) {
   console.error(`pack-smoke: FAILED: ${message}`);
-  rmSync(tmp, { recursive: true, force: true });
   process.exit(1);
 }
 /** Runs a command; fails the smoke test unless it exits with `code`. Returns stdout. */
 function run(cmd, args, cwd, code = 0) {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (r.error) fail(`${cmd} ${args.join(" ")}: ${r.error.message}`);
   if (r.status !== code) fail(`${cmd} ${args.join(" ")} exited ${r.status}, expected ${code}\n${r.stdout}${r.stderr}`);
   return r.stdout;
@@ -73,6 +74,11 @@ if (JSON.stringify(listed) !== JSON.stringify(EXPECTED_FILES)) fail(`tarball fil
 const packed = JSON.parse(run("tar", ["-xOzf", tarball, "package/package.json"], packDir));
 if (packed.dependencies && Object.keys(packed.dependencies).length) fail(`the package has runtime dependencies: ${JSON.stringify(packed.dependencies)}`);
 if (packed.license !== "GPL-3.0-or-later") fail(`license is ${packed.license}`);
+// Both bundled packages' licence texts travel with the bundle (phase 8 §4.4).
+const bundle = run("tar", ["-xOzf", tarball, "package/dist/ccedit.js"], packDir);
+for (const name of ["fflate", "@noble/hashes"]) {
+  if (!new RegExp(`${name}:\\s+[\\s\\S]*?Permission is hereby granted`).test(bundle.slice(bundle.lastIndexOf("Bundled third-party code")))) fail(`the bundle does not carry the ${name} licence text`);
+}
 step(`packed ${tarballs[0]}: ${listed.join(", ")}`);
 
 // 2. Install the tarball offline into a fresh project.
@@ -132,5 +138,4 @@ if (!(await readFile(join(repacked, name))).equals(await readFile(join(direct, n
 run(ccedit, ["validate", join(repacked, name)], work);
 step("unpack, diff and pack ran; inputs unchanged; the repacked card has a direct export's name and bytes");
 
-await rm(tmp, { recursive: true, force: true });
 step("OK");

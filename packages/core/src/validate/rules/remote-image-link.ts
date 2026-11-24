@@ -24,7 +24,9 @@ const PATTERNS = [
 const TAG_MAX = 2000;
 const QUOTED = 1000;
 const IMG = /<img\b/gi;
-const SRC = /src\s*=\s*(?:"((?:https?:)?\/\/[^"]{0,2000})"|'((?:https?:)?\/\/[^']{0,2000})'|((?:https?:)?\/\/[^\s>]{1,2000}))/iy;
+/** `src=`, an optional quote, then only the scheme and host (the rest of the URL is not read, so a long signed URL
+ * still counts; only where `src=` starts is bounded, by the tag cap). */
+const SRC = /src\s*=\s*["']?((?:https?:)?\/\/[^\s"'<>\/?#]{1,255})/iy;
 
 /**
  * The picture URLs of the <img> tags in `text`, with where each tag starts. Tags are read one after another: a
@@ -61,8 +63,9 @@ function imgSources(text: string): { at: number; url: string }[] {
         SRC.lastIndex = i;
         const src = SRC.exec(text);
         if (src) {
-          const url = src[1] ?? src[2] ?? src[3];
-          if (url && i + src[0].length <= limit) { out.push({ at: start, url }); end = i + src[0].length; break; }
+          out.push({ at: start, url: src[1]! });
+          end = i + src[0].length;
+          break;
         }
       }
       i++;

@@ -33,6 +33,10 @@ repository URL waits until the repository has a remote.
   unchanged. `derived` itself is a ccedit record and is not written to V3.1 output except under
   `extensions.ccedit.v4` as today's kept-V4 data.
 - **Older cards.** A V4 card with no `derived` record behaves exactly as today.
+- **Limit.** An entry whose own decorator lines conflict with its SillyTavern settings gets no record (the author's
+  run wins), so a decorator removed from such an entry comes back in V3.1 as today.
+- **Foreign records.** Only the lift makes a `derived` record: one found in a file that is not a V4 card is dropped
+  with an `info` change and kept under `extensions.ccedit.original`.
 - **Tests.** The two mutation exclusions in `roundtrip-v31.test.ts` are removed (the property now covers deleting
   `variables` and removing entry decorators); golden checks that a plain conversion's V3.1 output is unchanged; an entry's
   `derived` survives reordering the entries.

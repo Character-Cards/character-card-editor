@@ -14,7 +14,8 @@ adds blank cards and lorebooks and lorebook extraction in the editor, decisions-
 offline web app and an npm-ready CLI; phase 5 adds card folders (`unpack`, `pack`, `--format folder`), `ccedit diff`
 and `--image` on the command line; phase 6 adds SillyTavern World Info and library comforts in the editor; phase 7
 reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps); phase 8 keeps a field you deleted
-deleted through V4 → V3.1 → V4 (no variable or entry decorator you removed comes back), makes autosave count errors
+deleted through V4 → V3.1 → V4 (no variable or entry decorator you removed comes back, except in an entry whose own
+decorator lines conflict with its SillyTavern settings, which keeps the old behaviour), makes autosave count errors
 only (the Problems panel still shows everything), and tightens the command line's folder checks (see Card folders).
 
 ## Install
