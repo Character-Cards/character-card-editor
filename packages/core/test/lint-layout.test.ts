@@ -44,6 +44,13 @@ describe("entry-key-too-common (warning)", () => {
       ["/data/character_book/entries/0/keys/10", "The key \"of\" matches almost every message, so this entry comes in nearly all the time."],
     ]);
   });
+
+  test("one-emoji keys are not reported; other one-character symbols still are", () => {
+    const doc = withEntries(entry({ id: "a", keys: ["💟", "❌", "+", "$", "="] }));
+    expect(found(doc, ID).map((d) => d.path)).toEqual([
+      "/data/character_book/entries/0/keys/2", "/data/character_book/entries/0/keys/3", "/data/character_book/entries/0/keys/4",
+    ]);
+  });
   test("quiet: regex entries, disabled and constant entries", () => {
     for (const e of [entry({ id: "a", keys: ["it"], use_regex: true }), entry({ id: "b", keys: ["it"], enabled: false }), entry({ id: "c", keys: ["it"], constant: true })]) {
       expect(found(withEntries(e), ID)).toEqual([]);

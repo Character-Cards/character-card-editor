@@ -1,16 +1,13 @@
-import { cardNameOf, macroFixes, macroTextsOf, tidyMacros, type MacroFix, type MacroFixKind } from "../../macro-tidy.ts";
+import {
+  cardNameOf, kindsFor, macroFixes, macroTextsOf, tidyMacros, type MacroFix, type MacroFixKind,
+} from "../../macro-tidy.ts";
 import type { Diagnostic } from "../../model.ts";
 import { getAt } from "../../patch.ts";
 import type { LintRule } from "../rule.ts";
 
 const ID = "macro-spelling";
-/** Creators write about macros here, so only case spellings are reported (phase 9 §2.5). */
-const CASE_ONLY = new Set(["system_prompt", "post_history_instructions"]);
 
 const more = (fixes: readonly MacroFix[]): string => (fixes.length > 1 ? ` (and ${fixes.length - 1} more)` : "");
-
-/** The kinds this rule reports for a text held under `key`. */
-const kindsFor = (key: string): MacroFixKind[] => (CASE_ONLY.has(key) ? ["case"] : ["case", "broken"]);
 
 /** {{User}}-style spellings (info) and broken ones such as {user} or {{char_name}} (warning) in the texts V4 replaces
  * macros in (phase 9 §2.5). Each has a quick fix that rewrites that kind in that text. */

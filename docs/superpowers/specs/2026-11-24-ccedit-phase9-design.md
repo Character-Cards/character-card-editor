@@ -39,7 +39,8 @@ the input). Only `char` and `user` are ever produced. Text inside Markdown code 
 (```` ``` ````) is left alone.
 
 - **case:** `{{` optional whitespace, `char` or `user` in any case, optional whitespace `}}`, when it is not already
-  exactly `{{char}}`/`{{user}}` → the lower-case form with no whitespace.
+  exactly `{{char}}`/`{{user}}` → the lower-case form with no whitespace. Whitespace inside the brackets is allowed only
+  for the `{{…}}` form: `{ user }` and `[[ char ]]` are left alone.
 - **broken**, each → `{{char}}` or `{{user}}`:
   - one brace missing or a wrong bracket, in any case: `{char}`, `{{char}`, `{char}}`, `{{char]`, `{{char}]`,
     `[[char]]`. A single-bracket `[char]` is not included: it is ordinary Markdown or PList text.
@@ -61,6 +62,11 @@ fields, greetings, lorebook entry content, localisations):
   was ("keep as written"); message: "{user} and {{char_name}} look like {{user}} and {{char}}; they were changed."
   `--guesses reject` and rejecting in Review restore the original text.
 - Documents that are already V4 are not rewritten at upgrade (as today for `<USER>`); export and lint cover them.
+- `system_prompt` and `post_history_instructions` get case fixes only, as in lint (§2.5): creators write about macros
+  there.
+- Entry content (and its localisations' content) that the SillyTavern entry conversion (Appendix F.1) patches gets
+  case fixes only: case fixes run before Appendix F, broken fixes after it and only on texts no judgement patches, so
+  no two judgements patch overlapping paths. Lint `macro-spelling` still reports the broken spellings left there.
 
 ### 2.4 Export
 
@@ -85,13 +91,14 @@ autosave path (phase 8 §3).
 
 1. **`entry-never-triggers`** (`warning`): an enabled entry with no non-blank key, no `@@additional_keys`, not
    `constant`, no `@@activate`, and not `extensions.vectorized`: "This entry has no keys and isn't constant, so it
-   never comes into the chat." Quick fixes: "Use its name as a key" (when `comment` is non-blank: `keys` becomes
-   `[comment]`), and "Make it constant". Disabled entries are not reported.
+   never comes into the chat." One quick fix, "Use its name as a key": `keys` becomes `[name]`, else `[comment]`
+   (whichever is non-blank first); an entry with neither has no fix. Disabled entries are not reported.
 2. **`entry-key-too-common`** (`warning`): one diagnostic per key that matches almost every message: a key (trimmed,
    case-insensitive) in a fixed list of common English words (pronouns, articles, auxiliaries, conjunctions, `you`,
-   `yes`, `no`: the list is in the rule file), or a key of exactly one character drawn from Latin, Greek,
-   Cyrillic letters, digits, punctuation and symbols (two-character keys such as `PC` are not reported on length). Han,
-   Hiragana, Katakana and Hangul characters are never reported on length. Entries with `use_regex` are left aside.
+   `yes`, `no`: the list is in the rule file), or a key of exactly one character drawn from Latin, Greek or
+   Cyrillic letters, digits, punctuation or symbols other than emoji (two-character keys such as `PC` are not reported
+   on length). Letters of any other script (Han, Hiragana, Katakana, Hangul and so on) and emoji (`💟`, `❌`) are never
+   reported on length. Entries with `use_regex` are left aside.
    "The key "it" matches almost every message, so this entry comes in nearly all the time." No fix.
 3. **`examples-without-start`** (`info`): `mes_example` has non-blank text and no `<START>` anywhere in it (any case,
    inline or doubled counts): "SillyTavern reads example dialogue as blocks that each begin with <START>; this has
@@ -144,3 +151,9 @@ None blocking.
 - `entry-key-too-common` flags length only for a one-character key; the word list holds the two-letter English
   words (`go`, `up` among them), so `PC`, `tv`, `PE`, `Jo` and `VF` stay quiet (corpus check).
 - `examples-without-start` counts `<START>` anywhere in `mes_example`, as SillyTavern splits on it wherever it stands.
+- Upgrade runs case fixes before Appendix F and broken fixes after it, skipping any text a judgement already patches
+  (entry content Appendix F.1 converts), so no two judgements overlap (§2.3).
+- Upgrade fixes only case in `system_prompt` and `post_history_instructions`, as lint does (§2.3, §2.5).
+- Whitespace inside the brackets counts only for the `{{…}}` form; `{ user }` and `[[ char ]]` are not fixed (§2.2).
+- `entry-key-too-common` never reports a one-character emoji key (`\p{Extended_Pictographic}`); `+`, `$`, `=` are
+  still reported (§3).

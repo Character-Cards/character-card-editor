@@ -35,6 +35,13 @@ describe("macroFixes", () => {
     expect(fixes(text)).toEqual(expected);
   });
 
+  test("whitespace inside the braces is allowed only for the {{…}} form", () => {
+    expect(fixes("{ user }")).toEqual([]);
+    expect(fixes("[[ char ]]")).toEqual([]);
+    expect(fixes("{{ User }}")).toEqual([["{{ User }}", "{{user}}", "case"]]);
+    expect(fixes("{user}")).toEqual([["{user}", "{{user}}", "broken"]]);
+  });
+
   test("the card's own name written as a macro is {{char}}, unless it is a SillyTavern macro", () => {
     expect(fixes("{{Brenda}} smiles", "Brenda")).toEqual([["{{Brenda}}", "{{char}}", "broken"]]);
     expect(fixes("{{brenda}}", " brenda ")).toEqual([["{{brenda}}", "{{char}}", "broken"]]);

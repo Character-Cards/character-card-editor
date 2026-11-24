@@ -9,10 +9,11 @@ const COMMON = new Set([
   "i", "me", "my", "mine", "you", "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "we", "us",
   "our", "they", "them", "their", "a", "an", "the", "is", "are", "was", "were", "be", "been", "am", "do", "does", "did",
   "have", "has", "had", "and", "or", "but", "if", "so", "of", "to", "in", "on", "at", "for", "with", "as", "by",
-  "from", "not", "no", "go", "up", "yes", "ok", "oh", "this", "that", "there", "here", "what", "who", "how", "why", "when", "where",
+  "from", "not", "no", "go", "up", "yes", "ok", "oh", "this", "that", "there", "here", "what", "who", "how", "why",
+  "when", "where",
 ]);
-/** One character that is no letter outside Latin, Greek and Cyrillic (so 城 is never short). */
-const SHORT = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{S}]$/u;
+/** One character that is no letter outside Latin, Greek and Cyrillic (so 城 is never short), and no emoji (💟). */
+const SHORT = /^(?!\p{Extended_Pictographic})[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{S}]$/u;
 
 /** A key that matches almost every message (phase 9 §3.2): one diagnostic per key, no fix. */
 export const entryKeyTooCommon: LintRule = {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { applyGuesses } from "../src/lift/file.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import type { JsonObject } from "../src/json.ts";
+import { expectDisjointJudgements } from "./helpers/judgements.ts";
 
 const v3 = (data: JsonObject) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Brenda", ...data } });
 const steps = <T extends { step: string }>(changes: T[]) => changes.filter((c) => c.step.startsWith("macro-tidy"));
@@ -14,8 +15,8 @@ describe("upgrade tidies macros", () => {
     expect(data.description).toBe("{{char}} and {{char}} and {{user}}");
     expect(steps(report.changes).map((c) => [c.step, c.kind, c.path, c.message])).toEqual([
       ["macro-tidy.case", "mechanical", "/data/description", "Macros were written in their usual form: {{USER}} → {{user}}."],
-      ["macro-tidy.broken", "judgement", "/data/description", "These look like misspelt macros and were changed: {char} → {{char}}, {{Brenda}} → {{char}}."],
       ["macro-tidy.case", "mechanical", "/data/first_mes", "Macros were written in their usual form: {{User}} → {{user}}."],
+      ["macro-tidy.broken", "judgement", "/data/description", "These look like misspelt macros and were changed: {char} → {{char}}, {{Brenda}} → {{char}}."],
     ]);
   });
 
@@ -46,5 +47,39 @@ describe("upgrade tidies macros", () => {
     const { doc, report } = liftJson(v3({ alternate_greetings: ["Hi {{User}}"] }));
     expect((doc.data as JsonObject).alternate_greetings).toEqual(["Hi {{user}}"]);
     expect(steps(report.changes).map((c) => [c.step, c.path])).toEqual([["macro-tidy.case", "/data/alternate_greetings/0"]]);
+  });
+
+  test("a V2 entry that Appendix F changes gets case fixes only; no two judgements overlap", () => {
+    const stEntry = { keys: ["k"], content: "Hi {{User}} and {user}", enabled: true, insertion_order: 0,
+      extensions: { position: 4, depth: 2, role: 1 } };
+    const v2 = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", character_book: { entries: [stEntry], extensions: {} } } };
+    const { doc, report } = liftJson(v2);
+    const content = (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.content as string;
+    expect(content).toBe("@@depth 2\n@@role user\n\nHi {{user}} and {user}");
+    expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
+    expect(report.changes.some((c) => c.step === "appendix-f.sillytavern-entry" && c.kind === "judgement")).toBe(true);
+    expectDisjointJudgements(report);
+    const rejected = applyGuesses(doc, report, "reject");
+    expect((((rejected.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[0]!.content).toBe("Hi {{user}} and {user}");
+  });
+
+  test("a lorebook-v4 input is not rewritten", () => {
+    const entry = { keys: ["k"], content: "x", enabled: true, insertion_order: 0, use_regex: false, extensions: {} };
+    const four = liftJson({ spec: "lorebook_v3", data: { name: "B", entries: [entry], extensions: {} } }).doc;
+    ((four.data as JsonObject).entries as JsonObject[])[0]!.content = "{{User}} meets {user}";
+    const again = liftJson(four);
+    expect(((again.doc.data as JsonObject).entries as JsonObject[])[0]!.content).toBe("{{User}} meets {user}");
+    expect(steps(again.report.changes)).toEqual([]);
+  });
+
+  test("system_prompt and post_history_instructions get case fixes only", () => {
+    const v2 = (data: JsonObject) => ({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "Brenda", ...data } });
+    const plain = liftJson(v2({ system_prompt: "Refer to the user as {user} in replies.", post_history_instructions: "Say {char}." }));
+    expect((plain.doc.data as JsonObject).system_prompt).toBe("Refer to the user as {user} in replies.");
+    expect((plain.doc.data as JsonObject).post_history_instructions).toBe("Say {char}.");
+    expect(plain.report.changes.filter((c) => c.kind === "judgement")).toEqual([]);
+    const cased = liftJson(v2({ system_prompt: "Talk to {{User}} about {user}." }));
+    expect((cased.doc.data as JsonObject).system_prompt).toBe("Talk to {{user}} about {user}.");
+    expect(steps(cased.report.changes).map((c) => [c.step, c.path])).toEqual([["macro-tidy.case", "/data/system_prompt"]]);
   });
 });

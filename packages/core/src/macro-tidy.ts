@@ -39,8 +39,9 @@ const NEAR: ReadonlyMap<string, "char" | "user"> = new Map([
 ]);
 
 /** Code (fenced, then inline) is matched first and skipped; then an opening (`{{`, `{`, `[[`) not preceded by `{`, a
- * name, and a closing. One left-to-right pass; no nested quantifiers. */
-const SCAN = /```[\s\S]*?(?:```|$)|`[^`\n]*`|(?<!\{)(\{\{|\{|\[\[)[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(\}\}|\}\]|\]\]|\]|\})/g;
+ * name, and a closing. Whitespace around the name counts only for the `{{…}}` form (phase 9 §2.2), so the scan takes
+ * it and macroFixes drops other spellings that have it. One left-to-right pass; no nested quantifiers. */
+const SCAN = /```[\s\S]*?(?:```|$)|`[^`\n]*`|(?<!\{)(\{\{|\{|\[\[)([ \t]*)([A-Za-z_][A-Za-z0-9_]*)([ \t]*)(\}\}|\}\]|\]\]|\]|\})/g;
 
 /** True when a and b differ by one insertion, deletion, substitution or swap of neighbours. */
 function oneEdit(a: string, b: string): boolean {
@@ -75,8 +76,9 @@ function targetOf(name: string, cardName: string | undefined): "char" | "user" |
 export function macroFixes(text: string, cardName?: string): MacroFix[] {
   const out: MacroFix[] = [];
   for (const m of text.matchAll(SCAN)) {
-    const [whole, open, name, close] = m;
+    const [whole, open, lead, name, trail, close] = m;
     if (open === undefined || name === undefined) continue;
+    if ((lead || trail) && !(open === "{{" && close === "}}")) continue;
     const target = targetOf(name, cardName);
     if (!target) continue;
     const after = `{{${target}}}`;
@@ -161,29 +163,47 @@ function put(doc: JsonObject, path: string, value: string): void {
   (parent as Record<string, unknown>)[segs.at(-1)!] = value;
 }
 
+/** Texts creators write about macros in: only case spellings are fixed or reported there (phase 9 §2.3, §2.5). */
+export const CASE_ONLY: ReadonlySet<string> = new Set(["system_prompt", "post_history_instructions"]);
+
+/** The fix kinds that apply to a text held under `key`. */
+export const kindsFor = (key: string): MacroFixKind[] => (CASE_ONLY.has(key) ? ["case"] : ["case", "broken"]);
+
 /**
- * Tidies the macros of every macro text of `doc` in place and records it (phase 9 §2.3, §2.4).
- * "lift": case fixes as one mechanical change per text (step macro-tidy.case), then broken fixes as one judgement
- * per text (step macro-tidy.broken) whose alternative restores the text. "write": case fixes only (step
- * write.tidy-macros).
+ * Writes the case fixes of every macro text of `doc` in place and records them (phase 9 §2.3, §2.4): one mechanical
+ * change per text, step macro-tidy.case ("lift") or write.tidy-macros ("write"). The lift's broken fixes are
+ * tidyBrokenMacros, run after Appendix F.
  */
 export function tidyDocMacros(doc: JsonObject, kind: "card" | "lorebook", rec: Recorder, mode: "lift" | "write"): void {
   const name = cardNameOf(doc, kind);
   for (const { path, text } of macroTextsOf(doc, kind)) {
     const cased = tidyMacros(text, name, ["case"]);
-    if (cased.fixes.length) {
-      put(doc, path, cased.text);
-      rec.add({ step: mode === "lift" ? "macro-tidy.case" : "write.tidy-macros", kind: "mechanical", path, before: text,
-        after: cased.text, specRef: mode === "lift" ? "phase 9 §2.3" : "phase 9 §2.4",
-        message: `Macros were written in their usual form: ${describeFixes(cased.fixes)}.` });
-    }
-    if (mode === "write") continue;
-    const broken = tidyMacros(cased.text, name, ["broken"]);
-    if (broken.fixes.length) {
-      put(doc, path, broken.text);
-      rec.add({ step: "macro-tidy.broken", kind: "judgement", path, before: cased.text, after: broken.text,
-        specRef: "phase 9 §2.3", message: `These look like misspelt macros and were changed: ${describeFixes(broken.fixes)}.`,
-        alternatives: [{ label: "Keep them as written", apply: [{ op: "replace", path, value: cased.text }] }] });
-    }
+    if (!cased.fixes.length) continue;
+    put(doc, path, cased.text);
+    rec.add({ step: mode === "lift" ? "macro-tidy.case" : "write.tidy-macros", kind: "mechanical", path, before: text,
+      after: cased.text, specRef: mode === "lift" ? "phase 9 §2.3" : "phase 9 §2.4",
+      message: `Macros were written in their usual form: ${describeFixes(cased.fixes)}.` });
+  }
+}
+
+/**
+ * The lift's broken fixes (phase 9 §2.3): one judgement per text (step macro-tidy.broken) whose alternative restores
+ * the text. Texts under CASE_ONLY keys are left alone, and so is any text at, inside or above a path an earlier
+ * judgement of `rec` patches (Appendix F's entry conversion), so no two judgements patch overlapping paths.
+ */
+export function tidyBrokenMacros(doc: JsonObject, kind: "card" | "lorebook", rec: Recorder): void {
+  const owned = rec.changes.filter((c) => c.kind === "judgement")
+    .flatMap((c) => (c.alternatives ?? []).flatMap((a) => a.apply.map((op) => op.path)));
+  const overlaps = (path: string) =>
+    owned.some((p) => p === path || path.startsWith(`${p}/`) || p.startsWith(`${path}/`));
+  const name = cardNameOf(doc, kind);
+  for (const { path, key, text } of macroTextsOf(doc, kind)) {
+    if (!kindsFor(key).includes("broken") || overlaps(path)) continue;
+    const broken = tidyMacros(text, name, ["broken"]);
+    if (!broken.fixes.length) continue;
+    put(doc, path, broken.text);
+    rec.add({ step: "macro-tidy.broken", kind: "judgement", path, before: text, after: broken.text,
+      specRef: "phase 9 §2.3", message: `These look like misspelt macros and were changed: ${describeFixes(broken.fixes)}.`,
+      alternatives: [{ label: "Keep them as written", apply: [{ op: "replace", path, value: text }] }] });
   }
 }
