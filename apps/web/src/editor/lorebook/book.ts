@@ -13,6 +13,12 @@ export function bookOf(card: JsonObject, kind: "card" | "lorebook"): JsonObject 
   return isObject(data.character_book) ? data.character_book : undefined;
 }
 
+/** The sentence for each blocker: the same text as workspace ExtractError's message (a test pins that). */
+export const EXTRACT_BLOCKER_MESSAGE: Record<"no-book" | "no-entries", string> = {
+  "no-book": "This card has no lorebook to extract.",
+  "no-entries": "This card's lorebook has no entries to extract.",
+};
+
 /** Why a card's lorebook can't be extracted (workspace extractLorebook's ExtractError reasons), or undefined. */
 export function extractBlocker(card: JsonObject): "no-book" | "no-entries" | undefined {
   const book = bookOf(card, "card");

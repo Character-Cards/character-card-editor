@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { liftFile, validate, type JsonObject } from "@ccedit/core";
-import type { CardId, Workspace } from "@ccedit/workspace";
+import { ExtractError, type CardId, type Workspace } from "@ccedit/workspace";
 import { App } from "../src/App.tsx";
 import { download } from "../src/download.ts";
 import { EditorTabs } from "../src/editor/EditorTabs.tsx";
+import { EXTRACT_BLOCKER_MESSAGE } from "../src/editor/lorebook/book.ts";
 import { LorebookTab } from "../src/editor/lorebook/LorebookTab.tsx";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
 import { CardList } from "../src/list/CardList.tsx";
@@ -85,6 +86,12 @@ describe("New menu", () => {
   });
 });
 
+describe("the Extract blockers' sentences", () => {
+  test("a static map says what workspace ExtractError says", () => {
+    for (const reason of ["no-book", "no-entries"] as const) expect(EXTRACT_BLOCKER_MESSAGE[reason]).toBe(new ExtractError(reason).message);
+  });
+});
+
 describe("Extract as standalone lorebook", () => {
   test("copies the card's book as a new lorebook, badged \"extracted\", opened on its Lorebook tab; the card is unchanged", async () => {
     const { workspace, user } = await app();
@@ -103,6 +110,19 @@ describe("Extract as standalone lorebook", () => {
     expect((record.card.data as JsonObject).entries).toEqual(((before.data as JsonObject).character_book as JsonObject).entries);
     expect((await workspace.card(source))!.card).toEqual(before);
     expect(workspace.canUndo(source)).toBe(false);
+  });
+
+  test("a book name still being typed is committed before Extract copies the book", async () => {
+    const workspace = await openWorkspace();
+    const id = await importCard(workspace, v2Card(), "aria.json");
+    await renderWithWorkspace(workspace, <LorebookTab id={id} />);
+    const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Book name" });
+    fireEvent.change(name, { target: { value: "Typed just now" } });
+    // fireEvent.click moves no focus, so the field is not blurred: only the flush before Extract can commit it.
+    fireEvent.click(screen.getByRole("button", { name: "Extract as standalone lorebook" }));
+    await waitFor(async () => expect((await workspace.summaries()).some((s) => s.origin === "extracted")).toBe(true));
+    const book = (await workspace.summaries()).find((s) => s.origin === "extracted")!;
+    expect(book.name).toBe("Typed just now");
   });
 
   test("disabled with the reason when the card has no book, or a book without entries", async () => {

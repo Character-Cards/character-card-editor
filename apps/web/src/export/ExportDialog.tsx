@@ -39,6 +39,8 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const [previews, setPreviews] = useState<Preview[] | null>(null);
   /** Cards (of those without a stored picture) whose main icon is an embedded file the PNG writer can take. */
   const [embeddedIcon, setEmbeddedIcon] = useState<ReadonlySet<CardId>>(new Set());
+  /** The `iconKey` the embedded-icon check last finished for: Export waits until it matches the current one. */
+  const [iconsSettledFor, setIconsSettledFor] = useState<string | null>(null);
   const pngReasonId = useId();
   /** A read-only tab re-reads the store once each time the dialog opens (or the tab turns read-only), not on every
    * option toggled (§3.2.3). */
@@ -69,23 +71,31 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
   const withErrors = chosen.filter((s) => s.errors > 0);
   const chosenKey = chosen.map((s) => `${s.id}:${s.updatedAt}`).join(",");
 
-  const pictureKey = chosen.filter((s) => s.kind === "card" && !s.hasImage).map((s) => s.id).join(",");
+  // The cards (of those without a stored picture) whose embedded main icon is checked, by id and last edit, so an
+  // edit that adds or removes the icon is checked again.
+  const iconKey = chosen.filter((s) => s.kind === "card" && !s.hasImage).map((s) => `${s.id} ${s.updatedAt}`).join(",");
   useEffect(() => {
-    if (!open || pictureKey === "") {
+    if (!open || iconKey === "") {
       setEmbeddedIcon(new Set());
+      setIconsSettledFor(iconKey);
       return;
     }
     let live = true;
     void (async () => {
       const found = new Set<CardId>();
-      for (const id of pictureKey.split(",")) {
+      for (const entry of iconKey.split(",")) {
+        const id = entry.slice(0, entry.indexOf(" "));
         const record = await workspace.card(id).catch(() => undefined);
         if (record && hasEmbeddedMainIcon(record.card)) found.add(id);
       }
-      if (live) setEmbeddedIcon(found);
+      if (live) {
+        setEmbeddedIcon(found);
+        setIconsSettledFor(iconKey);
+      }
     })();
     return () => { live = false; };
-  }, [open, pictureKey, workspace]);
+  }, [open, iconKey, workspace]);
+  const iconsSettled = iconsSettledFor === iconKey;
 
   const pickFormat = (f: OutputFormat) => {
     setFormat(f);
@@ -103,8 +113,16 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
     setPreviews(null);
     void (async () => {
       try {
-        if (lockState === "read-only") await (reloaded.current ??= workspace.reload());
-        else await flush();
+        if (lockState === "read-only") {
+          const reload = (reloaded.current ??= workspace.reload());
+          try {
+            await reload;
+          } catch (e) {
+            // A failed reload is not kept: the next change of option tries again.
+            if (reloaded.current === reload) reloaded.current = null;
+            throw e;
+          }
+        } else await flush();
       } catch {
         /* the export itself reports a failed commit */
       }
@@ -257,7 +275,7 @@ export function ExportDialog({ ids, open, onOpenChange }: { ids: CardId[]; open:
           )}
           {error && <p role="alert">{error}</p>}
           <div className="dialog-actions">
-            <button type="button" onClick={() => void run()} disabled={busy || chosen.length === 0 || previews === null}>Export</button>
+            <button type="button" onClick={() => void run()} disabled={busy || chosen.length === 0 || previews === null || !iconsSettled}>Export</button>
             <Dialog.Close asChild><button type="button">Close</button></Dialog.Close>
           </div>
         </Dialog.Content>

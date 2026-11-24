@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { liftFile, validate } from "@ccedit/core";
+import { liftFile, validate, writeChunks } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
 import { download } from "../src/download.ts";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
 import { useState } from "react";
 import { CharacterTab } from "../src/editor/CharacterTab.tsx";
-import { importCard, openWorkspace, renderWithWorkspace, typeCode } from "./helpers.tsx";
+import { importCard, openWorkspace, renderReadOnly, renderWithWorkspace, typeCode } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
 
@@ -229,4 +229,99 @@ describe("ExportDialog", () => {
     const changes = await within(dialog).findByRole("region", { name: "Changes for Minimal" });
     expect(within(changes).getByText("embeded://assets/emotion/images/smile.png").closest("li")!.textContent).toMatch(/^Loss/);
   });
+
+  /** A 1x1 PNG, so an embedded main icon is a picture the PNG writer takes. */
+  const tinyPng = (): Uint8Array => {
+    const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+    const raw = [0, 255, 0, 0, 255];
+    let s1 = 1;
+    let s2 = 0;
+    for (const b of raw) { s1 = (s1 + b) % 65521; s2 = (s2 + s1) % 65521; }
+    const idat = new Uint8Array([0x78, 0x01, 0x01, raw.length, 0, ~raw.length & 255, 0xff, ...raw, ...u32((s2 << 16) | s1)]);
+    return writeChunks([
+      { type: "IHDR", data: new Uint8Array([...u32(1), ...u32(1), 8, 6, 0, 0, 0]) },
+      { type: "IDAT", data: idat },
+      { type: "IEND", data: new Uint8Array() },
+    ]);
+  };
+
+  test("a card with an embedded PNG main icon (no stored picture) exports as PNG", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await ws.addAsset(ids[0]!, { name: "main.png", bytes: tinyPng(), type: "icon" });
+    await ws.flush();
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await waitFor(() => expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByLabelText("PNG"));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const [name, bytes, type] = vi.mocked(download).mock.calls[0]!;
+    expect(name).toMatch(/\.png$/);
+    expect(type).toBe("image/png");
+    expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(liftFile(bytes, name).doc.data).toMatchObject({ name: "Minimal" });
+  });
+
+  test("PNG chosen, then the picture goes away: the dialog falls back to JSON and says why", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    await ws.addAsset(ids[0]!, { name: "main.png", bytes: tinyPng(), type: "icon" });
+    await ws.flush();
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await waitFor(() => expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByLabelText("PNG"));
+    expect(within(dialog).getByLabelText("PNG")).toHaveProperty("checked", true);
+    await ws.removeAsset(ids[0]!, (((await ws.card(ids[0]!))!.card.data as { assets: unknown[] }).assets.length) - 1);
+    await within(dialog).findByText(/Add a main picture in Assets to export as PNG/);
+    expect(within(dialog).getByLabelText("PNG")).toHaveProperty("disabled", true);
+    expect(within(dialog).getByLabelText("JSON")).toHaveProperty("checked", true);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(download).mock.calls[0]![0]).toMatch(/\.json$/);
+  });
+
+  test("Export stays disabled until the embedded-icon check has settled", async () => {
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const real = ws.card.bind(ws);
+    vi.spyOn(ws, "card").mockImplementation(async (id) => { await gate; return real(id); });
+    await renderWithWorkspace(ws, <ExportDialog ids={ids} open onOpenChange={() => {}} />);
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/^1 card: Minimal/);
+    // The preview has no reason to wait for the check; Export does.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", true);
+    release();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
+  });
+
+  test("a failed reload in a read-only tab is tried again at the next change, not kept for the dialog's life", async () => {
+    const user = userEvent.setup();
+    const { ws, ids } = await setup([["minimal.json", MINIMAL]]);
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return <><button type="button" onClick={() => setOpen(true)}>Open export</button><ExportDialog ids={ids} open={open} onOpenChange={setOpen} /></>;
+    }
+    await renderReadOnly(ws, <Opener />);
+    // The tab's own reloads are done: count only what the dialog asks for.
+    await new Promise((r) => setTimeout(r, 100));
+    const reload = vi.spyOn(ws, "reload").mockRejectedValueOnce(new Error("storage busy"));
+    await user.click(screen.getByRole("button", { name: "Open export" }));
+    const dialog = await screen.findByRole("dialog", { name: "Export cards" });
+    await within(dialog).findByText(/^1 card: Minimal/);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    await user.click(within(dialog).getByLabelText(/provenance/));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    // The second one worked: a third toggle does not reload again.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Export" })).toHaveProperty("disabled", false));
+    await user.click(within(dialog).getByLabelText(/provenance/));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
 });
