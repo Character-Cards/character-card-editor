@@ -12,7 +12,8 @@ Phase 1 is the core library and the command line; phase 2 adds a browser editor 
 phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining editor tabs and the full lint set; phase 4
 adds blank cards and lorebooks and lorebook extraction in the editor, decisions-file import there, an installable
 offline web app and an npm-ready CLI; phase 5 adds card folders (`unpack`, `pack`, `--format folder`), `ccedit diff`
-and `--image` on the command line.
+and `--image` on the command line; phase 6 adds SillyTavern World Info and library comforts in the editor; phase 7
+reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps).
 
 ## Install
 
@@ -159,7 +160,8 @@ converter version), unless you pass `--no-provenance`.
 - `--force` replaces only earlier ccedit outputs: files carrying `extensions.ccedit.source`, and ccedit
   reports. Outputs written with `--no-provenance` therefore can't be force-replaced later. `--force` replaces an
   earlier output only when its provenance names the same input file as this run's; an output of another input is
-  refused. `--force` never applies to inputs.
+  refused. For an item of a file that holds several (a Voxta package), the provenance must also name the same item
+  id. `--force` never applies to inputs.
 - Without `--force`, an existing output stops the run, and outputs are created by linking an exclusive temporary
   file into place, never by a replacing write. On a filesystem without hard links an exclusive copy is used
   instead; where neither works, that card fails with a message saying so.
@@ -170,6 +172,49 @@ converter version), unless you pass `--no-provenance`.
   (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
 - Differences between this converter and the Python reference that were accepted on purpose are listed in
   `fixtures/golden/DIFFERENCES.md`.
+
+## Imports from other apps
+
+`inspect`, `validate`, `upgrade` and the web editor also read the native files of three more apps. Each is read as
+the V2 or V3 card (or lorebook) the app itself would export and then upgraded as any card is: every change is
+recorded, the first one naming what the file was read as ("Read as an Agnai character", "Read as a RisuAI module",
+…). Fields that have no place on a V4 card are kept under `extensions.agnai`, `extensions.risuai` or
+`extensions.voxta`, so nothing is lost. Chats are not imported.
+
+- **Agnai:** a native character JSON (each persona kind: plain text, W++, SBF, Boostyle, attributes; the description
+  is rendered as Agnai renders it and the structured persona is kept), the older textgen JSON (`char_name`, …), and a
+  memory book (a lorebook). Only an `image/*` `data:` avatar becomes the card's main icon; any other avatar is kept
+  and noted. An avatar at a web address or an Agnai server path is **never downloaded** (ccedit makes no network
+  requests): the change list says so and the address is kept in `extensions.agnai.avatar`. A character's own
+  `extensions` merge into the card's `extensions`.
+- **RisuAI:** a lorebook file (`{"type": "risu", …}`) and a module, as a `.risum` file, a JSON module or a module
+  CHARX, each read as a V4 lorebook. RisuAI folders have no V4 equivalent: each entry keeps its folder's name in
+  `extensions.risu_folder`. A module's regex scripts, triggers, toggles and other settings are kept in
+  `extensions.risuai`, and its asset files as `data:` URIs there. A `.risum` that fails any step is "That RisuAI module
+  is damaged", and so is a module CHARX that holds a nested zip. `.risum` files are found in directories like cards.
+  A card CHARX that carries a `module.risum` imports as a card, keeping the module as a file of the card; import the
+  `.risum` on its own to edit its lorebook. The RPack byte table that `.risum` files need
+  (`packages/core/src/container/rpack-table.json`) is a clean-room table released into ccedit under
+  GPL-3.0-or-later; `rpack-table.md` beside it records where it came from.
+- **Voxta:** a `.voxpkg` package and Voxta's loose `.zip` export, holding characters and memory books. Each
+  character becomes a card (its thumbnail the main icon, its `Assets/` files embedded files, its linked memory books
+  its lorebook) and each memory book a lorebook of its own; the package's details, scenarios and collections are kept
+  under `extensions.voxta`. Colliding asset names get `-2`, `-3` suffixes, each recorded. `{{ char }}` and
+  `{{ user }}` become `{{char}}` and `{{user}}`; other Scriban expressions are left as they are and listed. **This
+  mapping is unverified against real Voxta exports**: no public sample exists, so the fixtures are built by hand from
+  Voxta's published field list. **`.voxpak` and `.vxz` files are refused** ("Voxta's .voxpak format isn't documented;
+  export as .zip from Voxta instead"). A `.voxpkg` is found in directories like a card; a `.zip` is read only when
+  named on the command line.
+- **V1 cards** that carry old text-generation keys still read as V1.
+
+**Files that hold several items.** A Voxta package holds several characters and books; every other file holds one.
+`inspect` lists the items (`items 4`, then `item 1 Mira (<id>)` and its details, and `"item": {"id", "label"}` in
+`--json`). `upgrade` writes one output per item, named `<file base>.<item name>.<target>.<ext>` (the item name made
+safe as for an untitled card: `harbour.Mira.v4+v31.charx`, `harbour.Mira-s-memories.v4.json`; with `--format
+folder`, `harbour.Mira.v4/`), prints and reports each as `harbour.voxpkg (Mira)`, and records the item id as
+`extensions.ccedit.source.item`. `--image` sets one card's picture, so it refuses a file of several items. Two items
+with the same name would get the same output name: neither is written, and the run says so. In code, `liftFile`
+refuses such a file (`ReadError("multiple")`); `liftFileItems` returns one lifted item per character or book.
 
 ## Card folders
 
@@ -265,7 +310,8 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   **Creator** (cards with no creator last), **Problems** (most errors first, then most judgements to review) or
   **Source form**. Ties go by name. The choice is remembered in this browser; where storage is blocked (a private
   window) the list falls back to Name.
-- **Import folder…** reads a folder (it never writes to the folder): every `.json`, `.png`, `.apng` and `.charx` file at any depth.
+- **Import folder…** reads a folder (it never writes to the folder): every `.json`, `.png`, `.apng`, `.charx`, `.risum`
+  and `.voxpkg` file at any depth.
   Dropping a folder anywhere does the same. Other files, hidden ones (any name starting with ".", such as `.git/` or
   `.DS_Store`) and card folders (a folder holding `ccedit-folder.json`, listed as "a card folder — pack it with
   `ccedit pack`") are skipped and counted. Cards are imported 20 at a time with a progress line and **Cancel**
@@ -281,6 +327,11 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   V2 name or kept in the entry's `extensions` under SillyTavern's own name, so its settings become decorators as for
   a SillyTavern character book. A book with no `name` is named from `originalData.name`, else from the file's name
   without its extension. The list shows them as "st-world-info → V4 · lorebook".
+- **Agnai, RisuAI and Voxta files** (see Imports from other apps) import as cards do; **Import** also offers
+  `.risum`, `.voxpkg` and `.zip`. Each character and book of a Voxta package is a card of its own in the list, shown
+  "from harbour.voxpkg"; its Original is the whole package, and **Reset** and **Re-upgrade** take that item out of it
+  again (**Download original** gives the whole package). Importing the package again lists each item already in the
+  workspace; a removed item is imported again on its own. Backups keep which item each card is.
 - A newly typed licence URL must be `https` and needs an id. Variables whose value is not text are shown read-only
   in the Variables tab (edit them in Raw JSON).
 - A translation is **stale** whenever a fingerprint that differs from its base text exists (V4 §6.5), even when the
@@ -488,4 +539,5 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
 - Authoring, hardening and distribution (phase 4): `docs/superpowers/specs/2026-11-23-ccedit-phase4-design.md`
 - Card folders, diff and `--image` (phase 5): `docs/superpowers/specs/2026-11-23-ccedit-phase5-design.md`
 - Library comforts, World Info and two lint rules (phase 6): `docs/superpowers/specs/2026-11-23-ccedit-phase6-design.md`
+- Imports from Agnai, RisuAI and Voxta (phase 7): `docs/superpowers/specs/2026-11-23-ccedit-phase7-design.md`
 - Card V4: `../chatbot/docs/reference/character-card-spec-v3/SPEC_V4.md`

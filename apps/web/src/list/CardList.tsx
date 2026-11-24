@@ -155,6 +155,7 @@ export function CardList() {
                     <span className="card-form">
                       {originOf(s) === "imported" ? formLabel(s.form) : <span className="badge badge-origin">{originOf(s)}</span>}
                       {s.kind === "lorebook" ? " · lorebook" : ""}
+                      {s.item !== undefined ? ` · from ${s.item.fileName}` : ""}
                     </span>
                   </span>
                   <Badges s={s} />

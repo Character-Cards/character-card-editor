@@ -5,7 +5,8 @@ export const FOLDER_BATCH = 20;
 
 /** A phase 5 card folder holds this file; its whole subtree is skipped (pack it with `ccedit pack`). */
 const CARD_FOLDER_META = "ccedit-folder.json";
-const CARD_FILE = /\.(json|png|apng|charx)$/i;
+/** Card files, RisuAI modules and Voxta packages (phase 7). A folder's other .zip files are not read as cards. */
+const CARD_FILE = /\.(json|png|apng|charx|risum|voxpkg)$/i;
 
 export interface FolderPick { cards: File[]; skipped: number; cardFolders: string[] }
 

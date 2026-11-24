@@ -538,6 +538,16 @@ one, and `--decisions` replays it, before `--guesses` handles whatever is left.
    generation, prompt simulation, network integrations, a library that moves or deletes files and V2-only output
    were left out.
    Detailed in `2026-11-23-ccedit-phase6-design.md`.
+7. **Imports from Agnai, RisuAI and Voxta.** New source forms, each with one first lift step to the V2/V3 shape the
+   app itself exports (fields with no card home kept under `extensions.agnai` / `extensions.risuai` /
+   `extensions.voxta`): Agnai native characters (every persona kind; a `data:` avatar embedded, a remote one never
+   fetched), textgen JSON and memory books; RisuAI lorebook files and modules (`.risum` through a clean-room RPack
+   table released under GPL-3.0-or-later, JSON modules, module CHARX); Voxta `.voxpkg` packages and loose `.zip`
+   exports (characters and memory books, unverified against real exports; `.voxpak` and `.vxz` refused). One file may
+   hold several items: core `liftFileItems` (`liftFile` refuses such a file), one workspace record per item (its
+   original the whole file plus the item id; duplicates by sha256 and item id; "from ‹file›" in the list), and one
+   CLI output per item named `<base>.<item>.<target>.<ext>`, its provenance and `--force` matching the item id. Chats
+   were left out. Detailed in `2026-11-23-ccedit-phase7-design.md`.
 
 Each phase gets its own implementation plan.
 

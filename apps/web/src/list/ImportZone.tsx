@@ -6,6 +6,7 @@ import { useLock, useSelection, useWorkspace } from "../state/WorkspaceContext.t
 import { dropEntries, readDropped, type FolderFailure, type FolderFile } from "./drop-entries.ts";
 import { FOLDER_BATCH, folderSummary, pickFolderFiles } from "./folder.ts";
 
+/** `fileName` names the file; for an item of a multi-item file (phase 7 §2.4) it is "‹file› (‹item›)". */
 interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder" | "info"; fileName: string; text: string; existing?: CardId }
 interface Ask { need: number; free: number; answer: (go: boolean) => void }
 
@@ -79,7 +80,8 @@ export function ImportZone() {
     const named = (name: string) => paths?.get(name) ?? name;
     const next: Notice[] = [
       ...failedNotices(result.failed.map((f) => ({ ...f, fileName: named(f.fileName) }))),
-      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: named(d.fileName), text: "is already in the workspace", existing: d.existing })),
+      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: `${named(d.fileName)}${d.item ? ` (${d.item.label})` : ""}`,
+        text: "is already in the workspace", existing: d.existing })),
     ];
     if (next.length) setNotices((n) => [...n, ...next]);
     return result;
@@ -248,7 +250,7 @@ export function ImportZone() {
         {busy ? "Importing…" : "Import"}
       </button>
       <input ref={input} type="file" multiple hidden data-testid="import-input" aria-label="Import card files"
-        accept=".json,.png,.apng,.charx,application/json,image/png"
+        accept=".json,.png,.apng,.charx,.risum,.voxpkg,.zip,application/json,image/png"
         onChange={(e) => { const files = e.target.files; void exclusive(() => fromFiles(files)).then(() => { e.target.value = ""; }); }} />
       <button type="button" onClick={() => folderInput.current?.click()} disabled={readOnly || busy}>Import folder…</button>
       {/* webkitdirectory picks a folder read-only; React has no prop for it, so it is set as an attribute. */}
