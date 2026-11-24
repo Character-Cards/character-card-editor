@@ -98,14 +98,17 @@ test("rejecting every judgement gives the §13 result; judgements are disjoint",
   expect(applyGuesses(on.doc, on.report, "reject")).toEqual(off.doc);
 });
 
-describe("agreeing settings record nothing", () => {
+describe("agreeing settings record nothing but the derived record (phase 8 §2)", () => {
   test.each([
-    ["position before_char with extensions.position 0", { content: "a", position: "before_char", extensions: { position: 0 } }],
-    ["position after_char with extensions.position 1", { content: "a", position: "after_char", extensions: { position: 1 } }],
-    ["selectiveLogic 3 with one second key", { content: "a", secondary_keys: ["k"], selective: true, extensions: { selectiveLogic: 3 } }],
-  ])("%s", (_name, entry) => {
+    ["position before_char with extensions.position 0", { content: "a", position: "before_char", extensions: { position: 0 } }, ["decorators"]],
+    ["position after_char with extensions.position 1", { content: "a", position: "after_char", extensions: { position: 1 } }, ["decorators"]],
+    ["selectiveLogic 3 with one second key", { content: "a", secondary_keys: ["k"], selective: true, extensions: { selectiveLogic: 3 } }, undefined],
+  ])("%s", (_name, entry, derived) => {
     const on = liftJson(card(entry as JsonObject));
     const off = liftJson(card(entry as JsonObject), { appendixF: false });
+    const ext = entriesOf(on.doc)[0]!.extensions as JsonObject;
+    expect((ext.ccedit as JsonObject | undefined)?.derived).toEqual(derived);
+    delete ext.ccedit;
     expect(on.doc).toEqual(off.doc);
     expect(on.report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry")).toEqual([]);
   });
@@ -136,5 +139,6 @@ test("an existing @@role is named in the message and the judgement owns only wha
   const { report } = liftJson(card({ content: "@@role user\nl", extensions: { position: 4 } }));
   const j = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry")!;
   expect(j.message).toMatch(/@@depth 4 \(the entry's own @@role stays\)/);
-  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content"]);
+  // and the derived record it made (phase 8 §2), which a reject takes away with the decorators
+  expect(j.alternatives![0]!.apply.map((o) => o.path)).toEqual(["/data/character_book/entries/0/content", "/data/character_book/entries/0/extensions/ccedit"]);
 });

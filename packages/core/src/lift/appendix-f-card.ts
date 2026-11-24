@@ -1,6 +1,6 @@
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
 
 /** F.2: RisuAI's licence names as V4 licence objects; undefined for an empty value, null for an unknown one. */
 export function risuLicense(value: Json | undefined): JsonObject | null | undefined {
@@ -151,6 +151,7 @@ export function applyAppendixFCard(data: JsonObject, rec: Recorder): void {
     const variables = parseDefaultVariables(risu.defaultVariables);
     if (Object.keys(variables).length) {
       data.variables = variables;
+      markDerived(data, "variables");
       rec.add({ step: "appendix-f.risu-variables", kind: "mechanical", path: "/data/variables", before: undefined, after: variables,
         specRef: "App. F.2, §12", message: "RisuAI's defaultVariables became the card's variables (they also stay in extensions.risuai)." });
     }

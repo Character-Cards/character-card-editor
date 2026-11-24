@@ -1,4 +1,4 @@
-import { isObject, type Json, type JsonObject } from "./json.ts";
+import { isObject, listed, type Json, type JsonObject } from "./json.ts";
 import type { Change } from "./model.ts";
 
 /** Collects the changes a lift makes. Ids are stable within a report: `step:path`, then `#2`, `#3`. */
@@ -32,4 +32,12 @@ export function ownNamespace(holder: JsonObject): JsonObject {
   const ext = holder.extensions as JsonObject;
   if (!isObject(ext.ccedit)) ext.ccedit = {};
   return ext.ccedit as JsonObject;
+}
+
+/** Name a V4 field the lift built from a source extension in the holder's `extensions.ccedit.derived` (phase 8 §2):
+ * v4AsV3 then writes that extension from the field, or drops it when the field is gone. Sorted, de-duplicated. */
+export function markDerived(holder: JsonObject, name: string): void {
+  const own = ownNamespace(holder);
+  const had = listed(own.derived).filter((n): n is string => typeof n === "string");
+  own.derived = [...new Set([...had, name])].sort();
 }

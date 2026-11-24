@@ -3,9 +3,10 @@ import fc from "fast-check";
 import { unzipSync } from "fflate";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  liftFile, liftJson, parseRun, readChunks, readText, serializeRun, v4AsV3, validate, withBodyText, writeCard, type Json, type JsonObject,
+  liftFile, liftJson, parseRun, readChunks, readText, serializeRun, v4AsV3, validate, withBodyText, withLines, writeCard, type Json, type JsonObject,
   type OutputFormat,
 } from "../src/index.ts";
+import { ST_SETTINGS } from "../src/lift/appendix-f-entries.ts";
 import { makePng } from "./helpers/png.ts";
 
 // Texts without <BOT>/<CHAR>/<USER> (the lift rewrites those), tags without nsfw and point-of-view tags (a 3.1
@@ -75,13 +76,28 @@ const cardArb = fc.record({
 }).map(({ book, ...data }) => liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: defined({ ...data, character_book: book }) }).doc);
 
 const POV = new Set(["female pov", "male pov", "any pov", "nsfw"]);
-/** The V4 card as the round trip must give it back: what V3 makes of extensions (regex_scripts, risuai) and the
- * tags 3.1 needs (nsfw, point-of-view) aside. */
+/** An entry's SillyTavern settings that Appendix F.1 reads as decorators, and v4AsV3 writes back from them. */
+const ST_KEYS = new Set(ST_SETTINGS.flatMap((s) => s.keys));
+/** The V4 card as the round trip must give it back: what V3 makes of extensions (regex_scripts, risuai, an entry's
+ * SillyTavern settings and its derived record) and the tags 3.1 needs (nsfw, point-of-view) aside. */
 function comparable(doc: JsonObject): JsonObject {
   const data = { ...(doc.data as JsonObject) };
   const { regex_scripts: _r, risuai: _x, ccedit: _c, ...ext } = data.extensions as JsonObject;
   data.extensions = ext;
   data.tags = (data.tags as string[]).filter((t) => !POV.has(t));
+  const book = data.character_book as JsonObject | undefined;
+  if (book && Array.isArray(book.entries)) {
+    data.character_book = { ...book, entries: book.entries.map((e) => {
+      const entry = e as JsonObject;
+      const own = Object.fromEntries(Object.entries((entry.extensions ?? {}) as JsonObject).filter(([k]) => !ST_KEYS.has(k)));
+      if (own.ccedit) {
+        const { derived: _d, ...rest } = own.ccedit as JsonObject;
+        if (Object.keys(rest).length) own.ccedit = rest;
+        else delete own.ccedit;
+      }
+      return { ...entry, extensions: own };
+    }) };
+  }
   return { ...doc, data };
 }
 const json = (bytes: Uint8Array): Json => JSON.parse(new TextDecoder().decode(bytes));
@@ -124,22 +140,21 @@ const goldenRoot = new URL("../../../fixtures/golden/inputs/", import.meta.url);
 const golden: JsonObject[] = readdirSync(goldenRoot).filter((f) => f.endsWith(".json")).sort()
   .map((f) => liftJson(JSON.parse(readFileSync(new URL(f, goldenRoot), "utf8"))).doc);
 /** Optional data fields a mutation may drop from a golden card (required ones stay, so the card stays valid).
- * Known limitation (deferred, needs a lift-side record): `variables` is replaced but never dropped. With the field
- * gone, the V3.1 export carries the card's risuai.defaultVariables unchanged and a re-upgrade brings the variables
- * back. The export can't drop it: the V4 document can't tell "the user deleted the variables" from "they were never
- * lifted" (Appendix F off, or its judgement rejected), where defaultVariables is RisuAI's own data to keep. */
+ * Dropping `variables` the lift built from RisuAI's defaultVariables must not bring them back (phase 8 §2). */
 const OPTIONAL = ["nickname", "source", "creation_date", "modification_date", "depth_prompt", "rating", "license", "content_warnings",
   "characters_adult", "narration", "user_pov", "talkativeness", "appearance", "picture_prompt", "voice", "language",
-  "localizations", "assets", "character_book", "scripts"];
-/** A golden card with some fields replaced by generated ones (cardArb's), some optional fields dropped, and some
- * lorebook entries' text rewritten: realistic shapes the arbitrary cards alone don't reach. */
+  "localizations", "assets", "character_book", "scripts", "variables"];
+/** A golden card with some fields replaced by generated ones (cardArb's), some optional fields dropped, some
+ * lorebook entries' text rewritten and some entries' decorators removed: realistic shapes the arbitrary cards alone
+ * don't reach. */
 const mutatedGolden = fc.record({
   base: fc.constantFrom(...golden),
   donor: cardArb,
-  replace: fc.subarray(["name", "description", "tags", "alternate_greetings", ...OPTIONAL, "variables", "extensions"]),
+  replace: fc.subarray(["name", "description", "tags", "alternate_greetings", ...OPTIONAL, "extensions"]),
   drop: fc.subarray(OPTIONAL),
   contents: fc.array(content, { maxLength: 4 }),
-}).map(({ base, donor, replace, drop, contents }) => {
+  bare: fc.array(fc.boolean(), { maxLength: 4 }),
+}).map(({ base, donor, replace, drop, contents, bare }) => {
   const doc = structuredClone(base);
   const data = doc.data as JsonObject;
   const from = donor.data as JsonObject;
@@ -151,12 +166,12 @@ const mutatedGolden = fc.record({
   // As for cardArb: no nsfw or point-of-view tags (a 3.1 reader reads those as a rating and a user_pov).
   data.tags = (data.tags as string[]).filter((t) => !POV.has(t.trim().toLowerCase()));
   const entries = (data.character_book as JsonObject | undefined)?.entries;
-  // Known limitation (deferred, needs a lift-side record): the entry's text changes but its decorators stay. With a
-  // lifted SillyTavern entry's decorators removed, the V3.1 export still carries its ST settings (position, depth,
-  // probability, …) and a re-upgrade derives the decorators again. The export can't drop them: the V4 document can't
-  // tell "the user removed the decorators" from "they were never lifted" (Appendix F off, or its judgement rejected).
+  // Rewritten text keeps the entry's decorators; a bare entry loses them, and a lifted SillyTavern entry's settings
+  // must then not bring them back (phase 8 §2).
   const rewrite = (e: JsonObject, text: string) => { e.content = serializeRun(withBodyText(parseRun(String(e.content ?? "")), text)); };
+  const strip = (e: JsonObject) => { e.content = serializeRun(withLines(parseRun(String(e.content ?? "")), [])); };
   if (Array.isArray(entries)) contents.forEach((c, i) => { if (i < entries.length) rewrite(entries[i] as JsonObject, c); });
+  if (Array.isArray(entries)) bare.forEach((b, i) => { if (b && i < entries.length) strip(entries[i] as JsonObject); });
   return withoutFingerprints(doc);
 });
 

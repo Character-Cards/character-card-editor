@@ -1,12 +1,12 @@
 import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../json.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
 import { decoratorName, escapeItem, gatherV3, joinContent, joinList, splitV4 } from "../decorators.ts";
 import { readSecondary } from "./entry.ts";
 
 /** Decorators that place an entry (`end` is RisuAI's, which §13.4 step 7 turns into `depth`). */
-const PLACEMENT = new Set(["position", "depth", "reverse_depth", "instruct_depth", "reverse_instruct_depth", "end"]);
-const ROLES = ["system", "user", "assistant"];
+export const PLACEMENT: ReadonlySet<string> = new Set(["position", "depth", "reverse_depth", "instruct_depth", "reverse_instruct_depth", "end"]);
+export const ROLES: readonly string[] = ["system", "user", "assistant"];
 
 /** A whole number from a number or a numeric string (SillyTavern writes both). */
 export function wholeNumber(v: Json | undefined): number | undefined {
@@ -14,6 +14,36 @@ export function wholeNumber(v: Json | undefined): number | undefined {
   if (typeof v === "string" && /^\s*-?\d+\s*$/.test(v)) return Number(v);
   return undefined;
 }
+
+/** One F.1 setting an entry's own SillyTavern extension fields give as decorators (second keys aside: they come
+ * from the entry's V3 fields): the decorator names it covers, the extension keys it reads, and the lines those keys
+ * give (none when they give none). Phase 8 §2: the lift records `derived: ["decorators"]` on an entry when any of
+ * them gives a line, and v4AsV3 (down/appendix-f.ts) writes the keys back from the entry's run. */
+export interface StSetting {
+  names: readonly string[];
+  keys: readonly string[];
+  lines(ext: JsonObject): string[];
+}
+export const ST_SETTINGS: readonly StSetting[] = [
+  { names: [...PLACEMENT, "role"], keys: ["position", "depth", "role"], lines: (ext) => {
+    const at = wholeNumber(ext.position);
+    if (at === 0 || at === 1) return [`@@position ${at === 0 ? "before_char" : "after_char"}`];
+    if (at === 4) return [`@@depth ${Math.max(0, wholeNumber(ext.depth) ?? 4)}`, `@@role ${ROLES[wholeNumber(ext.role) ?? 0] ?? "system"}`];
+    return [];
+  } },
+  { names: ["probability"], keys: ["useProbability", "probability"], lines: (ext) => {
+    const p = wholeNumber(ext.probability);
+    return ext.useProbability === true && p !== undefined && p < 100 ? [`@@probability ${Math.max(0, p)}`] : [];
+  } },
+  { names: ["no_recursive_search"], keys: ["exclude_recursion"], lines: (ext) => (ext.exclude_recursion === true ? ["@@no_recursive_search"] : []) },
+  { names: ["unrecursive", "recursive"], keys: ["prevent_recursion"], lines: (ext) => (ext.prevent_recursion === true ? ["@@unrecursive"] : []) },
+  { names: ["match_full_word", "match_partial_word"], keys: ["match_whole_words"], lines: (ext) =>
+    (typeof ext.match_whole_words === "boolean" ? [`@@${ext.match_whole_words ? "match_full_word" : "match_partial_word"}`] : []) },
+  { names: ["activate_only_after"], keys: ["delay"], lines: (ext) => {
+    const d = wholeNumber(ext.delay);
+    return d !== undefined && d > 0 ? [`@@activate_only_after ${d}`] : [];
+  } },
+];
 
 /** Appendix F.1: SillyTavern's own settings of each entry, as decorators. `rows` are the source entries (objects
  * only, in the order convertBook kept them); `entries` the converted ones, changed in place (they are the
@@ -126,6 +156,12 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     if (delay !== undefined && delay > 0) add(`@@activate_only_after ${delay}`, `delay became @@activate_only_after ${delay}`, "activate_only_after");
 
     const content = joinContent(next, body);
+    // §2 (phase 8): the run is built from these settings (now, or already when the content came from a V3.1
+    // export), so v4AsV3 writes them from it. The record is made before any return below; a rejected judgement
+    // takes it away again.
+    const cceditBefore = isObject(entry.extensions) && Object.hasOwn(entry.extensions, "ccedit") ? clone(entry.extensions.ccedit!) : undefined;
+    const derives = ST_SETTINGS.some((s) => s.lines(ext).length > 0);
+    if (derives) markDerived(entry, "decorators");
     if (content === plain && !moved) {
       // Nothing changed (SillyTavern's settings agree with §13): say only what has no V4 place.
       if (info.length) {
@@ -138,6 +174,7 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     // The judgement owns only the paths it changed.
     const apply: PatchOp[] = [{ op: "add", path: `${path}/content`, value: plain }];
     if (moved) apply.push(setOrRemove(`${path}/localizations`, before.localizations), setOrRemove(`${path}/extensions`, before.extensions));
+    else if (derives) apply.push(setOrRemove(`${path}/extensions/ccedit`, cceditBefore));
     rec.add({
       step: "appendix-f.sillytavern-entry", kind: "judgement", path, before: plain, after: entry.content, specRef: "App. F.1",
       message: `SillyTavern's settings of this entry were read: ${[...notes, ...info].join("; ")}.`,

@@ -34,13 +34,16 @@ export function decisionKey(change: Pick<Change, "step" | "path" | "before">): s
   return change.step + change.path + bytesToHex(sha256(encoder.encode(text)));
 }
 
+/** An op on a holder's own extensions.ccedit: the lift's bookkeeping (phase 8 §2's derived record), not a value. */
+const BOOKKEEPING = /\/extensions\/ccedit(?:\/|$)/;
+
 /**
- * Where an edited value goes: the path of alternatives[0]'s op when it has exactly one (that is where the judged
- * value lives; for a SillyTavern entry judgement the change's path is the entry but the value is its content),
- * else the change's path.
+ * Where an edited value goes: the path of alternatives[0]'s op when it has exactly one besides bookkeeping in
+ * extensions.ccedit (that is where the judged value lives; for a SillyTavern entry judgement the change's path is
+ * the entry but the value is its content), else the change's path.
  */
 export function editPath(change: Change): string {
-  const ops = change.alternatives?.[0]?.apply ?? [];
+  const ops = (change.alternatives?.[0]?.apply ?? []).filter((o) => !BOOKKEEPING.test(o.path));
   return ops.length === 1 ? ops[0]!.path : change.path;
 }
 

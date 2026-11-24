@@ -1,0 +1,222 @@
+import { describe, expect, test } from "vitest";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { applyDecisions, decisionKey, editPath, liftFileItems, liftJson, v4AsV3, writeCard, type Json, type JsonObject } from "../src/index.ts";
+import { markDerived } from "../src/recorder.ts";
+
+// Phase 8 §2: a V4 field the lift built from a source extension is named in a `derived` list on its holder, and
+// v4AsV3 writes that extension from the current V4 value, or drops it (info) when the value is gone.
+
+const v3 = (data: JsonObject): JsonObject => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "D", ...data } });
+const dataOf = (doc: JsonObject) => doc.data as JsonObject;
+const extOf = (holder: JsonObject) => (holder.extensions ?? {}) as JsonObject;
+const cceditOf = (holder: JsonObject) => extOf(holder).ccedit as JsonObject | undefined;
+const entriesOf = (doc: JsonObject) => (dataOf(doc).character_book as JsonObject).entries as JsonObject[];
+const down = (doc: JsonObject) => v4AsV3(doc, "card");
+const json = (bytes: Uint8Array): JsonObject => JSON.parse(new TextDecoder().decode(bytes)) as JsonObject;
+const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: {} }, "json", { target: "v31" }).bytes);
+
+const risuCard = () => v3({ extensions: { risuai: { defaultVariables: "a=1\nb=2", utilityBot: false } } });
+/** Two SillyTavern entries: the first placed at depth 2 as a user message, the second with a 40% chance and a delay. */
+const stCard = () => v3({
+  character_book: {
+    entries: [
+      { keys: ["x"], content: "deep lore", extensions: { position: 4, depth: 2, role: 1, other: "kept" } },
+      { keys: ["y"], content: "rare lore", extensions: { useProbability: true, probability: 40, delay: 3 } },
+      { keys: ["z"], content: "plain lore", extensions: { other: "kept" } },
+    ],
+  },
+});
+
+describe("the lift records what it derived", () => {
+  test("RisuAI's defaultVariables: the card's derived names variables", () => {
+    const { doc } = liftJson(risuCard());
+    expect(dataOf(doc).variables).toEqual({ a: "1", b: "2" });
+    expect(cceditOf(dataOf(doc))!.derived).toEqual(["variables"]);
+  });
+  test("SillyTavern's entry settings: each entry whose run they give names decorators", () => {
+    const entries = entriesOf(liftJson(stCard()).doc);
+    expect(entries.map((e) => e.content)).toEqual(["@@depth 2\n@@role user\n\ndeep lore", "@@probability 40\n@@activate_only_after 3\n\nrare lore", "plain lore"]);
+    expect(entries.map((e) => cceditOf(e)?.derived)).toEqual([["decorators"], ["decorators"], undefined]);
+  });
+  test("with Appendix F off nothing is derived and nothing is recorded", () => {
+    expect(cceditOf(dataOf(liftJson(risuCard(), { appendixF: false }).doc))).toBeUndefined();
+    for (const e of entriesOf(liftJson(stCard(), { appendixF: false }).doc)) expect(cceditOf(e)).toBeUndefined();
+  });
+  test("rejecting the SillyTavern judgement takes the record away with the decorators", () => {
+    const { doc, report } = liftJson(stCard());
+    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/0")!;
+    const rejected = applyDecisions(doc, report, { [decisionKey(judgement)]: { kind: "reject" } }).doc;
+    const [first, second] = entriesOf(rejected);
+    expect(first!.content).toBe("deep lore");
+    expect(first!.extensions).toEqual({ position: 4, depth: 2, role: 1, other: "kept" });
+    expect(cceditOf(second!)!.derived).toEqual(["decorators"]);
+  });
+  test("editing that judgement still sets the entry's content (editPath skips the record's op) and keeps the record", () => {
+    const { doc, report } = liftJson(stCard());
+    const judgement = report.changes.find((c) => c.step === "appendix-f.sillytavern-entry" && c.path === "/data/character_book/entries/0")!;
+    expect(editPath(judgement)).toBe("/data/character_book/entries/0/content");
+    const edited = applyDecisions(doc, report, { [decisionKey(judgement)]: { kind: "edit", value: "@@depth 9\n\ndeep lore" } }).doc;
+    expect(entriesOf(edited)[0]!.content).toBe("@@depth 9\n\ndeep lore");
+    expect(cceditOf(entriesOf(edited)[0]!)!.derived).toEqual(["decorators"]);
+  });
+  test("re-reading the V3.1 export records the same (its run is already in the content)", () => {
+    const first = liftJson(stCard()).doc;
+    const again = liftJson(v31(first)).doc;
+    expect(entriesOf(again).map((e) => e.content)).toEqual(entriesOf(first).map((e) => e.content));
+    expect(entriesOf(again).map((e) => cceditOf(e)?.derived)).toEqual([["decorators"], ["decorators"], undefined]);
+    expect(cceditOf(dataOf(liftJson(v31(liftJson(risuCard()).doc)).doc))!.derived).toEqual(["variables"]);
+  });
+  test("the list is sorted and de-duplicated", () => {
+    const holder: JsonObject = {};
+    markDerived(holder, "variables");
+    markDerived(holder, "decorators");
+    markDerived(holder, "variables");
+    expect(holder).toEqual({ extensions: { ccedit: { derived: ["decorators", "variables"] } } });
+  });
+});
+
+describe("v4AsV3 writes a derived extension from the V4 value", () => {
+  test("the record itself is never written to V3.1", () => {
+    const out = down(liftJson(v3({ ...dataOf(risuCard()), ...dataOf(stCard()) })).doc).doc;
+    expect(cceditOf(dataOf(out))).toBeUndefined();
+    for (const e of entriesOf(out)) expect(cceditOf(e)).toBeUndefined();
+  });
+  test("variables deleted in V4: defaultVariables is not written (info)", () => {
+    const doc = liftJson(risuCard()).doc;
+    delete dataOf(doc).variables;
+    const { doc: out, changes } = down(doc);
+    expect(extOf(dataOf(out)).risuai).toEqual({ utilityBot: false });
+    expect(changes).toContainEqual(expect.objectContaining({
+      step: "down.variables", kind: "info", path: "/data/variables", before: "a=1\nb=2", after: undefined,
+      message: "variables removed in V4; RisuAI's defaultVariables not written",
+    }));
+    expect(dataOf(liftJson(v31(doc)).doc).variables).toBeUndefined();
+  });
+  test("an edited variable is written from the V4 value", () => {
+    const doc = liftJson(risuCard()).doc;
+    dataOf(doc).variables = { a: "9" };
+    expect((extOf(dataOf(down(doc).doc)).risuai as JsonObject).defaultVariables).toBe("a=9");
+  });
+  test("decorators removed in V4: the entry's SillyTavern settings are not written (info)", () => {
+    const doc = liftJson(stCard()).doc;
+    entriesOf(doc)[0]!.content = "deep lore";
+    const { doc: out, changes } = down(doc);
+    expect(extOf(entriesOf(out)[0]!)).toEqual({ other: "kept" });
+    expect(changes).toContainEqual(expect.objectContaining({
+      step: "down.decorators", kind: "info", path: "/data/character_book/entries/0",
+      before: { position: 4, depth: 2, role: 1 }, after: undefined,
+      message: "decorators removed in V4; SillyTavern settings not written",
+    }));
+    const again = entriesOf(liftJson(v31(doc)).doc);
+    expect(again[0]!.content).toBe("deep lore");
+    expect(cceditOf(again[0]!)).toBeUndefined();
+  });
+  test("one decorator removed, one edited: those settings follow the run", () => {
+    const doc = liftJson(stCard()).doc;
+    entriesOf(doc)[0]!.content = "@@depth 6\n@@role assistant\n\ndeep lore";
+    entriesOf(doc)[1]!.content = "@@probability 40\n\nrare lore";
+    const { doc: out, changes } = down(doc);
+    expect(extOf(entriesOf(out)[0]!)).toEqual({ position: 4, depth: 6, role: 2, other: "kept" });
+    expect(extOf(entriesOf(out)[1]!)).toEqual({ useProbability: true, probability: 40 });
+    expect(changes.filter((c) => c.step === "down.decorators").map((c) => [c.path, c.message])).toEqual([
+      ["/data/character_book/entries/0", "decorators changed in V4; SillyTavern settings written from them: depth, role"],
+      ["/data/character_book/entries/1", "decorators changed in V4; SillyTavern settings not written: delay"],
+    ]);
+    const again = entriesOf(liftJson(v31(doc)).doc);
+    expect(again.map((e) => e.content)).toEqual(["@@depth 6\n@@role assistant\n\ndeep lore", "@@probability 40\n\nrare lore", "plain lore"]);
+  });
+  test("an entry's record moves with it when the entries are reordered", () => {
+    const doc = liftJson(stCard()).doc;
+    const book = dataOf(doc).character_book as JsonObject;
+    book.entries = [...entriesOf(doc)].reverse();
+    entriesOf(doc)[2]!.content = "deep lore"; // the first entry, now last
+    const { doc: out } = down(doc);
+    expect(entriesOf(out).map((e) => extOf(e))).toEqual([{ other: "kept" }, { useProbability: true, probability: 40, delay: 3 }, { other: "kept" }]);
+  });
+  test("no record (an older V4 card, Appendix F off): the extensions are carried as today", () => {
+    const strip = (doc: JsonObject) => {
+      delete extOf(dataOf(doc)).ccedit;
+      for (const e of entriesOf(doc)) delete extOf(e).ccedit;
+      return doc;
+    };
+    const doc = strip(liftJson(v3({ ...dataOf(risuCard()), ...dataOf(stCard()) })).doc);
+    delete dataOf(doc).variables;
+    entriesOf(doc)[0]!.content = "deep lore";
+    const { doc: out, changes } = down(doc);
+    expect((extOf(dataOf(out)).risuai as JsonObject).defaultVariables).toBe("a=1\nb=2");
+    expect(extOf(entriesOf(out)[0]!)).toEqual({ position: 4, depth: 2, role: 1, other: "kept" });
+    expect(changes.filter((c) => c.step === "down.decorators" || c.step === "down.variables")).toEqual([]);
+  });
+});
+
+describe("a plain conversion's V3.1 output is byte-identical to master 15f4b37's", () => {
+  // sha256 (first 16 hex digits) of writeCard(liftFileItems(file)[i].doc, binaries, "json", { target: "v31", provenance })
+  // with Appendix F on, recorded on master 15f4b37 before the derived record existed.
+  const MASTER: Record<string, string> = {
+    "golden/inputs/v2-card.json": "dbf747ebc90e9c0e",
+    "golden/inputs/v2-labelled-31.json": "ed352d1de66959ea",
+    "golden/inputs/v3-assets.json": "0cc5d98b86e43b70",
+    "golden/inputs/v3-book-fields.json": "41b497033067dfa5",
+    "golden/inputs/v3-lorebook-decorators.json": "6133a29f2e3a5706",
+    "golden/inputs/v3-lorebook-ids.json": "9ba7f5907e4fb82e",
+    "golden/inputs/v3-lorebook-locales.json": "c9415af6358749b3",
+    "golden/inputs/v3-lorebook-position.json": "0025ac9dbe4e1e87",
+    "golden/inputs/v3-lorebook-secondary.json": "dac443f19aa00486",
+    "golden/inputs/v3-minimal.json": "25805622b387eed2",
+    "golden/inputs/v3-notes-multilingual.json": "457b3bb04d7944bd",
+    "golden/inputs/v3-notes-with-locales.json": "89bdaab5ecd238db",
+    "golden/inputs/v3-nulls-and-types.json": "ccb0fa9cc874a576",
+    "golden/inputs/v3-placeholders.json": "8a82c0794aefd623",
+    "golden/inputs/v3-st-risu-extensions.json": "3f659ba332a4a296",
+    "golden/inputs/v3-tags-no-key.json": "6680fab01b190ad2",
+    "golden/inputs/v3-tags.json": "1802ab738406b5d3",
+    "golden/inputs/v3-talkativeness-bad.json": "be6e92e92a7b9e79",
+    "golden/inputs/v31-keys.json": "a5f6863c80deb198",
+    "world-info/saltmarsh.json": "a6de235381d27088",
+    "apps/agnai/character-attributes.json": "7727fd027f719414",
+    "apps/agnai/character-boostyle.json": "6116dee994ba3545",
+    "apps/agnai/character-sbf.json": "8b42e707cc4ccf03",
+    "apps/agnai/character-text.json": "8fd02115aebe8e42",
+    "apps/agnai/character-wpp.json": "113053f7e72187cf",
+    "apps/agnai/memory-book.json": "43ae5ced0433b04d",
+    "apps/agnai/textgen.json": "5c5b1724da6aab69",
+    "apps/risu/harbour-rules.json": "7b18b07542da7e75",
+    "apps/risu/saltmarsh-lore.json": "e8e267adf26f4869",
+    "apps/risu/tidewatch.module.charx": "44e98e60a886f854",
+    "apps/risu/tidewatch.risum": "78fd46a09c71ee9d",
+    "apps/voxta/harbour-export.zip#7c2e3a4f-0000-4000-8000-000000000003": "83d16f8ae854c9e3",
+    "apps/voxta/harbour-export.zip#6b1d2f3e-0000-4000-8000-000000000002": "39620137ea68c962",
+    "apps/voxta/harbour-export.zip#8d3f4b5a-0000-4000-8000-000000000004": "ef9b634d8f2fbe30",
+    "apps/voxta/harbour-export.zip#9e4a5c6b-0000-4000-8000-000000000005": "776090d167d18b2a",
+    "apps/voxta/harbour.voxpkg#6b1d2f3e-0000-4000-8000-000000000002": "f519d999498ae7ce",
+    "apps/voxta/harbour.voxpkg#7c2e3a4f-0000-4000-8000-000000000003": "26ca0b5f3c1a4bd0",
+    "apps/voxta/harbour.voxpkg#8d3f4b5a-0000-4000-8000-000000000004": "a8aaa95d66034435",
+    "apps/voxta/harbour.voxpkg#9e4a5c6b-0000-4000-8000-000000000005": "59cf1f1adfd21e3f",
+  };
+  const fixtures = new URL("../../../fixtures/", import.meta.url);
+  const files = [
+    ...readdirSync(new URL("golden/inputs/", fixtures)).sort().map((f) => `golden/inputs/${f}`),
+    "world-info/saltmarsh.json",
+    ...["agnai", "risu", "voxta"].flatMap((d) => readdirSync(new URL(`apps/${d}/`, fixtures)).sort().map((f) => `apps/${d}/${f}`)),
+  ];
+  test("every fixture", () => {
+    const now: Record<string, string> = {};
+    let derived = 0;
+    const count = (v: Json): void => {
+      if (Array.isArray(v)) v.forEach(count);
+      else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) (k === "derived" ? derived++ : count(x));
+    };
+    for (const rel of files) {
+      const name = rel.split("/").at(-1)!;
+      for (const lifted of liftFileItems(new Uint8Array(readFileSync(new URL(rel, fixtures))), name)) {
+        count(lifted.doc);
+        const provenance = { sha256: lifted.source.sha256, fileName: name, form: lifted.report.form, converter: "ccedit test" };
+        const written = writeCard(lifted.doc, lifted.binaries, "json", { target: "v31", provenance });
+        now[`${rel}${lifted.item ? `#${lifted.item.id}` : ""}`] = createHash("sha256").update(written.bytes).digest("hex").slice(0, 16);
+      }
+    }
+    expect(now).toEqual(MASTER);
+    expect(derived).toBeGreaterThan(5); // the corpus does reach the new code
+  });
+});

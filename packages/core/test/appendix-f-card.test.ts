@@ -98,11 +98,14 @@ describe("in liftJson", () => {
     liftJson(input);
     expect(input).toEqual(before);
   });
-  test("rejecting restores the §13 result, except mechanical variables", () => {
+  test("rejecting restores the §13 result, except mechanical variables and their derived record", () => {
     const on = liftJson(input);
     const off = liftJson(input, { appendixF: false });
     const rejected = applyGuesses(on.doc, on.report, "reject") as JsonObject;
     delete (rejected.data as JsonObject).variables;
+    const ext = (rejected.data as JsonObject).extensions as JsonObject;
+    expect(ext.ccedit).toEqual({ derived: ["variables"] });
+    delete ext.ccedit;
     expect(rejected).toEqual(off.doc);
   });
   test("a dropped flag command is a loss, kept, and rejecting restores the §13 result", () => {

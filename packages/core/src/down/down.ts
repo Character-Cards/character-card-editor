@@ -5,7 +5,8 @@ import { Recorder, ownNamespace } from "../recorder.ts";
 import { V4_STANDARD } from "../lift/card.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { povTags } from "../lift/pov.ts";
-import { risuVariableFits, stForm } from "./appendix-f.ts";
+import { splitV4 } from "../decorators.ts";
+import { risuVariableFits, stForm, writeStSettings } from "./appendix-f.ts";
 
 export interface DownOptions {
   /** What happens to a value V3.1 has no place for: kept under extensions.ccedit.v4 (info), or dropped (loss). */
@@ -33,6 +34,17 @@ function hasLangMacro(value: Json, key = ""): boolean {
   if (Array.isArray(value)) return value.some((v) => hasLangMacro(v));
   if (isObject(value)) return Object.entries(value).some(([k, v]) => hasLangMacro(v, k));
   return false;
+}
+
+/** The holder's derived record (phase 8 §2), taken out of its extensions: it is never written to V3.1. A `ccedit`
+ * left empty by that goes too. */
+function takeDerived(ext: JsonObject): string[] {
+  const own = ext.ccedit;
+  if (!isObject(own) || !Object.hasOwn(own, "derived")) return [];
+  const names = listed(own.derived).filter((n): n is string => typeof n === "string");
+  delete own.derived;
+  if (!Object.keys(own).length) delete ext.ccedit;
+  return names;
 }
 
 /** Writes a key as an own property, so a tag like `__proto__` is kept and not taken for the prototype. */
@@ -79,6 +91,7 @@ class Down {
         this.noPlace(`${here}/extensions/localizations`, ext.localizations!, "An application's own extensions.localizations on a lorebook entry");
         delete ext.localizations;
       }
+      if (takeDerived(ext).includes("decorators")) this.stSettings(entry, ext, here);
       entry.extensions = ext;
       if (!isObject(entry.localizations)) return;
       const out: JsonObject = {};
@@ -98,6 +111,19 @@ class Down {
       delete entry.localizations;
       ext.localizations = out;
     });
+  }
+
+  /** An entry whose decorators the lift built from its SillyTavern settings: those settings written from its
+   * current run (down/appendix-f.ts writeStSettings), with one info change when that changes them. */
+  stSettings(entry: JsonObject, ext: JsonObject, at: string): void {
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const { written, dropped } = writeStSettings(ext, content);
+    const gone = Object.keys(dropped);
+    if (!written.length && !gone.length) return;
+    const parts = [...(written.length ? [`written from them: ${written.join(", ")}`] : []), ...(gone.length ? [`not written: ${gone.join(", ")}`] : [])];
+    const removed = !splitV4(content).run.length;
+    this.rec.add({ step: "down.decorators", kind: "info", path: at, before: removed ? dropped : undefined, after: undefined, specRef: "App. F.1",
+      message: removed ? "decorators removed in V4; SillyTavern settings not written" : `decorators changed in V4; SillyTavern settings ${parts.join("; ")}` });
   }
 
   /** Card locales for extensions.localizations.locales, their fingerprints left out. */
@@ -133,6 +159,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
   const ext: JsonObject = (data.extensions = dictOf(data.extensions));
   const lang = hasLangMacro(data);
   down.priorKept(ext);
+  const derived = takeDerived(ext);
 
   // card_v4.py:366-369: on a V4 card these are an application's own data, not the fields of that name.
   for (const k of STANDARD_EXT) {
@@ -240,6 +267,13 @@ function card(doc: JsonObject, down: Down): JsonObject {
       down.noPlace("/data/variables", vars, `variables (${why})`);
     }
     delete data.variables;
+  } else if (derived.includes("variables") && typeof dictOf(ext.risuai).defaultVariables === "string") {
+    // The lift built the variables from defaultVariables and they were deleted since: it must not bring them back.
+    const { defaultVariables: had, ...rest } = dictOf(ext.risuai);
+    if (Object.keys(rest).length) ext.risuai = rest;
+    else delete ext.risuai;
+    down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: had!, after: undefined, specRef: "App. F.2",
+      message: "variables removed in V4; RisuAI's defaultVariables not written" });
   }
 
   for (const k of CARD_V4_ONLY) {
