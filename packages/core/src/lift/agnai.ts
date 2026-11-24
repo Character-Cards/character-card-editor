@@ -121,7 +121,13 @@ function memoryBook(src: JsonObject, rec: Recorder, at: string, step: string): J
     if (Object.hasOwn(BOOK_FIELDS, k)) own(book, BOOK_FIELDS[k]!, clone(v));
     else if (k === "entries" && Array.isArray(v)) {
       book.entries = v.map((e, i) => (isObject(e) ? memoryEntry(e, rec, `${at}/entries/${i}`, step) : clone(e)));
-    } else putAgnai(book, k, v);
+    } else {
+      putAgnai(book, k, v);
+      if (k === "entries") {
+        rec.add({ step, kind: "info", path: `${at}/extensions/agnai/entries`, before: undefined, after: undefined, specRef: "phase 7 §3",
+          message: "The memory book's entries weren't a list, so the book has none; they are kept in extensions.agnai.entries." });
+      }
+    }
   }
   if (!Array.isArray(book.entries)) book.entries = [];
   return book;
@@ -153,6 +159,18 @@ function memoryEntry(src: JsonObject, rec: Recorder, at: string, step: string): 
 function readAvatar(data: JsonObject, avatar: Json, rec: Recorder): void {
   const text = typeof avatar === "string" ? avatar.trim() : "";
   const m = DATA_URI.exec(text);
+  if (m && !m[1]!.toLowerCase().startsWith("image/")) {
+    putAgnai(data, "avatar", avatar);
+    rec.add({ step: "agnai-character", kind: "info", path: "/data/extensions/agnai/avatar", before: undefined, after: undefined, specRef: "phase 7 §3",
+      message: `The character's avatar isn't a picture (${m[1]!.trim() || "no media type"}), so it was kept in extensions.agnai.avatar but not used.` });
+    return;
+  }
+  if (!m && /^data:/i.test(text)) {
+    putAgnai(data, "avatar", avatar);
+    rec.add({ step: "agnai-character", kind: "info", path: "/data/extensions/agnai/avatar", before: undefined, after: undefined, specRef: "phase 7 §3",
+      message: "The character's avatar is written as a non-base64 data: URI, so it was kept in extensions.agnai.avatar but not used." });
+    return;
+  }
   if (m) {
     let ok = true;
     try {
@@ -188,6 +206,7 @@ function mergeOwnExtensions(data: JsonObject, from: JsonObject, rec: Recorder): 
       own(ext, k, clone(v));
       continue;
     }
+    if (deepEqual(ext[k]!, v)) continue;
     const agnai = agnaiOf(data);
     if (!isObject(agnai.extensions)) agnai.extensions = {};
     own(agnai.extensions as JsonObject, k, clone(v));
@@ -215,10 +234,14 @@ export function agnaiCharacterAsV3(json: JsonObject, rec: Recorder): JsonObject 
   }
   const ext = data.extensions as JsonObject;
   const name = typeof json.name === "string" ? json.name : "";
-  if (Object.hasOwn(json, "persona")) {
+  if (!Object.hasOwn(json, "persona") || json.persona === null) {
+    if (Object.hasOwn(json, "persona")) putAgnai(data, "persona", null);
+    rec.add({ step: "agnai-character", kind: "info", path: "/data/description", before: undefined, after: undefined, specRef: "phase 7 §3",
+      message: "The character has no persona, so its description is empty." });
+  } else {
     const persona = json.persona!;
     putAgnai(data, "persona", persona);
-    if (persona !== null) {
+    {
       const { text, skipped } = personaText(name, persona);
       if (text === null) {
         data.description = "";

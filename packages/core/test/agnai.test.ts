@@ -423,3 +423,42 @@ describe("a __proto__ key stays an own property (own())", () => {
     expect(({} as Record<string, unknown>).top).toBeUndefined();
   });
 });
+
+describe("fix round 1", () => {
+  const infoAt = (changes: { kind: string; path: string; message: string }[], path: string) => changes.filter((c) => c.kind === "info" && c.path === path);
+  test("a data: picture that isn't an image is kept, not the icon", () => {
+    const avatar = "data:text/plain;base64,aGVsbG8=";
+    const { doc, report } = liftJson({ kind: "character", name: "A", avatar });
+    expect(dataOf(doc).assets).toBeUndefined();
+    expect(agnaiOf(dataOf(doc)).avatar).toBe(avatar);
+    expect(infoAt(report.changes, "/data/extensions/agnai/avatar").map((c) => c.message)).toEqual(["The character's avatar isn't a picture (text/plain), so it was kept in extensions.agnai.avatar but not used."]);
+    const lifted = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar })), "a.json");
+    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
+  });
+  test("a data: URI that isn't base64 gets its own info change", () => {
+    const avatar = "data:image/svg+xml,%3Csvg%3E";
+    const { doc, report } = liftJson({ kind: "character", name: "A", avatar });
+    expect(dataOf(doc).assets).toBeUndefined();
+    expect(agnaiOf(dataOf(doc)).avatar).toBe(avatar);
+    expect(infoAt(report.changes, "/data/extensions/agnai/avatar").map((c) => c.message)).toEqual(["The character's avatar is written as a non-base64 data: URI, so it was kept in extensions.agnai.avatar but not used."]);
+  });
+  test("no persona: an info change", () => {
+    for (const raw of [{ kind: "character", name: "A" }, { kind: "character", name: "A", persona: null }]) {
+      const { report } = liftJson(raw);
+      expect(infoAt(report.changes, "/data/description").map((c) => c.message)).toEqual(["The character has no persona, so its description is empty."]);
+    }
+  });
+  test("an own extension equal to the step's value is not a clash", () => {
+    const rec = new Recorder();
+    const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", insert: { depth: 4, prompt: "p" }, extensions: { depth_prompt: { depth: 4, prompt: "p" } } }, rec));
+    expect(extOf(data).depth_prompt).toEqual({ depth: 4, prompt: "p" });
+    expect(agnaiOf(data).extensions).toBeUndefined();
+    expect(rec.changes.some((c) => c.message.includes("clashes"))).toBe(false);
+  });
+  test("entries that aren't a list: an info change", () => {
+    const rec = new Recorder();
+    const book = agnaiMemoryAsV2({ kind: "memory", entries: "x" }, rec);
+    expect(book.entries).toEqual([]);
+    expect(infoAt(rec.changes, "/data/extensions/agnai/entries").map((c) => c.message)).toEqual(["The memory book's entries weren't a list, so the book has none; they are kept in extensions.agnai.entries."]);
+  });
+});
