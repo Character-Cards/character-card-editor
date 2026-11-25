@@ -57,9 +57,6 @@ const roundTripWanted = (c: ExportCase): unknown =>
  * losses.json that ccedit's export doesn't report yet (every step reports). The task that fixes one removes it.
  */
 const KNOWN: Record<string, string> = {
-  "files/charx-full": "/cards/0/card/data/extensions/regex_scripts", // V3X 14
-  "files/png-chunks-removed": "/chunks/3/keyword", // Files, PNG 2 (R13): chara-ext-asset_ chunks kept
-  "files/png-full": "/cards/1/card/data/extensions/regex_scripts", // V3X 14
   "localizations-empty: roundtrip": "/data/localizations", // round trip; ccedit's lift reads extensions.localizations {"locales": {}} back as no localizations, toV4 as {} (the export is the reference's, V3X 5)
 };
 
@@ -129,10 +126,10 @@ function cceditFile(c: ExportFileCase): () => Uint8Array {
   const input = c.input as JsonObject;
   if (e.kind === "png") {
     const image = e.picture === undefined ? makePng() : pictureWith(e.picture);
-    return () => writeCard(input, { image, assets: {} }, "png", { target: "v4+v31" }).bytes;
+    return () => writeCard(input, { image, assets: {} }, "png", { target: "v4+v31", extras: false }).bytes;
   }
   const assets = Object.fromEntries((e.assets ?? []).map((path) => [`embeded://${path}`, assetBytes(path)]));
-  return () => writeCard(input, { assets }, "charx", { target: "v4+v31" }).bytes;
+  return () => writeCard(input, { assets }, "charx", { target: "v4+v31", extras: false }).bytes;
 }
 
 describe("spec export fixtures (fixtures/spec/export)", () => {

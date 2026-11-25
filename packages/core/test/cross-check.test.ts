@@ -231,8 +231,8 @@ for (const input of INPUTS) {
       } catch { /* refused: REFUSED on both */ }
       return {
         card, losses,
-        png: refusedAs(observeWrite("png", () => writeCard(doc, { assets: {}, image: PICTURE }, "png", { target: "v4+v31" }).bytes)),
-        charx: refusedAs(observeWrite("charx", () => writeCard(doc, { assets: files }, "charx", { target: "v4+v31" }).bytes)),
+        png: refusedAs(observeWrite("png", () => writeCard(doc, { assets: {}, image: PICTURE }, "png", { target: "v4+v31", extras: false }).bytes)),
+        charx: refusedAs(observeWrite("charx", () => writeCard(doc, { assets: files }, "charx", { target: "v4+v31", extras: false }).bytes)),
       };
     }, () => {
       const r = exportV3(doc);

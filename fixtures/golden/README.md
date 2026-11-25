@@ -32,6 +32,11 @@ The frozen files show these choices of `v4AsV3` (CHANGES_V4 §12):
   `extensions.ccedit.v4`, keyed by their V4 pointer (or are left out with `v4Only: "drop"`). A translation's
   `additional_keys` are not written: V3 does not restore an entry's `secondary_keys`, so a translation of them would
   describe nothing.
+- **Scripts and variables.** V3 has no place for them, so the reference export drops them. With extras on (the
+  default), scripts are written as SillyTavern regex scripts in `extensions.regex_scripts` and variables as
+  `extensions.risuai.defaultVariables`; what those forms can't hold is reported as dropped. The frozen files are
+  made with extras on, so a card with scripts or variables shows them there. The export suite and the cross-check
+  run with extras off, where both are dropped as in the reference.
 - **Fingerprints.** `meta.base_hashes` and `base_hash` are left out (an emptied `meta` with them).
 
 Down-conversion behaviour outside the corpus is covered by `packages/core/test/down.test.ts`.

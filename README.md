@@ -23,6 +23,17 @@ order marks no longer opens; World Info entries are read in key order and the bo
 Agnai persona with no kind gives "[Character not fully loaded]"; CHARX output is byte-identical across writes; the
 CHARX inside a JPEG is found from the zip's end record; invalid UTF-8 gives a note; a zTXt or iTXt card chunk that
 isn't read is reported as a loss, since a PNG export drops it.
+Phase 12 makes the V3 card that V3.1 output, PNG and CHARX carry follow the reference export in
+character-card-specs. What you may notice: the V3 card's rating is the highest of the card's and its assets', and an
+`nsfw` tag is added for `adult` and removed for any other rating; point-of-view tags are made to match
+`user_pov.genders` (a tag it doesn't want is removed, and the removal is reported); a single icon that isn't named
+`main` is written as `main`; `depth_prompt` always has a depth (default 4) and a role (default `system`); V3 entries
+no longer carry `position`, `secondary_keys` or `selective`; a card that isn't a V4 card, or is nested deeper than
+1,000 levels, is refused with that reason; and a PNG export removes card and `chara-ext-asset_` chunks of any text
+kind from the picture. Scripts and variables are still written as ccedit extras (`extensions.regex_scripts`,
+`extensions.risuai.defaultVariables`) and a script or variable that can't be written is reported as dropped. One
+import difference is a known follow-up: a V3 card with `extensions.localizations` of `{"locales": {}}` is read as
+having none.
 
 ## Install
 
@@ -606,4 +617,5 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
   `docs/superpowers/specs/2026-11-24-ccedit-phase10-design.md`, `docs/BEYOND-SPEC.md`
 - The reference libraries' choices and a cross-check against them (phase 11):
   `docs/superpowers/specs/2026-11-24-ccedit-phase11-design.md`
+- V3 export as the reference writes it (phase 12): `docs/superpowers/specs/2026-11-25-ccedit-phase12-design.md`
 - Card V4: `specs/v4/SPEC.md` in character-card-specs (`../character-card-specs`); V3.1: `specs/v3.1/SPEC.md` there

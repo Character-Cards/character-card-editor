@@ -595,6 +595,18 @@ design.*
    whose local entry overlaps another's, is refused (it used to open cut short). Detailed in
    `2026-11-24-ccedit-phase11-design.md`.
 
+12. **V3 export as the reference writes it.** V4 → V3 export (V3.1 output, the V3 card of a PNG or CHARX) follows
+   character-card-specs' `references/v3-export.md` (steps 1 to 15, at `6cabd10`), checked against its export cases and
+   the cross-check's `export` aspect. `v4AsV3(doc, kind, { extras })`: with extras off it is the reference, card, loss
+   report and refusals; with extras on (default) scripts and variables are written as ccedit extras
+   (`extensions.regex_scripts`, `extensions.risuai.defaultVariables`) instead of dropped. `writeCard` takes the same
+   `extras`. User-visible changes: the rating is the highest of the card's and its assets' and `nsfw` is added for
+   `adult` and removed for other ratings; point-of-view tags follow `user_pov.genders`; a single icon not named `main`
+   is written as `main`; `depth_prompt` always has a depth and a role; V3 entries no longer carry `position`,
+   `secondary_keys` or `selective`; a card that is not V4 is refused, by a thrown `WriteError`; a PNG export removes
+   card and asset chunks of every text kind from the picture. Known follow-up: `localizations` of `{"locales": {}}`
+   is read as none on import. Detailed in `2026-11-25-ccedit-phase12-design.md`.
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

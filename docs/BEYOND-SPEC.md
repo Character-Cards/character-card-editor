@@ -22,6 +22,12 @@ recorded as a change in ccedit's own report (a judgement where the reading may b
   but the spec does not require, each shown as a judgement you can reject.
 - **Point-of-view tags.** A tag such as `male pov` read into a missing `user_pov` (a judgement). An existing
   `user_pov` is still compared with the tags, as §13.3 says, with extras off too.
+- **Scripts and variables in the V3 card (export).** V3 has no place for a card's `scripts` or `variables`, so the
+  reference's V4 to V3 export drops them. With extras on, ccedit writes scripts as SillyTavern regex scripts in
+  `extensions.regex_scripts` and variables as RisuAI's `extensions.risuai.defaultVariables` (Appendix F), after the
+  card's own items. What those forms cannot hold exactly (a language, a translation target, a `$&` pattern) is left
+  out and reported as dropped, as is a variable that is not a string. With extras off, or `extras: false` in
+  `writeCard`, both are dropped and reported, as in the reference.
 - **Macro tidy.** Case spellings of macros (`{{User}}`) written in their usual form, and broken spellings
   (`{user}`, `{{user}`, `[[char]]`) rewritten as a judgement.
 
@@ -71,6 +77,11 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 - **CHARX write path checks.** When writing, ccedit refuses an asset path with `..`, `\`, an empty segment or the
   names `card.json` / `card_v4.json` at the root (names fold A to Z only). Reading is unaffected.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
-  the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks.
+  the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
+  chunk of the given picture, in any text form, is removed first, as the reference does.
+- **The V3 export** follows the reference (`references/v3-export.md`, steps 1 to 15; phase 12) with extras off, card,
+  loss report and refusals alike; the cross-check's `export` aspect holds no difference. With extras on, the one
+  difference is the scripts and variables above. A refusal is a thrown `WriteError` instead of a returned `{ error }`.
+  One round-trip difference outside export remains: `extensions.localizations` of `{"locales": {}}` is read as none.
 - **Invalid UTF-8** in JSON, PNG chunk text or a CHARX `card.json` opens with U+FFFD, as in the reference, and ccedit
   adds an `info` note that the bytes were not valid UTF-8 and were replaced.

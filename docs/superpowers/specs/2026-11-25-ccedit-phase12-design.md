@@ -79,3 +79,17 @@ phase 11's import losses. ccedit's own `changes` stay; changes the reference doe
 ## 4. Open questions
 
 None blocking.
+
+## 5. Plan rulings
+
+Decisions made while planning and building phase 12; each says what it costs if wrong.
+
+- round trip for the 75 cases without roundtrip.json (toV4(expected) vs input less losses, spec_version 4.0, fixtures README) moves to Task 1, which has real specLosses — plan wording said "one per roundtrip.json"; the fixtures contract decides — cost if wrong: Task 1 grows
+- ccedit refuses an export by throwing (ccedit API convention: ReadError/WriteError the CLI and web already report), not by returning {error}; tests assert the reason text, that the input document is unchanged, and no losses; file cases also check the reason — reference Convention 9 returns instead, a shape difference only — cost if wrong: an API reshape later
+- the lift difference localizations {"locales":{}} read as none stays a known round-trip entry, out of phase 12 scope (spec: no import change); listed for a follow-up — cost if wrong: one known entry lives on
+- keep-mode export keeps the original of a clamped talkativeness or floored/zeroed depth under ccedit.v4 (noPlace) — keeps the V4→V3.1→V4 keep-mode promise; V3 output unchanged — carried into Task 2 — cost if wrong: small extra code
+- keep-mode V4→V3.1→V4 does not restore a raised rating or a renamed main icon (reported changed, as the reference round-trip documents); removed tags and skipped assets return as reported ccedit.original losses — the safety raise is intended; nothing silent — cost if wrong: a later keep-mode restore marker
+- `writeCard` and `planCard` take `extras` (default on, passed to `v4AsV3`); the cross-check and the export suite write
+  with `extras: false`, which is the reference's file. A PNG removes `chara-ext-asset_` chunks of the given picture for
+  every target, so a V3.1-only PNG gets only the chunks `companionAssetChunks` writes - cost if wrong: none for V4/V3
+  output, which has no such chunks.

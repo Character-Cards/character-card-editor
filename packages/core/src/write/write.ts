@@ -46,6 +46,8 @@ export interface Written {
 
 const encoder = new TextEncoder();
 const CARD_CHUNKS = new Set(["ccv4", "ccv3", "chara"]);
+/** Keyword prefix of a V3 asset chunk (`chara-ext-asset_:{path}`, and the reference also removes `chara-ext-asset_{x}`). */
+const ASSET_PREFIX = "chara-ext-asset_";
 const ICON_PATH = "assets/icon/images/main.png";
 const EMBEDDED = "embeded://";
 /** Archive entries that belong to the writer, not to assets (a V3-only reader would load card.json). */
@@ -150,6 +152,9 @@ export interface WriteCardOptions extends WriteOptions {
   target: Target;
   /** For v4+v31 and v31: what V3.1 has no place for is kept under extensions.ccedit.v4 (default) or dropped. */
   v4Only?: "keep" | "drop";
+  /** For v4+v31 and v31: ccedit's extras (default on): scripts and variables written in the V3.1 card as
+   * `extensions.regex_scripts` and `extensions.risuai.defaultVariables`; off, they are dropped as the reference does. */
+  extras?: boolean;
 }
 
 /** The target an output format gets when none is chosen (phase 3 §3): PNG and CHARX carry the V3.1 companion. */
@@ -273,7 +278,7 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
   const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
-  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
+  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
   // §4.2: "A V4 file never has them", so only a PNG that holds no ccv4 card (the target v31) gets asset chunks.
   const assetChunks = down && options.target === "v31" && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, rec) : [];
   return {
@@ -295,8 +300,12 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
   if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
 
   if (format === "png") {
-    // Card chunks in any text form (tEXt, zTXt, iTXt): §4.2, a V4 writer adds no chara chunk.
-    const chunks = readChunks(image!).filter((c) => !CARD_CHUNKS.has(textKeyword(c) ?? ""));
+    // Card and asset chunks in any text form (tEXt, zTXt, iTXt) go: §4.2, a V4 writer adds no chara chunk, and the
+    // assets travel as data: URIs (or the chunks companionAssetChunks writes), so an old chunk would be stale (R13).
+    const chunks = readChunks(image!).filter((c) => {
+      const keyword = textKeyword(c) ?? "";
+      return !CARD_CHUNKS.has(keyword) && !keyword.startsWith(ASSET_PREFIX);
+    });
     const cards = [
       ...(v4 ? [textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64())] : []),
       ...(down ? [textChunk("ccv3", encoder.encode(JSON.stringify(down.doc)).toBase64())] : []),

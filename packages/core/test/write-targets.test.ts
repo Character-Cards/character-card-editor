@@ -124,3 +124,16 @@ describe("lorebooks", () => {
     expect(() => writeCard(book, { image, assets: {} }, format, { target })).toThrow(WriteError);
   });
 });
+
+describe("extras option (phase 12)", () => {
+  const withScript = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: {
+    name: "Kaylee", scripts: [{ id: "s1", name: "Tidy", find: "/a/g", replace: "b", targets: ["ai_output"], mode: "display" }],
+  } }).doc;
+  const ext = (bytes: Uint8Array) => ((chunkJson(bytes, "ccv3") as JsonObject).data as JsonObject).extensions as JsonObject;
+  test("extras on (the default) writes scripts into the V3.1 card; off drops them as the reference does", () => {
+    expect(ext(writeCard(withScript, { assets: {}, image }, "png", { target: "v4+v31" }).bytes).regex_scripts).toBeDefined();
+    const off = writeCard(withScript, { assets: {}, image }, "png", { target: "v4+v31", extras: false });
+    expect(ext(off.bytes).regex_scripts).toBeUndefined();
+    expect(off.changes.some((c) => c.path === "/data/scripts")).toBe(true);
+  });
+});
