@@ -38,6 +38,9 @@ earlier outputs; with `extras` on (the default) behaviour changes only where the
    - a translation's second keys are read as step 5 reads them and added to `additional_keys`, also when it has both;
    - non-object locales are copied; unknown locale fields are left alone; `extensions.localizations` keeps keys other
      than `language` and `locales` in place;
+   - §13.4 step 7 with an existing top-level `localizations` follows CHOICES ("Step 7, an existing `localizations`"):
+     the moved value takes its place, the old one is kept under `extensions.ccedit.original` and reported `dropped`
+     when they differ (today a clashing locale's other fields are lost silently);
    - lines of only spaces are text, and only `\r` is removed from run lines;
    - an entry id like `5.5` is floored, not replaced; null items don't shift new ids;
    - RisuAI `@@priority` / `@@end` and decorator list items as CHOICES says;
@@ -69,13 +72,15 @@ known-differences list with its reason:
   (rows 23, 40);
 - a non-list V2 `group_only_greetings` becomes `[]` (row 20);
 - non-object `entries` items removed (row 38);
-- locales moved into an entry's existing `localizations` are merged, not replaced (row 58);
-- invalid UTF-8 in JSON opens with U+FFFD (row 5);
-- CHARX asset paths with `..`, `\`, empty segments or reserved names are refused (row 69);
+- invalid UTF-8 in JSON, PNG chunk text and CHARX `card.json` opens with U+FFFD (row 5), now with an `info` record
+  saying the bytes were not valid UTF-8 and were replaced (today it is silent);
+- CHARX asset paths with `..`, `\`, empty segments or a root `card.json`/`card_v4.json` are refused when writing
+  (row 69);
 - a V4 card's legacy `x-risu-asset` is rewritten to `inline`.
 
-The character-card-specs session has proposed six of these (rows 5, 20, 23, 38, 40, 58) to its user as changes to
-the reference; if they land they arrive as a change note and the list shrinks.
+The character-card-specs session is adopting rows 20, 23, 38 and 40 (and possibly 5, with a report) in the reference
+libraries; when they land they arrive as a change note, are re-vendored, and leave this list. Row 58 was withdrawn:
+ccedit's own behaviour there was a silent loss, so ccedit adopts the reference's rule (§1.1 item 2).
 
 **Out of scope:** Backyard `.byaf`; RisuAI `.risum` (the reference has no reader); the Python library; app-format loss
 reports (phase 10 ruling: none for other applications' formats).
