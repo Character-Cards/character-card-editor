@@ -73,8 +73,8 @@ export function ImportZone() {
   const failedNotices = (failed: readonly FolderFailure[]): Notice[] =>
     failed.map((f) => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason }));
 
-  /** One importFiles call; its failures and duplicates become notices. */
-  const importBatch = async (files: { name: string; bytes: Uint8Array }[], paths?: ReadonlyMap<string, string>): Promise<ImportResult> => {
+  /** One importFiles call; its failures become notices, and so do its duplicates when `listDuplicates` (bulk imports only count them). */
+  const importBatch = async (files: { name: string; bytes: Uint8Array }[], { listDuplicates, paths }: { listDuplicates: boolean; paths?: ReadonlyMap<string, string> }): Promise<ImportResult> => {
     let result: ImportResult;
     try {
       result = await workspace.importFiles(files);
@@ -84,7 +84,7 @@ export function ImportZone() {
     const named = (name: string) => paths?.get(name) ?? name;
     const next: Notice[] = [
       ...failedNotices(result.failed.map((f) => ({ ...f, fileName: named(f.fileName) }))),
-      ...result.duplicates.map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: `${named(d.fileName)}${d.item ? ` (${d.item.label})` : ""}`,
+      ...(listDuplicates ? result.duplicates : []).map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: `${named(d.fileName)}${d.item ? ` (${d.item.label})` : ""}`,
         text: "is already in the workspace", existing: d.existing })),
     ];
     if (next.length) setNotices((n) => [...n, ...next]);
@@ -104,7 +104,7 @@ export function ImportZone() {
     setBusy(true);
     let result: ImportResult;
     try {
-      result = await importBatch(files);
+      result = await importBatch(files, { listDuplicates: true });
     } finally {
       setBusy(false);
     }
@@ -179,7 +179,7 @@ export function ImportZone() {
         if (failed.length) setNotices((n) => [...n, ...failedNotices(failed)]);
         tally.failed += failed.length;
         for (const group of distinctNames(read)) {
-          const result = await importBatch(group.map(({ name, bytes }) => ({ name, bytes })), new Map(group.map((g) => [g.name, g.path])));
+          const result = await importBatch(group.map(({ name, bytes }) => ({ name, bytes })), { listDuplicates: false, paths: new Map(group.map((g) => [g.name, g.path])) });
           tally.imported += result.imported.length;
           tally.duplicates += result.duplicates.length;
           tally.failed += result.failed.length;

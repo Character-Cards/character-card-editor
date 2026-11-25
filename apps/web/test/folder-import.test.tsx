@@ -52,7 +52,8 @@ describe("Import folder…", () => {
     const problems = screen.getByRole("list", { name: "Import problems" });
     expect(within(problems).getByText(/a card folder — pack it with/).closest("li")!.textContent).toMatch(/lib\/Aria\.v4: a card folder — pack it with ccedit pack/);
     expect(within(problems).getByText("lib/broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
-    expect(within(problems).getByText("lib/dup.json").closest("li")!.textContent).toMatch(/is already in the workspace/);
+    expect(within(problems).queryByText(/lib\/dup\.json/)).toBeNull();
+    expect(within(problems).queryByText(/is already in the workspace/)).toBeNull();
     expect(folderInput().value).toBe("");
   });
 
@@ -357,12 +358,13 @@ describe("one import at a time, and notices that name the path", () => {
     expect((await workspace.summaries()).map((s) => s.name).sort()).toEqual(["Ay", "Cee"]);
   });
 
-  test("a duplicate is named by its path too", async () => {
+  test("a duplicate in a folder is counted in the summary, not listed", async () => {
     const { workspace, user } = await setup();
     await workspace.importFiles([{ name: "old.json", bytes: encode(v1Card("Dup")) }]);
     await user.upload(folderInput(), [card("lib/a/card.json", "Ay"), picked("lib/b/card.json", encode(v1Card("Dup")))]);
-    await summary();
-    expect(within(screen.getByRole("list", { name: "Import problems" })).getByText("lib/b/card.json").closest("li")!.textContent).toMatch(/already in the workspace/);
+    expect((await summary()).textContent).toBe("Imported 1 card; 1 already in the workspace; 0 failed; 0 other files skipped");
+    expect(screen.queryByText(/already in the workspace$/)).toBeNull();
+    expect(screen.queryByText(/lib\/b\/card\.json/)).toBeNull();
   });
 });
 
@@ -385,6 +387,15 @@ describe("many picked or dropped files", () => {
     expect((await summary()).textContent).toBe("Imported 45 cards; 0 already in the workspace; 0 failed");
     expect(spy.mock.calls.map((c) => c[0].length)).toEqual([20, 20, 5]);
     expect(fileInput().value).toBe("");
+  });
+
+  test("three picked files, one already in the workspace: counted in the summary, no duplicate notice", async () => {
+    const { workspace, user } = await setup();
+    await workspace.importFiles([{ name: "old.json", bytes: encode(v1Card("Dup")) }]);
+    await user.upload(fileInput(), [plain("a.json", v1Card("Ay")), plain("b.json", v1Card("Bee")), plain("dup.json", v1Card("Dup"))]);
+    expect((await summary()).textContent).toBe("Imported 2 cards; 1 already in the workspace; 0 failed");
+    expect(screen.queryByText(/is already in the workspace/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
   });
 
   test("Cancel stops picked files before the next batch", async () => {
