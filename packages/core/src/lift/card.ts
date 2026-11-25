@@ -225,7 +225,10 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
 }
 
 /** §13.2 step 4, shared by V3 conversion and V4 reading. `locales` is filled in place. */
-function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = "/data"): void {
+/** A language tag as the V4 schema's LanguageTag checks it (its general shape). */
+const SCHEMA_TAG = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
+
+function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = "/data", repair = true): void {
   if (!("creator_notes_multilingual" in data)) return;
   const notes = data.creator_notes_multilingual!;
   delete data.creator_notes_multilingual;
@@ -237,6 +240,18 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
   if (isObject(notes) && Object.keys(locales).length === 0) {
     const ownLang = typeof data.language === "string" ? data.language.split("-")[0] : undefined;
     const lifted = liftedNotes(notes, ownLang);
+    if (repair) {
+      // ccedit's extra: a key that is no language tag makes no locale (V4 keys locales by tag, §6.2); its text is
+      // kept and the loss recorded. The reference libraries make a locale of every key (packages/CHOICES.md).
+      for (const [tag, loc] of Object.entries(lifted.locales)) {
+        if (SCHEMA_TAG.test(tag)) continue;
+        delete lifted.locales[tag];
+        const text = (loc as JsonObject).creator_notes!;
+        keep(data, `/creator_notes_multilingual${pointer(tag)}`, text);
+        rec.add({ step: "notes-multilingual", kind: "loss", path: "/data/localizations", before: { [tag]: text }, after: undefined,
+          specRef: "§13.2 step 4, §6.2", message: `creator_notes_multilingual's key ${JSON.stringify(tag)} isn't a language tag, so it made no locale. Its text is kept in extensions.ccedit.` });
+      }
+    }
     Object.assign(locales, lifted.locales);
     if (lifted.shown !== undefined && lifted.shown !== data.creator_notes) {
       // The text a reader of the map showed replaces creator_notes, which that reader never showed.
@@ -341,9 +356,9 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
 }
 
 /** `base` is where the card's data sits in the source file ("/data", or "" for a V1 card), for spec losses. */
-function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data"): void {
+function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data", extras = true): void {
   const book = data.character_book;
-  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4, `${base}/character_book`);
+  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4, `${base}/character_book`, extras);
   else if (book !== undefined) {
     keep(data, "/character_book", book);
     delete data.character_book;
@@ -474,7 +489,23 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     }
     data[key] = value;
   };
-  if (language !== undefined) moveTo("language", language, "extensions.localizations.language");
+  if (language !== undefined) {
+    const lzLanguage = "/extensions/localizations/language";
+    const tag = language.trim();
+    if (!extras || (tag === language && SCHEMA_TAG.test(tag))) moveTo("language", language, "extensions.localizations.language");
+    else if (SCHEMA_TAG.test(tag)) {
+      // ccedit's extra: the tag without the spaces around it (V4's language is a tag, §6.1), the original kept.
+      keep(data, lzLanguage, language);
+      rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/language", before: language, after: tag, specRef: "§13.3, §6.1",
+        message: `The language ${JSON.stringify(language)} was read without its spaces. The original is kept in extensions.ccedit.` });
+      moveTo("language", tag, "extensions.localizations.language");
+    } else {
+      // ccedit's extra: a language that is no tag is left out (V4's language is a tag, §6.1), kept, the loss recorded.
+      keep(data, lzLanguage, language);
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/language", before: language, after: undefined, specRef: "§13.3, §6.1",
+        message: `The language ${JSON.stringify(language)} isn't a language tag and was left out. It is kept in extensions.ccedit.` });
+    }
+  }
   for (const key of V4_STANDARD) {
     const value = ext[key];
     delete ext[key];
@@ -530,13 +561,13 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     }
   }
 
-  liftNotes(data, locales, rec, base);
+  liftNotes(data, locales, rec, base, extras);
   if (Object.keys(locales).length) data.localizations = locales;
 
   const info = ext.asset_info;
   delete ext.asset_info;
   placeAssetInfo(data, info, rec, base);
-  convertCardBook(data, rec, false, base);
+  convertCardBook(data, rec, false, base, extras);
 
   rewritePlaceholders(data, locales, rec);
   return { spec: "chara_card_v4", spec_version: "4.0", data };

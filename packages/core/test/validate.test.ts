@@ -10,21 +10,11 @@ const minimal = () => liftJson({ spec: "chara_card_v3", data: { name: "M", first
 const corpus = readdirSync(root).filter((f) => f.endsWith(".json")).sort();
 const lifted = (file: string) => liftJson(JSON.parse(readFileSync(new URL(file, root), "utf8")));
 
-/** Phase 11: where §13 is silent, the lift makes the reference libraries' choice (packages/CHOICES.md), which can copy
- * what the source has into a V4 card that is not valid: these, and no other errors. */
-const COPIED: Record<string, string[]> = {
-  // "Step 7, a locale": a translation's content (its decorators included) and a locale that isn't an object are copied.
-  "v3-lorebook-locales.json": [
-    "/data/character_book/entries/0/localizations/fr/content", "/data/character_book/entries/0/localizations/de",
-  ],
-  // "`creator_notes_multilingual`": each key becomes a locale as it is, `bad tag!` too.
-  "v3-notes-multilingual.json": ["/data/localizations", "/data/localizations"],
-};
+// Phase 11: where §13 is silent and the reference libraries copy a value V4 doesn't allow (packages/CHOICES.md), the
+// default lift (extras on) makes it valid and keeps the value, so the corpus still lifts with no errors.
 test.each(corpus)("lifted %s has no errors", (file) => {
   const { doc, kind } = lifted(file);
-  const errors = validate(doc, kind).filter((d) => d.severity === "error");
-  expect(errors.map((d) => d.path)).toEqual(COPIED[file] ?? []);
-  expect(errors.every((d) => d.rule === "schema")).toBe(true);
+  expect(validate(doc, kind).filter((d) => d.severity === "error")).toEqual([]);
 });
 
 // Warnings and notes are allowed on lifted cards: they point at what the source card itself says. (The phase 9 layout
@@ -62,7 +52,6 @@ test("the lifted corpus's warnings and notes", () => {
     "v3-lorebook-ids.json warning entry-key-too-common /data/character_book/entries/0/keys/0",
     "v3-lorebook-ids.json warning entry-key-too-common /data/character_book/entries/1/keys/0",
     "v3-lorebook-ids.json info greeting-empty /data/first_mes",
-    "v3-lorebook-locales.json warning decorator-in-translation /data/character_book/entries/0/localizations/fr/content",
     "v3-lorebook-locales.json info greeting-empty /data/first_mes",
     "v3-lorebook-position.json warning entry-never-triggers /data/character_book/entries/0",
     "v3-lorebook-position.json warning entry-never-triggers /data/character_book/entries/1",

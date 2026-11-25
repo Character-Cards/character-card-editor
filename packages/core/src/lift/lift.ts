@@ -56,14 +56,14 @@ const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectl
  * whose pointers point into the input. */
 export const readsDirectly = (form: SourceForm): boolean => !hasFirstStep(form);
 
-function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder): JsonObject {
+function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder, extras: boolean): JsonObject {
   const wrapped = form !== "lorebook-v2";
   const book = wrapped ? clone(dictOf(src.data)) : clone(src);
   if (form !== "lorebook-v4") {
     rec.add({ step: "label", kind: "mechanical", path: "/spec", before: src.spec ?? null, after: "lorebook_v4", specRef: "§8, §13.4",
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
-  const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "");
+  const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "", extras);
   if (wrapped) keepTopLevel(src, data, rec);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
 }
@@ -79,7 +79,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
     : { read: json as JsonObject, form: detected.form };
   const src = tidyOwnNamespaces(read, detected.kind, form, rec);
   let doc: JsonObject;
-  if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec);
+  if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec, options.extras !== false);
   else if (form === "v4") doc = readV4(src, detected.specVersion, rec);
   else {
     // V1 and V2 cards come out of Appendix D with group_only_greetings, which V4 would have defaulted last.

@@ -3,7 +3,7 @@
 // vendored reference library's toV4 on the same input. ccedit runs as the cross-check runs it: extras off, its own
 // `ccedit` keys removed. Each also checks that what changed or was dropped is kept under extensions.ccedit.original.
 import { describe, expect, test } from "vitest";
-import { liftFile, liftJson, readChunks, readText, splitList, textChunk, writeCard, type Json, type JsonObject } from "../src/index.ts";
+import { liftFile, liftJson, readChunks, readText, splitList, textChunk, validate, writeCard, type Json, type JsonObject } from "../src/index.ts";
 import { read as refRead, toV4 } from "./helpers/reference.ts";
 import { cardChunk, makePng } from "./helpers/png.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
@@ -232,6 +232,62 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
   });
 });
 
+
+describe("extras on: CHOICES copies a value V4 doesn't allow; ccedit makes it valid and keeps it (fix round 1)", () => {
+  const schemaErrors = (input: JsonObject, extras: boolean) => {
+    const { doc, kind } = liftJson(structuredClone(input), { extras });
+    return validate(doc, kind).filter((d) => d.rule === "schema").map((d) => d.path);
+  };
+  const lossAt = (input: JsonObject, path: string) =>
+    liftJson(structuredClone(input)).report.changes.some((c) => c.kind === "loss" && c.path === path);
+  const cases: [string, JsonObject, (doc: JsonObject) => void][] = [
+    ["a translation's content with decorators", book(entry({ extensions: { localizations: { fr: { content: "@@depth 1\n\nTexte <BOT>" } } } })), (doc) => {
+      expect(at(entriesOf(doc)[0]!, "localizations")).toStrictEqual({ fr: { content: "Texte {{char}}" } });
+      expect(originalOf(entriesOf(doc)[0]!)).toMatchObject({ "/extensions/localizations/fr/content": "@@depth 1\n\nTexte <BOT>" });
+    }],
+    ["an entry locale that is not an object", book(entry({ extensions: { localizations: { de: "bad", fr: { content: "f" } } } })), (doc) => {
+      expect(at(entriesOf(doc)[0]!, "localizations")).toStrictEqual({ fr: { content: "f" } });
+      expect(originalOf(entriesOf(doc)[0]!)).toMatchObject({ "/extensions/localizations/de": "bad" });
+    }],
+    ["a creator_notes_multilingual key that is no language tag", v3({ creator_notes_multilingual: { "bad tag!": "x", fr: "F" } }), (doc) => {
+      expect(at(doc, "data", "localizations")).toStrictEqual({ fr: { creator_notes: "F" } });
+      expect(originalOf(at(doc, "data"))).toMatchObject({ "/data/creator_notes_multilingual/bad tag!": "x" });
+    }],
+    ["a language with spaces around it", v3({}, { localizations: { language: " de " } }), (doc) => {
+      expect(at(doc, "data", "language")).toBe("de");
+      expect(originalOf(at(doc, "data"))).toMatchObject({ "/data/extensions/localizations/language": " de " });
+    }],
+    ["a language that is no tag", v3({}, { localizations: { language: "not a tag" } }), (doc) => {
+      expect("language" in (at(doc, "data") as JsonObject)).toBe(false);
+      expect(originalOf(at(doc, "data"))).toMatchObject({ "/data/extensions/localizations/language": "not a tag" });
+    }],
+  ];
+  test.each(cases)("%s", (_, input, check) => {
+    // extras off: exactly the reference, and so a schema error.
+    const r = both(input);
+    expect(r.card).toStrictEqual(r.refCard);
+    expect(r.losses).toStrictEqual(r.refLosses);
+    expect(schemaErrors(input, false)).not.toStrictEqual([]);
+    // extras on (the default): valid, and the value kept.
+    expect(schemaErrors(input, true)).toStrictEqual([]);
+    check(liftJson(structuredClone(input)).doc);
+  });
+  test("each repair that removes a value records a loss", () => {
+    expect(lossAt(cases[0]![1], "/data/character_book/entries/0/localizations/fr/content")).toBe(true);
+    expect(lossAt(cases[1]![1], "/data/character_book/entries/0/localizations/de")).toBe(true);
+    expect(lossAt(cases[2]![1], "/data/localizations")).toBe(true);
+    expect(lossAt(cases[4]![1], "/data/language")).toBe(true);
+  });
+});
+
+describe("Step 9: what a rewrite takes from the content is kept (fix round 1)", () => {
+  test.each([["@@end 3\nText", "@@depth 0\nText"], ["@@priority 4\nText", "Text"]])("%j", (content, after) => {
+    const { doc } = lift(book(entry({ content })));
+    expect(at(entriesOf(doc)[0]!, "content")).toBe(after);
+    expect(originalOf(entriesOf(doc)[0]!)).toMatchObject({ "/content": content });
+  });
+});
+
 describe("CHOICES row: Writing, PNG chunk (phase 11 Task 1)", () => {
   const chunks = (png: Uint8Array) => readChunks(png).flatMap((c) => {
     const t = readText(c);
@@ -245,25 +301,49 @@ describe("CHOICES row: Writing, PNG chunk (phase 11 Task 1)", () => {
   const files = { "smile.png": new Uint8Array([1, 2, 3]), "frown.png": new Uint8Array([4, 5]) };
   const png = makePng([cardChunk("ccv3", card), ...Object.entries(files).map(([k, v]) => textChunk(`chara-ext-asset_:${k}`, v.toBase64()))]);
   const lifted = liftFile(png, "c.png");
+  const companionOf = (bytes: Uint8Array) =>
+    JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(chunks(bytes).find((t) => t.keyword === "ccv3")!.text))) as JsonObject;
 
-  test.each(["v4+v31", "v31"] as const)("PNG chunk: the V3 companion's __asset: URIs name chunks written with it (%s)", (target) => {
-    const written = writeCard(lifted.doc, lifted.binaries, "png", { target });
-    const text = chunks(written.bytes);
-    const companion = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(text.find((t) => t.keyword === "ccv3")!.text))) as JsonObject;
-    const uris = (at(companion, "data", "assets") as JsonObject[]).map((a) => a.uri as string).filter((u) => u.startsWith("__asset:"));
-    expect(uris).toHaveLength(2);
-    const assetChunks = text.filter((t) => t.keyword.startsWith("chara-ext-asset_:"));
+  test("PNG chunk: a V3.1-only PNG (v31) writes the chunks its __asset: URIs name", () => {
+    const written = writeCard(lifted.doc, lifted.binaries, "png", { target: "v31" });
+    const uris = (at(companionOf(written.bytes), "data", "assets") as JsonObject[]).map((a) => a.uri as string).filter((u) => u.startsWith("__asset:"));
+    expect(uris).toStrictEqual(["__asset:smile.png", "__asset:frown.png"]);
+    const assetChunks = chunks(written.bytes).filter((t) => t.keyword.startsWith("chara-ext-asset_:"));
     expect(assetChunks.map((t) => `__asset:${t.keyword.slice("chara-ext-asset_:".length)}`)).toStrictEqual(uris);
-    // Each source chunk is found again: its bytes, under the name the companion uses.
+    // Each source chunk is found again: its name and its bytes.
     expect(assetChunks.map((t) => [...Uint8Array.fromBase64(t.text)])).toStrictEqual(Object.values(files).map((f) => [...f]));
-    // Read back, the files are the companion's assets again, and the reference reads the card chunk it should.
     const back = liftFile(written.bytes, "back.png");
     expect(Object.values(back.binaries.assets).map((f) => [...f])).toStrictEqual(Object.values(files).map((f) => [...f]));
-    expect(refRead(written.bytes).source).toBe(target === "v31" ? "ccv3" : "ccv4");
+    expect(refRead(written.bytes).source).toBe("ccv3");
   });
 
-  test("PNG chunk: a V4-only PNG has no chara-ext-asset_ chunk (§4.2)", () => {
-    const written = writeCard(lifted.doc, lifted.binaries, "png", { target: "v4" });
-    expect(chunks(written.bytes).map((t) => t.keyword)).toStrictEqual(["ccv4"]);
+  test.each(["v4", "v4+v31"] as const)("PNG chunk: a PNG that holds ccv4 (%s) has no chara-ext-asset_ chunk (§4.2)", (target) => {
+    const written = writeCard(lifted.doc, lifted.binaries, "png", { target });
+    expect(chunks(written.bytes).map((t) => t.keyword)).toStrictEqual(target === "v4" ? ["ccv4"] : ["ccv4", "ccv3"]);
+    if (target === "v4+v31") {
+      // The companion uses the V4 card's data: URIs.
+      const v4 = (at(written.doc, "data", "assets") as JsonObject[]).map((a) => a.uri);
+      expect((at(companionOf(written.bytes), "data", "assets") as JsonObject[]).map((a) => a.uri)).toStrictEqual(v4);
+    }
+  });
+
+  test("PNG chunk: v4+v31 written, lifted again and written again: no asset chunks, no binaries loss, the same bytes", () => {
+    const first = writeCard(lifted.doc, lifted.binaries, "png", { target: "v4+v31" });
+    const again = liftFile(first.bytes, "again.png");
+    const second = writeCard(again.doc, again.binaries, "png", { target: "v4+v31" });
+    for (const w of [first, second]) expect(chunks(w.bytes).filter((t) => t.keyword.startsWith("chara-ext-asset_"))).toStrictEqual([]);
+    expect(second.changes.filter((c) => c.step === "write.binaries")).toStrictEqual([]);
+    expect([...second.bytes]).toStrictEqual([...first.bytes]);
+  });
+
+  test.each(["v4", "v4+v31", "v31"] as const)("every change id of a PNG write is unique (%s)", (target) => {
+    const ids = writeCard(lifted.doc, lifted.binaries, "png", { target }).changes.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  test.each(["json", "charx"] as const)("every change id of a %s write is unique", (format) => {
+    for (const target of format === "json" ? (["v4", "v31"] as const) : (["v4", "v4+v31", "v31"] as const)) {
+      const ids = writeCard(lifted.doc, lifted.binaries, format, { target }).changes.map((c) => c.id);
+      expect(new Set(ids).size, target).toBe(ids.length);
+    }
   });
 });

@@ -219,7 +219,7 @@ export interface CardPlan {
   down?: ReturnType<typeof v4AsV3>;
   image?: Uint8Array;
   files?: Record<string, Uint8Array>;
-  /** PNG with a V3.1 companion: the `chara-ext-asset_:{path}` chunks its `__asset:{path}` URIs name. */
+  /** A V3.1-only PNG (target v31): the `chara-ext-asset_:{path}` chunks its `__asset:{path}` URIs name. */
   assetChunks?: PngChunk[];
   /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
   changes: Change[];
@@ -233,9 +233,10 @@ const isKeyword = (k: string): boolean =>
 
 /**
  * packages/CHOICES.md, "PNG chunk": `chara-ext-asset_` chunks belong to a V2 or V3 card, whose `__asset:` URIs point
- * at them; a V4 file never has them (§4.2). So in a PNG with a V3.1 companion, each embedded asset the V4 card writes
- * as a data: URI is, in the companion, `__asset:{path}`, its file a `chara-ext-asset_:{path}` chunk (`{path}` the
- * part of the URI after `embeded://`). An asset whose chunk keyword a PNG can't hold keeps its data: URI.
+ * at them; a V4 file never has them (§4.2), so a PNG that holds a ccv4 card has none, and its V3.1 companion uses the
+ * V4 card's data: URIs. In a V3.1-only PNG (the target v31), each embedded asset is `__asset:{path}`, its file a
+ * `chara-ext-asset_:{path}` chunk (`{path}` the asset's name as lift read it from such a chunk when no other file
+ * takes it, else the part of the URI after `embeded://`). An asset whose keyword a PNG can't hold keeps its data: URI.
  */
 function companionAssetChunks(doc: JsonObject, down: JsonObject, inlined: readonly Inlined[], rec: Recorder): PngChunk[] {
   const v4Assets = isObject(doc.data) && Array.isArray(doc.data.assets) ? doc.data.assets : [];
@@ -255,7 +256,7 @@ function companionAssetChunks(doc: JsonObject, down: JsonObject, inlined: readon
     if (!chunks.has(keyword)) chunks.set(keyword, { uri, chunk: textChunk(keyword, file.toBase64()) });
     v3.uri = `__asset:${path}`;
     rec.add({ step: "write.assets", kind: "info", path: `/data/assets/${index}/uri`, before: uri, after: v3.uri, specRef: "§4.2",
-      message: `In the V3.1 companion, asset ${JSON.stringify(v3.name)} points at a ${keyword} chunk, as V3 cards in a PNG do.` });
+      message: `In the V3.1 card, asset ${JSON.stringify(v3.name)} points at a ${keyword} chunk, as V3 cards in a PNG do.` });
   }
   return [...chunks.values()].map((c) => c.chunk);
 }
@@ -268,11 +269,11 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   const rec = new Recorder();
   const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
   const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
-  const after = new Recorder();
-  const assetChunks = down && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, after) : [];
+  // §4.2: "A V4 file never has them", so only a PNG that holds no ccv4 card (the target v31) gets asset chunks.
+  const assetChunks = down && options.target === "v31" && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, rec) : [];
   return {
     doc, ...(down ? { down } : {}), ...(image ? { image } : {}), ...(files ? { files } : {}), ...(assetChunks.length ? { assetChunks } : {}),
-    changes: [...rec.changes, ...(down?.changes ?? []), ...after.changes],
+    changes: [...rec.changes, ...(down?.changes ?? [])],
   };
 }
 

@@ -3,7 +3,7 @@ import { pointer } from "../patch.ts";
 import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
 import { macros } from "../text.ts";
 import {
-  decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList,
+  decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList, withoutDecorators,
   type RunParts,
 } from "../decorators.ts";
 import { isPatternForm } from "../validate/pattern.ts";
@@ -19,6 +19,9 @@ export interface EntryContext {
   rec: Recorder;
   /** The card is already V4: only a reader's duties (§2.3, §13.4 for removed fields). */
   fromV4: boolean;
+  /** ccedit's extras (default on): where §13.4 as the reference libraries read it copies a value V4 doesn't allow,
+   * the value is made valid instead, the original kept and the loss recorded. Off: exactly the reference's choice. */
+  extras?: boolean;
 }
 
 export const ENTRY_FIELDS = new Set([
@@ -351,7 +354,12 @@ function step7Locales(b: Building, ctx: EntryContext): void {
     for (const [tag, found] of Object.entries(locales)) {
       if (found === null) continue;
       if (!isObject(found)) {
-        own(moved, tag, clone(found));
+        if (ctx.extras !== false) {
+          // ccedit's extra: V4 has no such locale (§8), so it is left out, kept, and the loss recorded.
+          keepOriginal(e, pointer("extensions", "localizations", tag), clone(found));
+          rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: found, after: undefined,
+            specRef: "§13.4 step 7, §8", message: `The ${tag} translation wasn't an object and was left out. It is kept in extensions.ccedit.` });
+        } else own(moved, tag, clone(found));
         continue;
       }
       const loc: JsonObject = {};
@@ -378,7 +386,18 @@ function step7Locales(b: Building, ctx: EntryContext): void {
           loc.additional_keys = [...(Array.isArray(had) ? had : []), ...keys];
         }
       }
-      if (typeof loc.content === "string") loc.content = macros(loc.content);
+      if (typeof loc.content === "string") {
+        const plain = withoutDecorators(loc.content);
+        if (ctx.extras !== false && plain !== loc.content) {
+          // ccedit's extra: a locale can't carry decorators of its own (§13.4 step 7, §8.6), so they are left out
+          // of the translation, the content kept, and the loss recorded.
+          keepOriginal(e, pointer("extensions", "localizations", tag, "content"), loc.content);
+          rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag, "content")}`, before: loc.content,
+            after: plain, specRef: "§13.4 step 7, §8.6", message: `The ${tag} translation's decorators were left out: a locale can't carry its own. The content is kept in extensions.ccedit.` });
+          loc.content = plain;
+        }
+        loc.content = macros(loc.content);
+      }
       own(moved, tag, loc);
     }
     // "Step 7, an existing `localizations`": the moved value takes the old one's place; the old one is kept and
@@ -433,8 +452,11 @@ function step9Risu(b: Building, ctx: EntryContext): void {
   const end = firstOf("end");
   if (end >= 0) {
     const depth = firstOf("depth");
-    if (depth < 0) run[end] = "@@depth 0";
-    else {
+    if (depth < 0) {
+      // The line's own value, if any, goes with it: the content is kept below.
+      if (run[end] !== "@@end") removed.push(run[end]!);
+      run[end] = "@@depth 0";
+    } else {
       if (end > depth) run[depth] = "@@depth 0";
       removed.push(...removeWithFallbacks(run, end));
     }
@@ -468,7 +490,7 @@ function step9Risu(b: Building, ctx: EntryContext): void {
     }
     const lines: string[] = [];
     for (let i = firstOf("priority"); i >= 0; i = firstOf("priority")) lines.push(...removeWithFallbacks(run, i));
-    if (lines.length > 1) keepOriginal(e, "/content", src.content ?? b.original);
+    keepOriginal(e, "/content", src.content ?? b.original);
     rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/priority`, before: line,
       after: e.priority, specRef: "§13.4 step 9", message: "RisuAI's @@priority became the entry's priority." });
     b.touched = true;

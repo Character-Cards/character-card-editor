@@ -42,9 +42,9 @@ describe("v4Entry follows §13.4", () => {
     };
     expect(withoutOwn(v4Entry(e, ctx({ newId: undefined })))).toEqual({
       content: "@@additional_keys q\n@@additional_keys z\nbody", enabled: true, extensions: { other: null }, id: 5,
-      // packages/CHOICES.md, "Step 7, a locale": a translation's content is copied (placeholders rewritten), its
-      // decorators included.
-      insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "@@depth 1\n\n{{char}} fr" } }, use_regex: false,
+      // With extras on, a translation's decorators are left out (a locale can't carry its own) and the content kept;
+      // with extras off it is copied as packages/CHOICES.md "Step 7, a locale" says (choices-conversion.test.ts).
+      insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "{{char}} fr" } }, use_regex: false,
     });
   });
   test("the id step 2 gave (book.ts); placeholders", () => {
