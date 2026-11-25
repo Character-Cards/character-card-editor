@@ -76,7 +76,7 @@ describe("v4AsV3: fields with no place in V3", () => {
     expect(keptOf(doc)["/data/extensions/rating"]).toBe("theirs");
     expect(keptOf(doc)["/data/voice"]).toEqual({ gender: "female" });
     expect(extOf(doc).other).toBe(1);
-    expect(extOf(doc).rating).toBeUndefined();
+    expect(extOf(doc).rating).toBe("general"); // the asset's (V3X step 8); the card's own `extensions.rating` is kept above
     expect(changes.filter((c) => c.step === "down.kept").map((c) => c.path).sort()).toEqual([...pointers].sort());
     expect(changes.every((c) => c.kind === "info")).toBe(true);
     for (const k of ["content_warnings", "characters_adult", "appearance", "picture_prompt", "voice"]) expect(dataOf(doc)[k]).toBeUndefined();

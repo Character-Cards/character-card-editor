@@ -5,7 +5,7 @@ import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
 import { MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
-import { povTags } from "../lift/pov.ts";
+import { writtenDepth, writtenTalkativeness } from "../written-v3.ts";
 import { splitV4 } from "../decorators.ts";
 import { risuVariableFits, stForm, writeStSettings } from "./appendix-f.ts";
 
@@ -154,6 +154,16 @@ class Down {
     }
   }
 
+  /** A value the export wrote in another form (a clamped talkativeness, a floored depth: `changed`, not a loss): in
+   * keep mode its original goes under extensions.ccedit.v4, so V3.1 to V4 returns it. The V3 card is the same in both
+   * modes. */
+  keepOriginal(at: string, value: Json, what: string): void {
+    if (this.mode !== "keep") return;
+    this.kept[at] = clone(value);
+    this.rec.add({ step: "down.kept", kind: "info", path: at, before: value, after: undefined, specRef: SPEC_REF,
+      message: `${what} is written in its V3 form; the original is kept in extensions.ccedit.v4.` });
+  }
+
   fingerprint(at: string, value: Json): void {
     this.rec.add({ step: "down.fingerprints", kind: "info", path: at, before: value, after: undefined, specRef: SPEC_REF,
       message: "Fingerprints of the base text have no place in V3 and were left out." });
@@ -279,10 +289,16 @@ function frame(doc: JsonObject, src: JsonObject, data: JsonObject, down: Down): 
   for (const k of Object.keys(src)) if (!READ_KEYS.has(k)) put(data, k, clone(src[k]!));
 }
 
+/** A tag of Step 3's list, with its index in the input; an added tag has `i` -1. */
+interface Tag { t: string; i: number }
+
 /** V3X step 3: the fields V3 has with the same name, type and meaning, with V4's defaults. Returns the tags. */
-function copied(src: JsonObject, data: JsonObject, down: Down): string[] {
+function copied(src: JsonObject, data: JsonObject, down: Down): Tag[] {
   for (const k of COPIED_TEXT) data[k] = down.str(get(src, k), `/data/${k}`, 3) ?? "";
-  const tags = down.strList(get(src, "tags"), "/data/tags", 3) ?? [];
+  down.strList(get(src, "tags"), "/data/tags", 3);
+  const raw = get(src, "tags");
+  // Each tag with its index in the input list, which Step 9 reports a removal at.
+  const tags: Tag[] = Array.isArray(raw) ? raw.flatMap((t, i) => (typeof t === "string" ? [{ t, i }] : [])) : [];
   for (const k of GREETINGS) data[k] = down.strList(get(src, k), `/data/${k}`, 3, true) ?? [];
   const nickname = down.str(get(src, "nickname"), "/data/nickname", 3);
   if (nickname !== undefined) data.nickname = nickname;
@@ -371,8 +387,9 @@ function standardKeys(src: JsonObject, ext: JsonObject, down: Down): void {
 
   const talk = down.num(get(src, "talkativeness"), "/data/talkativeness", 6);
   if (talk !== undefined) {
-    const clamped = (talk < 0 ? 0 : talk > 1 ? 1 : talk) + 0; // + 0: -0 is written 0
+    const clamped = writtenTalkativeness(talk);
     if (clamped !== talk) {
+      down.keepOriginal("/data/talkativeness", talk, `talkativeness ${talk}`);
       down.rec.specLoss("/data/talkativeness", "changed", rule(6));
       down.rec.add({ step: "down.talkativeness", kind: "info", path: "/data/talkativeness", before: talk, after: clamped, specRef: "§5.5",
         message: `talkativeness ${talk} is outside 0 to 1; it is written ${clamped}.` });
@@ -387,8 +404,9 @@ function depthPrompt(src: JsonObject, ext: JsonObject, down: Down): void {
   if (dp === undefined) return;
   const prompt = down.str(get(dp, "prompt"), "/data/depth_prompt/prompt", 7) ?? "";
   const found = down.num(get(dp, "depth"), "/data/depth_prompt/depth", 7);
-  const depth = found === undefined ? 4 : found < 0 ? 0 : Math.floor(found) + 0; // + 0: -0 is written 0
+  const depth = found === undefined ? 4 : writtenDepth(found);
   if (found !== undefined && depth !== found) {
+    down.keepOriginal("/data/depth_prompt/depth", found, `depth_prompt.depth ${found}`);
     down.rec.add({ step: "down.depth_prompt", kind: "info", path: "/data/depth_prompt/depth", before: found, after: depth, specRef: "§5.2",
       message: `depth_prompt.depth ${found} is written ${depth}, as V4 reads it.` });
   }
@@ -397,6 +415,150 @@ function depthPrompt(src: JsonObject, ext: JsonObject, down: Down): void {
   if (role !== r && present(r)) down.drop("/data/depth_prompt/role", r, 7, "/data/depth_prompt/role, which is not system, user or assistant,");
   down.others(dp, ["prompt", "depth", "role"], "/data/depth_prompt", 7);
   ext.depth_prompt = inOrder({ prompt, depth, role }, dp);
+}
+
+const RATINGS = ["general", "mature", "adult"];
+const isRating = (r: Json | undefined): r is string => typeof r === "string" && RATINGS.includes(r);
+
+/** V3X step 8: the rating a V4 reader reads, the highest of the card's own and every asset's (an asset Step 10 skips
+ * counts too), written to `extensions.rating`. Returns the rating written. A rating that is none of the three is read
+ * as absent; the card's own is dropped. One that differs from the card's own is a `changed` loss at `/data/rating`. */
+function rating(src: JsonObject, ext: JsonObject, down: Down): string | undefined {
+  const own = get(src, "rating");
+  let written: string | undefined;
+  if (isRating(own)) written = own;
+  else if (present(own)) down.drop("/data/rating", own, 8, "/data/rating, which is not general, mature or adult,");
+  const assets = get(src, "assets");
+  if (Array.isArray(assets)) {
+    for (const a of assets) {
+      const r = isObject(a) ? get(a, "rating") : undefined;
+      if (isRating(r) && (written === undefined || RATINGS.indexOf(r) > RATINGS.indexOf(written))) written = r;
+    }
+  }
+  if (written === undefined) return undefined;
+  if (written !== own) {
+    down.rec.specLoss("/data/rating", "changed", rule(8));
+    down.rec.add({ step: "down.rating", kind: "info", path: "/data/rating", before: own, after: written, specRef: "§5.4, §7.8",
+      message: `The rating is written ${written}, the highest of the card's and its assets': a V4 reader reads it so.` });
+  }
+  ext.rating = written;
+  return written;
+}
+
+/** Tag comparison (Convention 8): `A` to `Z` folded to `a` to `z`, nothing else. */
+const fold = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const same = (a: string, b: string): boolean => fold(a) === fold(b);
+
+/** V3X step 9: `nsfw` for the rating written, and the point-of-view tags for the genders written, so the tags say what
+ * the keys say. A removed tag is a loss at its index; an added tag is an info change only. */
+function tagList(tags: Tag[], written: string | undefined, pov: Json | undefined, down: Down): string[] {
+  let items = tags;
+  const remove = (pred: (t: string) => boolean): void => {
+    items = items.filter((x) => {
+      if (!pred(x.t)) return true;
+      down.drop(`/data/tags/${x.i}`, x.t, 9, `The tag ${JSON.stringify(x.t)}, which the card's keys contradict,`);
+      return false;
+    });
+  };
+  const append = (t: string): void => void (items = [...items, { t, i: -1 }]);
+  if (written === "adult") {
+    if (!items.some((x) => same(x.t, "nsfw"))) append("nsfw");
+  } else if (written === "general" || written === "mature") remove((t) => same(t, "nsfw"));
+  if (isObject(pov)) {
+    const g = Array.isArray(pov.genders) ? pov.genders : undefined;
+    const wanted: string[] = [];
+    if (g?.includes("female")) wanted.push("female pov");
+    if (g?.includes("male")) wanted.push("male pov");
+    if (g !== undefined && g.length === 0) wanted.push("any pov");
+    remove((t) => ["female pov", "male pov", "any pov"].some((n) => same(t, n)) && !wanted.some((n) => same(t, n)));
+    for (const w of wanted) if (!items.some((x) => same(x.t, w))) append(w);
+  }
+  const added = items.filter((x) => x.i === -1).map((x) => x.t);
+  const out = items.map((x) => x.t);
+  if (added.length) {
+    down.rec.add({ step: "down.tags", kind: "info", path: "/data/tags", before: tags.map((x) => x.t), after: out, specRef: SPEC_REF,
+      message: `Tags were added so a 3.1 reader sees the rating and who the card is written for: ${added.join(", ")}.` });
+  }
+  return out;
+}
+
+/** An asset as Step 10 holds it while it works: its index in the input, and what is written. */
+interface Held { i: number; type: string; uri: string; name: string; ext: string; lang?: string; variant_of?: string }
+
+/** V3X step 10: `assets` as `{type, uri, name, ext}`, the language variants in `extensions.asset_info`, and the
+ * main icon written `main`. */
+function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Down): void {
+  const raw = get(src, "assets");
+  if (!Array.isArray(raw)) {
+    if (present(raw)) down.drop("/data/assets", raw, 10, "/data/assets, which is not a list,");
+    return;
+  }
+  const list: Held[] = [];
+  raw.forEach((a, i) => {
+    const at = pointer("data", "assets", i);
+    if (!isObject(a)) {
+      if (present(a)) down.drop(at, a, 10, `${at}, which is not an object,`);
+      return;
+    }
+    const [type, uri, name, ex] = (["type", "uri", "name", "ext"] as const).map((k) => get(a, k));
+    if (typeof type !== "string" || typeof uri !== "string" || typeof name !== "string" || typeof ex !== "string") {
+      down.drop(at, a, 10, `The asset ${at}, which lacks a type, uri, name or ext (a string),`);
+      return;
+    }
+    const h: Held = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex };
+    if (type === "inline") {
+      down.rec.add({ step: "down.assets", kind: "info", path: `${at}/type`, before: "inline", after: "x-risu-asset", specRef: SPEC_REF,
+        message: "The asset type inline is written x-risu-asset, its name in V3." });
+    }
+    const lang = down.str(get(a, "lang"), `${at}/lang`, 10);
+    if (lang !== undefined) h.lang = lang;
+    const variantOf = down.str(get(a, "variant_of"), `${at}/variant_of`, 10);
+    if (variantOf !== undefined) h.variant_of = variantOf;
+    down.others(a, ["type", "uri", "name", "ext", "lang", "variant_of"], at, 10);
+    list.push(h);
+  });
+
+  // The main icon (ruling R10): written `main` when the output has two or more icons, exactly one is not a variant,
+  // and no other is named `main`; the variants that name it follow.
+  const icons = list.filter((a) => a.type === "icon");
+  if (icons.length >= 2) {
+    const isVariant = (a: Held): boolean => a.lang !== undefined && a.variant_of !== undefined;
+    const mains = icons.filter((a) => !isVariant(a));
+    const main = mains[0];
+    if (mains.length === 1 && main !== undefined && main.name !== "main" && !icons.some((a) => a !== main && a.name === "main")) {
+      const old = main.name;
+      main.name = "main";
+      down.rec.specLoss(`/data/assets/${main.i}/name`, "changed", rule(10));
+      for (const a of icons) {
+        if (isVariant(a) && a.variant_of === old) {
+          a.variant_of = "main";
+          down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
+        }
+      }
+    }
+  }
+
+  // asset_info: the first asset of a (type, name) pair claims it; a later one's lang and variant_of are dropped.
+  const info: Json[] = [];
+  const seen = new Set<string>();
+  for (const a of list) {
+    const pair = JSON.stringify([a.type, a.name]);
+    const claims = !seen.has(pair);
+    seen.add(pair);
+    if (a.lang === undefined && a.variant_of === undefined) continue;
+    if (claims) {
+      const item: JsonObject = { type: a.type, name: a.name };
+      if (a.lang !== undefined) item.lang = a.lang;
+      if (a.variant_of !== undefined) item.variant_of = a.variant_of;
+      info.push(item);
+    } else {
+      for (const k of ["lang", "variant_of"] as const) {
+        if (a[k] !== undefined) down.drop(`/data/assets/${a.i}/${k}`, a[k], 10, `The asset's ${k}, which would be applied to the wrong asset,`);
+      }
+    }
+  }
+  if (info.length) ext.asset_info = info;
+  data.assets = list.map((a) => ({ type: a.type, uri: a.uri, name: a.name, ext: a.ext }));
 }
 
 /** V3X step 1 (a card only; references/v3-export.md): the depth first, then the frame. Throws WriteError. */
@@ -419,11 +581,11 @@ function card(doc: JsonObject, down: Down): JsonObject {
   standardKeys(src, ext, down);
   depthPrompt(src, ext, down);
 
-  // Steps 8 to 15 as ccedit wrote them before phase 12 (Tasks 2 and 3 bring them to the reference): they read these
-  // keys from `data`, and the rating as the card has it.
+  // Steps 8 to 10 as the reference writes them; the later steps as ccedit wrote them before phase 12 (Task 3): they
+  // read these keys from `data`.
   const lang = hasLangMacro(src);
-  for (const k of ["assets", "character_book", "scripts", "variables", ...CARD_V4_ONLY]) if (Object.hasOwn(src, k)) put(data, k, clone(src[k]!));
-  if (present(get(src, "rating"))) ext.rating = clone(src.rating!);
+  for (const k of ["character_book", "scripts", "variables", ...CARD_V4_ONLY]) if (Object.hasOwn(src, k)) put(data, k, clone(src[k]!));
+  const written = rating(src, ext, down);
   // 3.1's keys after the card's own, in the order ccedit has always written them.
   for (const k of ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"]) {
     if (!Object.hasOwn(ext, k)) continue;
@@ -431,43 +593,8 @@ function card(doc: JsonObject, down: Down): JsonObject {
     delete ext[k];
     ext[k] = v;
   }
-
-  // The older forms 3.1 keeps beside its keys: the nsfw tag for an adult rating, the point-of-view tags.
-  {
-    const low = new Set(tags.map((t) => t.trim().toLowerCase()));
-    const added = [...(ext.rating === "adult" ? ["nsfw"] : []), ...povTags(ext.user_pov)].filter((t) => !low.has(t));
-    data.tags = added.length ? [...tags, ...added] : tags;
-    if (added.length) {
-      down.rec.add({ step: "down.tags", kind: "info", path: "/data/tags", before: tags, after: data.tags, specRef: SPEC_REF,
-        message: `Tags were added so a 3.1 reader sees the rating and who the card is written for: ${added.join(", ")}.` });
-    }
-  }
-
-  const info: Json[] = [];
-  listed(data.assets).forEach((asset, i) => {
-    if (!isObject(asset)) return;
-    const at = pointer("data", "assets", i);
-    if (asset.type === "inline") {
-      asset.type = "x-risu-asset";
-      down.rec.add({ step: "down.assets", kind: "info", path: `${at}/type`, before: "inline", after: "x-risu-asset", specRef: SPEC_REF,
-        message: "The asset type inline is written x-risu-asset, its name in V3." });
-    }
-    for (const k of ASSET_V4_ONLY) {
-      if (!Object.hasOwn(asset, k)) continue;
-      down.noPlace(`${at}/${k}`, asset[k]!, `An asset's ${k}`);
-      delete asset[k];
-    }
-    const about: JsonObject = { type: asset.type ?? null, name: asset.name ?? null };
-    let any = false;
-    for (const k of ["lang", "variant_of"]) {
-      if (typeof asset[k] !== "string") continue;
-      about[k] = asset[k];
-      delete asset[k];
-      any = true;
-    }
-    if (any) info.push(about);
-  });
-  if (info.length) ext.asset_info = info;
+  assetList(src, ext, data, down); // after them: asset_info has always been the last key
+  data.tags = tagList(tags, written, ext.user_pov, down);
 
   if (isObject(data.character_book)) down.book(data.character_book, "/data/character_book");
 

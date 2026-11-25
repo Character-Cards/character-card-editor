@@ -1,6 +1,7 @@
 import { deepEqual, isObject, type Json, type JsonObject } from "../json.ts";
 import { getAt, parsePointer, pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
+import { REWRITTEN_ON_EXPORT } from "../written-v3.ts";
 
 /** Containers made as lists when a kept value's container is missing (any other is made as an object). */
 const ARRAYS = new Set(["scripts"]);
@@ -70,6 +71,19 @@ function place(doc: JsonObject, at: string, value: Json): "placed" | "same" | "n
   return "placed";
 }
 
+/** A `talkativeness` or `depth_prompt.depth` the export clamped or floored, kept as it was: put back over the written
+ * value when that is exactly what the export writes for it (so a V3 application's own edit is not overwritten). */
+function unclamped(doc: JsonObject, at: string, value: Json): "placed" | undefined {
+  const written = REWRITTEN_ON_EXPORT[at];
+  if (written === undefined || typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const segs = parsePointer(at);
+  const key = segs.pop()!;
+  const parent = getAt(doc, pointer(...segs));
+  if (!isObject(parent) || !Object.hasOwn(parent, key) || parent[key] !== written(value)) return undefined;
+  parent[key] = value;
+  return "placed";
+}
+
 /**
  * The values a V3 export kept under `data.extensions.ccedit.v4` (by V4 pointer; down/down.ts) put back into the
  * lifted document, and the map removed. A value that can't go back (its place is gone, or a V3 application wrote
@@ -93,7 +107,7 @@ export function restoreKeptV4(doc: JsonObject, kind: "card" | "lorebook", rec: R
   }
   for (const at of Object.keys(kept).sort(byPlace)) {
     const value = kept[at]!;
-    const done = place(doc, at, structuredClone(value));
+    const done = unclamped(doc, at, value) ?? place(doc, at, structuredClone(value));
     if (done === "no") {
       keepOriginal(data, `${base}${pointer(at)}`, value);
       rec.add({ step: "kept-v4", kind: "loss", path: at, before: value, after: getAt(doc, at),

@@ -49,35 +49,14 @@ const roundTripWanted = (c: ExportCase): unknown =>
   c.roundtrip ?? lessLosses(c.input as JsonObject, c.losses as { pointer: string; kind: string }[], c.expected as JsonObject);
 
 /**
- * The differences at character-card-specs 6cabd10 (phase 12 Task 0; Task 1 brought steps 1 to 7 to the reference),
+ * The differences at character-card-specs 6cabd10 (phase 12 Task 0; Tasks 1 and 2 brought steps 1 to 10 to the reference),
  * by test name, with the pointer where each first differs (sorted keys, as in the cross-check). `<case>` is the card,
  * `<case>: losses` the loss report, `<case>: roundtrip` the round trip (every case Step 1 doesn't refuse: against its
  * roundtrip.json, or else the input less its losses), `files/<case>` a container case. The comment names the V3X step
  * (references/v3-export.md) that decides the first difference; a `losses` entry names the rules of the case's
- * losses.json that ccedit's export doesn't report yet (steps 1 to 7 report). The task that fixes one removes it.
+ * losses.json that ccedit's export doesn't report yet (steps 1 to 10 report). The task that fixes one removes it.
  */
 const KNOWN: Record<string, string> = {
-  "asset-info": "/data/extensions/asset_info/2/name", // V3X 10
-  "asset-info-legacy-pair": "/data/extensions/asset_info/1", // V3X 10
-  "asset-info-legacy-pair: losses": "/0", // not reported yet: V3X step 10
-  "asset-info-legacy-pair: roundtrip": "/data/assets/0/lang", // round trip; V3X 10
-  "asset-info-wrong-types": "/data/assets/0/lang", // V3X 10
-  "asset-info-wrong-types: losses": "/0", // not reported yet: V3X step 10
-  "asset-info-wrong-types: roundtrip": "/data/assets/0/lang", // round trip; V3X 10
-  "asset-info: losses": "/0", // not reported yet: V3X step 10
-  "asset-info: roundtrip": "/data/assets/1/lang", // round trip; V3X 10
-  "assets-all-skipped": "/data/assets/0", // V3X 10
-  "assets-all-skipped: losses": "/0", // not reported yet: V3X step 10
-  "assets-all-skipped: roundtrip": "/data/assets/0", // round trip; V3X 10
-  "assets-bad-items": "/data/assets/0", // V3X 10
-  "assets-bad-items: losses": "/0", // not reported yet: V3X step 10
-  "assets-bad-items: roundtrip": "/data/assets/0", // round trip; V3X 10
-  "assets-dropped-keys": "/data/assets/0/zzz", // V3X 10
-  "assets-dropped-keys: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "assets-dropped-keys: roundtrip": "/data/assets/0/zzz", // round trip; V3X 10
-  "assets-not-list": "/data/assets", // V3X 10
-  "assets-not-list: losses": "/0", // not reported yet: V3X step 10
-  "assets-not-list: roundtrip": "/data/assets", // round trip; V3X 10
   "entry-defaults": "/data/character_book/entries/0/content", // V3X 12
   "entry-extensions-localizations: losses": "/0", // not reported yet: V3X step 12
   "entry-localizations-wrong": "/data/character_book/entries/0/localizations", // V3X 13
@@ -94,14 +73,8 @@ const KNOWN: Record<string, string> = {
   "files/png-chunks-removed": "/chunks/3/keyword", // Files, PNG 2 (R13): chara-ext-asset_ chunks kept
   "files/png-full": "/cards/1/card/data/extensions/regex_scripts", // V3X 14
   "full": "/data/extensions/regex_scripts", // V3X 14
-  "full: losses": "/0/pointer", // not reported yet: V3X step 10, V3X step 11, V3X step 13, V3X step 14 (first /data/appearance)
+  "full: losses": "/0/pointer", // not reported yet: V3X step 11, V3X step 13, V3X step 14 (first /data/appearance)
   "full: roundtrip": "/data/extensions/regex_scripts", // round trip; V3X 14
-  "icon-main-rename": "/data/assets/0/name", // V3X 10
-  "icon-main-rename: losses": "/0", // not reported yet: V3X step 10
-  "icon-main-rename: roundtrip": "/data/assets/0/name", // round trip; V3X 10
-  "icon-two-variants-rename": "/data/assets/0/name", // V3X 10
-  "icon-two-variants-rename: losses": "/0", // not reported yet: V3X step 10
-  "icon-two-variants-rename: roundtrip": "/data/assets/0/name", // round trip; V3X 10
   "lang-macro-not-counted": "/data/extensions/regex_scripts", // V3X 14, then 15
   "lang-macro-not-counted: losses": "/0", // not reported yet: V3X step 14
   "lang-macro-not-counted: roundtrip": "/data/extensions/regex_scripts", // round trip; V3X 14
@@ -126,46 +99,6 @@ const KNOWN: Record<string, string> = {
   "no-place-variables: roundtrip": "/data/extensions/risuai", // round trip; V3X 14
   "no-place-voice: losses": "/0", // not reported yet: V3X step 14
   "no-place-wrong-types: losses": "/0", // not reported yet: V3X step 14
-  "nsfw-asset-adult-keeps": "/data/extensions/rating", // V3X 8
-  "nsfw-asset-adult-keeps: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "nsfw-asset-adult-skipped": "/data/assets/0", // V3X 10, then 8
-  "nsfw-asset-adult-skipped: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "nsfw-asset-adult-skipped: roundtrip": "/data/assets/0", // round trip; V3X 10
-  "nsfw-general-removes": "/data/tags/0", // V3X 9a
-  "nsfw-general-removes: losses": "/0", // not reported yet: V3X step 9
-  "nsfw-general-removes: roundtrip": "/data/rating", // round trip; V3X 9a
-  "nsfw-mature-removes": "/data/tags/0", // V3X 9a
-  "nsfw-mature-removes: losses": "/0", // not reported yet: V3X step 9
-  "nsfw-mature-removes: roundtrip": "/data/rating", // round trip; V3X 9a
-  "pov-empty-genders": "/data/tags/0", // V3X 9b
-  "pov-empty-genders: losses": "/0", // not reported yet: V3X step 9
-  "pov-empty-genders: roundtrip": "/data/tags/0", // round trip; V3X 9b
-  "pov-no-genders": "/data/tags/0", // V3X 9b
-  "pov-no-genders: losses": "/0", // not reported yet: V3X step 9
-  "pov-no-genders: roundtrip": "/data/tags/0", // round trip; V3X 9b
-  "pov-nonbinary": "/data/tags/0", // V3X 9b
-  "pov-nonbinary: losses": "/0", // not reported yet: V3X step 9
-  "pov-nonbinary: roundtrip": "/data/tags/0", // round trip; V3X 9b
-  "pov-remove": "/data/tags/0", // V3X 9b
-  "pov-remove: losses": "/0", // not reported yet: V3X step 9
-  "pov-remove: roundtrip": "/data/tags/0", // round trip; V3X 9b
-  "rating-invalid": "/data/extensions/rating", // V3X 8
-  "rating-invalid: losses": "/0", // not reported yet: V3X step 8
-  "rating-raised-absent-adult-asset": "/data/extensions/rating", // V3X 8
-  "rating-raised-absent-adult-asset: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "rating-raised-absent-adult-asset: roundtrip": "/data/rating", // round trip; V3X 8
-  "rating-raised-general-adult-asset": "/data/extensions/rating", // V3X 8
-  "rating-raised-general-adult-asset: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "rating-raised-general-adult-asset: roundtrip": "/data/rating", // round trip; V3X 8
-  "rating-raised-general-mature-asset": "/data/extensions/rating", // V3X 8
-  "rating-raised-general-mature-asset: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "rating-raised-general-mature-asset: roundtrip": "/data/rating", // round trip; V3X 8
-  "rating-raised-mature-adult-asset": "/data/extensions/rating", // V3X 8
-  "rating-raised-mature-adult-asset: losses": "/0", // not reported yet: V3X step 8, V3X step 10
-  "rating-raised-mature-adult-asset: roundtrip": "/data/rating", // round trip; V3X 8
-  "user-pov-genders-not-list": "/data/tags/0", // V3X 9b (Step 6 now writes no genders)
-  "user-pov-genders-not-list: losses": "/0/pointer", // not reported yet: V3X step 9 (step 6 is)
-  "user-pov-genders-not-list: roundtrip": "/data/tags/0", // round trip; V3X 9b
 };
 
 function check(name: string, actual: Json, expected: unknown): void {

@@ -89,6 +89,25 @@ function comparable(doc: JsonObject): JsonObject {
   // (references/v3-export.md, "Documented differences" 3).
   const dp = data.depth_prompt;
   if (typeof dp === "object" && dp !== null && !Array.isArray(dp)) data.depth_prompt = { prompt: "", depth: 4, role: "system", ...dp };
+  // V3X step 8 writes the highest rating of the card and its assets, so a card with none, or a lower one, comes back
+  // with it (references/v3-export.md, "Documented differences" 2; reported `changed` at /data/rating).
+  const RATINGS = ["general", "mature", "adult"];
+  const rated = [data.rating, ...(Array.isArray(data.assets) ? data.assets.map((a) => (a as JsonObject).rating) : [])]
+    .filter((r): r is string => typeof r === "string" && RATINGS.includes(r));
+  if (rated.length) data.rating = rated.reduce((a, b) => (RATINGS.indexOf(b) > RATINGS.indexOf(a) ? b : a));
+  // V3X step 10 writes the main icon `main` when the card has 2+ icons and one of them is not a variant, and the
+  // variants that name it follow (difference 10; reported `changed`).
+  if (Array.isArray(data.assets)) {
+    const icons = (data.assets as JsonObject[]).filter((a) => a.type === "icon");
+    const variant = (a: JsonObject) => typeof a.lang === "string" && typeof a.variant_of === "string";
+    const mains = icons.filter((a) => !variant(a));
+    const main = mains[0];
+    if (icons.length >= 2 && mains.length === 1 && main && main.name !== "main" && !icons.some((a) => a !== main && a.name === "main")) {
+      const old = main.name;
+      data.assets = (data.assets as JsonObject[]).map((a) => (a === main ? { ...a, name: "main" }
+        : a.type === "icon" && variant(a) && a.variant_of === old ? { ...a, variant_of: "main" } : a));
+    }
+  }
   const book = data.character_book as JsonObject | undefined;
   if (book && Array.isArray(book.entries)) {
     data.character_book = { ...book, entries: book.entries.map((e) => {
