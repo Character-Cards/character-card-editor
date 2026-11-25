@@ -9,6 +9,14 @@ export type Aspect = (typeof ASPECTS)[number];
  * input whose refusal is not expected. The check fails when a listed pair first differs anywhere else. */
 export interface Known { input: string; aspect: Aspect; row: string; reason: string; pointer: string | string[] }
 
+// What may stay on this list is phase 11 §1.2's deliberate exceptions, and each reason names one:
+//  - ccedit repairs invalid V4 input (defaults, originals kept); the reference returns it unchanged (this includes the
+//    legacy `x-risu-asset` rewritten to `inline`);
+//  - formats the reference does not read: RisuAI module, Agnai memory book and text-generation export, Voxta;
+//  - one entry point: an app file the reference hands to an app reader is read directly by ccedit.
+// ccedit's extras (Appendix F judgements, point-of-view tags, macro tidy, `extensions.ccedit`) and the extras-on
+// schema-valid repairs do not show here: the cross-check runs ccedit with extras off and drops `ccedit` keys.
+//
 // Recorded at character-card-specs 7344f8e (Task 0). "App readers" marks a difference from the reference's app readers
 // (references/app-readers.md), which CHOICES.md does not cover row by row.
 export const KNOWN: Known[] = [
@@ -17,12 +25,8 @@ export const KNOWN: Known[] = [
     reason: "ccedit rewrites a V4 card's legacy `x-risu-asset` to `inline` (phase 11 §1.2); toV4 returns a V4 card as it is",
     pointer: "/data/assets/0/type" },
   { input: "fixtures/spec/invalid/v4/asset-type-legacy.json", aspect: "validity", row: "Legacy asset type",
-    reason: "ccedit's schema check rejects the legacy `x-risu-asset` type; the reference's accepts takes it (a reader MUST)",
+    reason: "ccedit repairs invalid V4 input (§1.2): its reader accepts the legacy `x-risu-asset` and rewrites it to `inline`; its validate is a writer-side check that rejects the type, the reference's accepts takes it",
     pointer: "/rejects" },
-  // Wrong types (1)
-  { input: "fixtures/spec/invalid/v3-lorebook/entries-not-array.json", aspect: "convert", row: "Wrong types",
-    reason: "a lorebook `entries` that is not an array is copied by the reference; ccedit makes it []",
-    pointer: "/data/entries" },
   // App readers (3): Task 4 aligned the World Info and Agnai character importers; these are formats the reference does
   // not read (phase 11 §1.2, ruling (b)).
   { input: "fixtures/apps/agnai/memory-book.json", aspect: "apps", row: "App readers",
@@ -66,7 +70,7 @@ export const KNOWN: Known[] = [
     reason: "ccedit reads an Agnai memory book (`kind: memory`) as a lorebook (no card); the reference knows no app format and reads a top-level `name` with no `spec` as a V1 card",
     pointer: "/card" },
   { input: "fixtures/spec/apps/st-world-info/top-level-keys/input.json", aspect: "read", row: "ccedit extra",
-    reason: "ccedit reads a SillyTavern World Info file as a lorebook (no card); the reference knows no app format and reads a top-level `name` with no `spec` as a V1 card",
+    reason: "one entry point (Task 4): ccedit reads a SillyTavern World Info file directly as a lorebook, which the reference hands to its app reader; its core `read` takes this file's top-level `name` with no `spec` as a V1 card (World Info files with no top-level name give no card on both sides)",
     pointer: "/card" },
   { input: "fixtures/spec/invalid/v4-lorebook/entry-missing-id.json", aspect: "convert", row: "ccedit extra",
     reason: "ccedit repairs a V4 input (required defaults, wrong types, settings read as decorators); toV4 returns a V4 card as it is",

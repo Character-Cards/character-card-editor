@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers-extended-cc:subagent-driven-development (recommended) or superpowers-extended-cc:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** ccedit makes the reference libraries' choices (character-card-specs `packages/CHOICES.md` at `b98b4bd`)
+**Goal:** ccedit makes the reference libraries' choices (character-card-specs `packages/CHOICES.md` at `7344f8e`)
 except for the spec's deliberate exceptions, held there by a cross-check test against the vendored TypeScript
 reference library.
 
@@ -56,7 +56,7 @@ table's own numbering; CHOICES.md has no row numbers, so match rows by their Are
 
 ### Task 0: Vendor the libraries and add the cross-check
 
-**Goal:** `pnpm vendor-specs` vendors character-card-specs at `b98b4bd` including both TS libraries; the cross-check
+**Goal:** `pnpm vendor-specs` vendors character-card-specs at `7344f8e` including both TS libraries; the cross-check
 test runs on every input with today's differences listed.
 
 **Files:**
@@ -69,7 +69,7 @@ test runs on every input with today's differences listed.
 
 **Acceptance Criteria:**
 - [ ] `node tools/vendor-specs.mjs --specs /home/ramccor/repos/character-card-specs` then `git status --short` shows
-      nothing; every SOURCE.md names `b98b4bd`.
+      nothing; every SOURCE.md names `7344f8e`.
 - [ ] `helpers/reference.ts` imports the vendored `core/dist/index.js` (`detect`, `read`, `accepts`, `toV4`) and the
       app-readers entry, typed from their `.d.ts`; `pnpm typecheck` passes.
 - [ ] `cross-check.test.ts` has one test per (input, aspect) over: vendored `fixtures/spec/**` inputs (convert inputs,
@@ -122,10 +122,10 @@ export * as apps from "../../../../vendor/character-card-specs/app-readers/dist/
   one-line reason. Group entries by row with a comment per group. Globs allowed (`fixtures/spec/convert/*`) when one
   row explains many inputs.
 - [ ] **Step 5: Run and commit.** `pnpm typecheck`; `pnpm test`. Commit:
-  `test: vendor character-card-specs b98b4bd with its reference libraries; cross-check with known differences`.
+  `test: vendor character-card-specs 7344f8e with its reference libraries; cross-check with known differences`.
 
 ```json:metadata
-{"files": ["tools/vendor-specs.mjs", "vendor/character-card-specs/", "fixtures/spec/", "schemas/", "packages/core/test/cross-check.test.ts", "packages/core/test/cross-check-known.ts", "packages/core/test/helpers/reference.ts"], "verifyCommand": "pnpm typecheck && pnpm test", "acceptanceCriteria": ["vendor-specs reproduces committed files; SOURCE.md names b98b4bd", "reference helper typed and imports vendored dist", "one check per input and aspect over all listed inputs", "known-differences list strict both ways, failures print the diff", "existing spec suites still pass after re-vendor"], "modelTier": "frontier"}
+{"files": ["tools/vendor-specs.mjs", "vendor/character-card-specs/", "fixtures/spec/", "schemas/", "packages/core/test/cross-check.test.ts", "packages/core/test/cross-check-known.ts", "packages/core/test/helpers/reference.ts"], "verifyCommand": "pnpm typecheck && pnpm test", "acceptanceCriteria": ["vendor-specs reproduces committed files; SOURCE.md names 7344f8e", "reference helper typed and imports vendored dist", "one check per input and aspect over all listed inputs", "known-differences list strict both ways, failures print the diff", "existing spec suites still pass after re-vendor"], "modelTier": "frontier"}
 ```
 
 ---

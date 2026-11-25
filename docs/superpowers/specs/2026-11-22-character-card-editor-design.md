@@ -581,6 +581,15 @@ design.*
    --loss-report` writes; V3/3.1 export is checked against the spec's schemas. `docs/BEYOND-SPEC.md` lists what ccedit
    does beyond the spec. Detailed in `2026-11-24-ccedit-phase10-design.md`.
 
+11. **The reference libraries' choices and a cross-check.** Where the spec is silent, ccedit makes the choices
+   character-card-specs' reference libraries make (`packages/CHOICES.md` at `7344f8e`), except for the exceptions in
+   `docs/BEYOND-SPEC.md`. The built TypeScript libraries are vendored in `vendor/character-card-specs/` and
+   `cross-check.test.ts` compares ccedit with them on every input, with the differences listed in
+   `cross-check-known.ts`. User-visible changes: a file with no `spec`, a `data` object and no top-level name is
+   refused; World Info entries are read in key order and the book is named from the file name; an Agnai persona with no
+   kind gives "[Character not fully loaded]"; CHARX output is byte-identical across writes; the CHARX inside a JPEG is
+   found from the zip's end record; invalid UTF-8 gives a note. Detailed in `2026-11-24-ccedit-phase11-design.md`.
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

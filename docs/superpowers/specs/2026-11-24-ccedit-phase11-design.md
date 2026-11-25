@@ -7,7 +7,7 @@ holds unless this document changes it.
 ## 1. Goal and scope
 
 Where character-card-specs' text and fixtures are silent, ccedit makes the same choices as the reference libraries
-(`packages/CHOICES.md` at `b98b4bd`), except for a short list of deliberate exceptions (§1.2). A test cross-checks ccedit
+(`packages/CHOICES.md` at `7344f8e`), except for a short list of deliberate exceptions (§1.2). A test cross-checks ccedit
 against the TypeScript reference library on every input ccedit has, and keeps it there.
 
 **Evidence (comparison, 2026-11-24).** Of CHOICES.md's 71 rows (at 6ccf5b5): 27 the same, 39 different, 2 different
@@ -27,7 +27,7 @@ earlier outputs; with `extras` on (the default) behaviour changes only where the
 
 ### 1.1 Work
 
-1. **Vendoring and the cross-check** (§2): `pnpm vendor-specs` takes character-card-specs at `b98b4bd` (fixtures,
+1. **Vendoring and the cross-check** (§2): `pnpm vendor-specs` takes character-card-specs at `7344f8e` (fixtures,
    schemas, `fixtures/apps/`), and the built TypeScript libraries `packages/ts/core/dist` and
    `packages/ts/app-readers/dist` into `vendor/character-card-specs/`, with the MIT licence. The cross-check test runs
    with every current difference on its known-differences list.
@@ -62,28 +62,28 @@ Each task removes its rows from the known-differences list; the phase ends with 
 
 ### 1.2 Deliberate exceptions
 
-ccedit keeps its own choice here, records the spec loss where the reference reports one, and lists each in the
-known-differences list with its reason:
+*Commit note.* The vendored character-card-specs is `7344f8e`, not `b98b4bd` as first planned: the reference adopted
+ccedit's choices in its round "E2a" (rows 20, 23, 38 and 40, invalid UTF-8 opened with a warning, CHARX path checks on
+write). Those rows and the UTF-8 choice are now aligned, not exceptions. Row 58 was withdrawn earlier: ccedit adopts the
+reference's rule (§1.1 item 2).
 
-- ccedit's extras: Appendix F judgements, point-of-view tags read into a missing `user_pov`, macro tidy,
-  `extensions.ccedit` (the cross-check runs ccedit with `extras: false` and removes `ccedit` keys, so only what
-  remains differs);
-- wrong-typed required fields and entry `use_regex` / `enabled` / `insertion_order` / `keys` coerced to valid defaults
-  (rows 23, 40);
-- a non-list V2 `group_only_greetings` becomes `[]` (row 20);
-- non-object `entries` items removed (row 38);
-- invalid UTF-8 in JSON, PNG chunk text and CHARX `card.json` opens with U+FFFD (row 5), now with an `info` record
-  saying the bytes were not valid UTF-8 and were replaced (today it is silent);
+ccedit keeps its own choice here and lists each input where one shows in the known-differences list with its reason:
+
+- ccedit's extras: Appendix F judgements (including numeric-text SillyTavern settings and Agnai book settings),
+  point-of-view tags read into a missing `user_pov`, macro tidy, `extensions.ccedit` (the cross-check runs ccedit with
+  `extras: false` and removes `ccedit` keys, so only what remains differs);
+- with extras on, output kept schema-valid where the reference copies invalid input (translation content decorators,
+  a non-object entry locale, a `creator_notes_multilingual` key that is not a tag, an untrimmed `language`, a book's
+  `entries` that is not a list, the card's own `talkativeness` and `depth_prompt`): the original is kept under
+  `extensions.ccedit.original` and a loss recorded; with extras off ccedit follows the reference;
+- ccedit repairs invalid V4 input (defaults, originals kept, a legacy `x-risu-asset` rewritten to `inline`); the
+  reference returns it unchanged. ccedit's `validate` is a writer-side check;
+- formats the reference does not read: a RisuAI module, an Agnai memory book and text-generation export, Voxta;
+- one entry point: an app file the reference hands to an app reader (World Info) is read directly;
 - CHARX asset paths with `..`, `\`, empty segments or a root `card.json`/`card_v4.json` are refused when writing
-  (row 69);
-- a V4 card's legacy `x-risu-asset` is rewritten to `inline`.
-
-The character-card-specs session is adopting rows 20, 23, 38 and 40 (and possibly 5, with a report) in the reference
-libraries (their round "E2a": each a default plus `dropped` at the value's own pointer, rules `§2.3`, `Appendix D`,
-`§13.4 step 1`; invalid UTF-8 opened with a warning; CHARX path checks on write; exactly one BOM removed). ccedit
-records its spec losses for these with those same pointers and rule strings from Task 4 on. When E2a lands it arrives
-as a change note, is re-vendored, and these rows leave this list. Row 58 was withdrawn:
-ccedit's own behaviour there was a silent loss, so ccedit adopts the reference's rule (§1.1 item 2).
+  (names fold A to Z only);
+- a PNG holding a V4 card writes no `chara-ext-asset_` chunks (§4.2: a V4 file never has them), and its V3.1 companion
+  uses `data:` URIs; and invalid UTF-8 gets an `info` note on top of the reference's U+FFFD reading.
 
 **Out of scope:** Backyard `.byaf`; RisuAI `.risum` (the reference has no reader); the Python library; app-format loss
 reports (phase 10 ruling: none for other applications' formats).
@@ -128,3 +128,53 @@ As §1.1, 1 → 5. Task 1 first, so every later task is measured by the cross-ch
 ## 5. Open questions
 
 None blocking.
+
+## 6. Plan rulings
+
+Where the spec left a detail open, the plan and the controller ruled (plan header
+`docs/superpowers/plans/2026-11-24-ccedit-phase11.md`):
+
+- A sixth task (docs and final verification) is folded into Task 5, which already touches docs.
+- The vendored library's JavaScript is imported by relative path from tests only; it is not a workspace package and
+  is not bundled into the web app or the CLI.
+
+Execution rulings:
+
+- Vendor character-card-specs `7344f8e` (E2a merged), not `b98b4bd`: the reference adopted rows 20/23/38/40 and
+  UTF-8 with a warning, so vendoring the older commit would align ccedit to choices already superseded.
+- Rows 20, 23, 38, 40 and invalid UTF-8 are aligned rows, not exceptions (Task 1 for the card, entry and greetings
+  items, including a greetings item becoming "" in its place and tags keeping strings; Task 2 for the UTF-8 warning
+  wording; Task 3 for their spec losses: non-object entries `dropped` rule §2.3, null removed unreported).
+- The CHARX write path check folds A to Z only (reference E2a), replacing JS `toLowerCase`; it matches
+  `fixtures/write/charx-paths.json`.
+- The "Versions" differences (a no-spec card read by shape, `chara_card_v4` with 3.1, V1 name null) are fixed in
+  Task 2 with the other reading rows.
+- Two more exceptions: (a) ccedit repairs invalid V4 input and the reference returns it unchanged; (b) formats the
+  reference does not read (RisuAI module, Agnai memory book and text-gen, Voxta) are listed with reason "ccedit-only
+  format".
+- `creator_notes_multilingual` with a bad tag and a V2 "data is not an object" join Task 1.
+- Task 2 adds a read-aspect warnings check to the cross-check: ccedit's info "not valid UTF-8" is present iff the
+  library's `read()` warnings is non-empty.
+- With extras on, the lift keeps V4 output schema-valid where CHOICES copies invalid input (translation content
+  decorators, a non-object entry locale, a bad-tag `creator_notes_multilingual` key, an untrimmed `language`): it
+  repairs, keeps the removed value in `extensions.ccedit.original` and records a loss; with extras off it follows the
+  reference. The cross-check (extras off) stays reference-exact.
+- §4.2 decides over the plan: a PNG holding `ccv4` (v4, v4+v31) writes no `chara-ext-asset_` chunks; its V3.1 companion
+  uses the V4 card's `data:` URIs; only a v31-only PNG writes asset chunks.
+- Step 5 reading, Step 6 kept, a non-object card locale, and the card's `talkativeness` / `depth_prompt` join Task 3,
+  each with a focused test against the library; the card ones follow the extras-on valid-output ruling.
+- The three re-filed entries stand (agnai and st-world-info spec-null as "App readers", Task 4;
+  `invalid/v3.1/wrong-spec` as an exception: ccedit repairs invalid V4 input).
+- Phase 11 stays at `7344f8e`. E2b (`6cabd10`: V3 export reference, `fixtures/export`, the v3-export library, CHOICES
+  "PNG, both cards") is a phase 12 candidate, offered after merge; vendoring it mid-phase would add an export
+  comparison outside this spec.
+- Standalone `appendixD()` follows the reference `toV3` for a labelled V2 card's top-level keys (copied, no spec
+  loss); the full lift keeps reporting them as §13.2 step 1.
+- Task 5: a book's `entries` that is not a list is read as `[]` with extras on (the original kept under
+  `extensions.ccedit.original`, a loss recorded) and copied as the reference does with extras off; the known entry for
+  `invalid/v3-lorebook/entries-not-array` is removed.
+- Task 5: `st-world-info/top-level-keys` [read] stays listed as the one-entry-point exception. The reference's core
+  `read` gives a card only because the file has a top-level `name` and no `spec`; World Info files without a name give
+  no card on both sides, so no other input differs.
+- Task 5: `invalid/v4/asset-type-legacy` [validity] cites the legacy `x-risu-asset` exception: ccedit's `validate` is a
+  writer-side check, while its reader accepts the type and rewrites it.

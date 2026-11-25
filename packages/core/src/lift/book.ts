@@ -15,6 +15,14 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
     rec.add({ step: "nulls-and-types", kind: "loss", path: `${path}/extensions`, before: ext0, after: {}, specRef: "§2.3",
       message: "This lorebook's extensions weren't an object and were read as empty." });
   }
+  const wrongEntries = book.entries !== undefined && !Array.isArray(book.entries);
+  const badEntries = wrongEntries ? book.entries : undefined;
+  if (wrongEntries && extras) {
+    // ccedit's extra: the reference copies a wrong-typed `entries`, which V4 doesn't allow; keep the output valid.
+    keepOriginal(book, "/entries", clone(badEntries as Json));
+    rec.add({ step: "nulls-and-types", kind: "loss", path: `${path}/entries`, before: badEntries, after: [], specRef: "§13.2 step 2, §2.3",
+      message: "This lorebook's entries weren't a list and were read as empty. The original is kept in extensions.ccedit." });
+  }
   const raw = listed(book.entries);
   // Each object entry with its place in the source list.
   const rows = raw.flatMap((e, place) => (isObject(e) ? [{ e, place }] : []));
@@ -38,7 +46,8 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   // §13.4 step 2 (packages/CHOICES.md, "Step 2, `id`"): a number that is not whole counts as its whole part.
   const idOf = (id: Json | undefined) => (!fromV4 && typeof id === "number" && !Number.isInteger(id) ? Math.floor(id) : id);
   const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })));
-  book.entries = rows.map(({ e, place }, i) =>
+  if (wrongEntries && !extras) book.entries = badEntries as Json;
+  else book.entries = rows.map(({ e, place }, i) =>
     v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras }));
   for (const key of BOOK_FIELDS) {
     if (!(key in book)) continue;

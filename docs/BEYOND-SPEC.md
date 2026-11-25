@@ -1,6 +1,6 @@
 # What ccedit does beyond the spec
 
-ccedit's core follows character-card-specs (commit `6574236`; "spec §" means its `specs/v4/SPEC.md`). The spec's
+ccedit's core follows character-card-specs (commit `7344f8e`; "spec §" means its `specs/v4/SPEC.md`). The spec's
 conversion rules (§13) are the base path: what every converter must do. This page lists what ccedit adds to it or
 does differently. The spec's `fixtures/` (vendored in `fixtures/spec/`) test the base path.
 
@@ -44,3 +44,33 @@ Where the spec's text is looser than ccedit's reader, ccedit refuses the odd spe
 
 A CHARX archive that follows JPEG data (a picture with the archive appended) is read from the first `PK` signature
 after the picture. That is the spec fixtures' convention.
+
+## Where ccedit differs from the reference libraries
+
+Since phase 11 ccedit makes the choices character-card-specs' reference libraries make where the spec is silent
+(`packages/CHOICES.md`, vendored as `vendor/character-card-specs/` and run against ccedit by `cross-check.test.ts`).
+These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` lists each input where one shows.
+
+- **ccedit's extras**: the Appendix F judgements (including numeric-text SillyTavern settings and Agnai book
+  settings), point-of-view tags read into a missing `user_pov`, macro tidy and `extensions.ccedit`. The cross-check
+  runs with extras off, so these do not show there.
+- **Output kept schema-valid.** With extras on, where the reference copies invalid input into the V4 card, ccedit
+  keeps the output valid: translation decorators in entry locales, a locale that is not an object, a
+  `creator_notes_multilingual` key that is not a language tag, an untrimmed `language`, a book's `entries` that is not
+  a list, and the card's own `talkativeness` and `depth_prompt` when they are the wrong type. The original is kept
+  under `extensions.ccedit.original` and a loss is recorded. With extras off ccedit follows the reference.
+- **Invalid V4 input is repaired.** A V4 card or lorebook that breaks the schema (missing required fields, wrong
+  types, settings that read as decorators, a legacy `x-risu-asset`, which becomes `inline`) is repaired with defaults
+  and the originals kept; the reference returns it unchanged. ccedit's `validate` is a writer-side check, so it still
+  rejects the legacy type that its reader accepts and rewrites.
+- **Formats the reference does not read**: a RisuAI module, an Agnai memory book and text-generation export, and
+  Voxta packages.
+- **One entry point.** ccedit reads an app file the reference hands to an app reader (a SillyTavern World Info file)
+  directly. A World Info file that also has a top-level `name` and no `spec` is a lorebook here; the reference's core
+  `read` takes it for a V1 card.
+- **CHARX write path checks.** When writing, ccedit refuses an asset path with `..`, `\`, an empty segment or the
+  names `card.json` / `card_v4.json` at the root (names fold A to Z only). Reading is unaffected.
+- **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
+  the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks.
+- **Invalid UTF-8** in JSON, PNG chunk text or a CHARX `card.json` opens with U+FFFD, as in the reference, and ccedit
+  adds an `info` note that the bytes were not valid UTF-8 and were replaced.

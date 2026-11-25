@@ -530,7 +530,8 @@ packages/workspace/src/        the editor's behaviour without a DOM: stores (Ind
 apps/web/                      React UI: src/ (components; the validation and pattern-tester Workers), test/ (jsdom
                                component tests, no-write-back and CSP checks), e2e/ (Playwright),
                                vite.config.ts and vite.offline.config.ts
-fixtures/spec/                 the spec's fixtures, vendored (convert/, valid/, invalid/, containers/)
+fixtures/spec/                 the spec's fixtures, vendored (convert/, valid/, invalid/, containers/, apps/)
+vendor/character-card-specs/   the reference TypeScript libraries (built), vendored for the cross-check test
 fixtures/golden/               ccedit's own frozen corpus: inputs/, expected/ (its own output), fingerprint-texts.json
 schemas/                       vendored JSON Schemas, v1 to v4
 tools/                         vendor-specs.mjs
@@ -542,11 +543,20 @@ tools/                         vendor-specs.mjs
 
 - `pnpm vendor-specs` copies `schemas/` (v1 to v4), `fixtures/` (to `fixtures/spec/`) and the licence from the
   character-card-specs repository (`--specs <dir>`, else `CCEDIT_SPECS`, else `../character-card-specs`), records its
-  commit (`6574236`) in `schemas/SOURCE.md` and `fixtures/spec/SOURCE.md`, and regenerates
-  `packages/core/src/validate/schemas.generated.ts` and `validators.generated.ts` from the V4 schemas.
+  commit (`7344f8e`) in `schemas/SOURCE.md` and `fixtures/spec/SOURCE.md`, and regenerates
+  `packages/core/src/validate/schemas.generated.ts` and `validators.generated.ts` from the V4 schemas. It also copies
+  the built TypeScript reference libraries (`packages/ts/core/dist`, `packages/ts/app-readers/dist`) into
+  `vendor/character-card-specs/` (test-only: tests import them by relative path; they are not bundled).
 - Three spec suites run every vendored fixture: `spec-convert.test.ts` (each conversion case: the V4 output and its
   loss report), `spec-validate.test.ts` (each valid file, and each invalid file with an expected result, against the
   schema) and `spec-containers.test.ts` (each container case).
+- `cross-check.test.ts` runs every input ccedit has (the vendored `fixtures/spec/`, `fixtures/golden/inputs/`,
+  `fixtures/apps/`, `fixtures/world-info/`) through ccedit (extras off, `ccedit` keys removed) and through the
+  vendored reference library, and compares what each reads, converts, reports as losses, accepts and writes, and the
+  app readers' results. The known-differences list, `packages/core/test/cross-check-known.ts`, holds what is meant to
+  differ, each with its reason (the exceptions in `docs/BEYOND-SPEC.md`). An unlisted difference fails the test, and
+  so does a listed one that no longer differs. After a re-vendor the test shows what moved: a changed choice in the
+  reference fails as a new difference, a choice ccedit now shares fails as a stale entry.
 - `fixtures/golden/` is ccedit's own frozen corpus: inputs and the output ccedit gave them, which tests compare with
   no other converter. A deliberate change to the V3.1 export is frozen again with `CCEDIT_UPDATE_DOWN=1` (see
   `fixtures/golden/README.md`).
@@ -587,4 +597,6 @@ README in `packages/cli/README.md`. Neither exists yet, because the repository h
   `docs/superpowers/specs/2026-11-23-ccedit-phase8-design.md`
 - Conforming to character-card-specs, `--loss-report`, and what ccedit does beyond the spec (phase 10):
   `docs/superpowers/specs/2026-11-24-ccedit-phase10-design.md`, `docs/BEYOND-SPEC.md`
+- The reference libraries' choices and a cross-check against them (phase 11):
+  `docs/superpowers/specs/2026-11-24-ccedit-phase11-design.md`
 - Card V4: `specs/v4/SPEC.md` in character-card-specs (`../character-card-specs`); V3.1: `specs/v3.1/SPEC.md` there
