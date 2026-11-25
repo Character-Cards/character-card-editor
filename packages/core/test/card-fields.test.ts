@@ -20,8 +20,11 @@ describe("§13.3 talkativeness", () => {
       expect(r.report.specLosses).toEqual([]);
     }
   });
-  test("the card's own field is clamped too", () => {
-    expect(dataOf(v31({}, { talkativeness: 3 })).talkativeness).toBe(1);
+  test("the card's own field is clamped with extras; the base path copies it (packages/CHOICES.md, phase 11 Task 3)", () => {
+    expect(dataOf(v31({}, { talkativeness: 3 })).talkativeness).toBe(3);
+    const on = (liftJson(v31({}, { talkativeness: 3 })).doc as { data: Record<string, unknown> }).data;
+    expect(on.talkativeness).toBe(1);
+    expect((on.extensions as Kept).ccedit?.original?.["/data/talkativeness"]).toBe(3);
   });
   test("the original is kept", () => {
     const ext = dataOf(v31({ talkativeness: 1.5 })).extensions as Kept;
@@ -47,8 +50,11 @@ describe("§13.3 depth_prompt", () => {
     const ext = dataOf(v31({ depth_prompt: { prompt: "p", depth: 2.7 } })).extensions as Kept;
     expect(ext.ccedit?.original?.["/data/extensions/depth_prompt/depth"]).toBe(2.7);
   });
-  test("a prompt that isn't text is kept, replaced by \"\" and recorded as a loss", () => {
-    const r = lift(v31({ depth_prompt: { prompt: 7, depth: 3 } }));
+  test("a prompt that isn't text is copied on the base path, as toV4 does (phase 11 Task 3)", () => {
+    expect(dataOf(v31({ depth_prompt: { prompt: 7, depth: 3 } })).depth_prompt).toEqual({ prompt: 7, depth: 3 });
+  });
+  test("with extras, a prompt that isn't text is kept, replaced by \"\" and recorded as a loss", () => {
+    const r = liftJson(v31({ depth_prompt: { prompt: 7, depth: 3 } }));
     const data = (r.doc as { data: Record<string, unknown> }).data;
     expect(data.depth_prompt).toEqual({ prompt: "", depth: 3 });
     expect((data.extensions as Kept).ccedit?.original?.["/data/extensions/depth_prompt/prompt"]).toBe(7);

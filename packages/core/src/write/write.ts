@@ -1,9 +1,9 @@
-import { zipSync } from "fflate";
 import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
+import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
@@ -302,10 +302,13 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
     return { bytes: writeChunks(chunks), doc, changes };
   }
 
-  const archive = { ...files! };
-  if (v4) archive["card_v4.json"] = pretty(doc);
-  if (down) archive["card.json"] = pretty(down.doc);
-  return { bytes: zipSync(archive), doc, changes };
+  // packages/CHOICES.md, "CHARX": the card files first, then the assets in their order, stored and dated 1980-01-01.
+  const archive: [string, Uint8Array][] = [
+    ...(v4 ? [["card_v4.json", pretty(doc)] as [string, Uint8Array]] : []),
+    ...(down ? [["card.json", pretty(down.doc)] as [string, Uint8Array]] : []),
+    ...Object.entries(files!),
+  ];
+  return { bytes: storedZip(archive), doc, changes };
 }
 
 /** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json): writeCard with the target v4. */

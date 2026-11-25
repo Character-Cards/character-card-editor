@@ -27,7 +27,10 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   }
   if (dropped.length) {
     raw.forEach((e, i) => {
-      if (!isObject(e) && e !== null) keepOriginal(book, `/entries/${i}`, e);
+      if (isObject(e) || e === null) return;
+      keepOriginal(book, `/entries/${i}`, e);
+      // packages/CHOICES.md, "Non-object items": reported dropped, rule §2.3, at its index in the input list.
+      if (!fromV4) rec.specLoss(`${at}/entries/${i}`, "dropped", "§2.3");
     });
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/entries`, before: dropped, after: undefined, specRef: "§8.2",
       message: `${dropped.length} lorebook entries weren't objects and were left out.` });

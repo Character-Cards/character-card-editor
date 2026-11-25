@@ -21,7 +21,8 @@ export class Recorder {
     this.#specLosses.push({ pointer, kind, rule });
   }
 
-  /** Sorted by pointer (plain string order), duplicates removed. */
+  /** Sorted by pointer, then kind, then rule, each in code-point order (packages/CHOICES.md, "Order" and "Losses,
+   * order"); repeats removed. */
   sortedSpecLosses(): SpecLoss[] {
     const seen = new Set<string>();
     return this.#specLosses
@@ -31,8 +32,22 @@ export class Recorder {
         seen.add(k);
         return true;
       })
-      .sort((a, b) => (a.pointer < b.pointer ? -1 : a.pointer > b.pointer ? 1 : 0));
+      .sort((a, b) => byCodePoints(a.pointer, b.pointer) || byCodePoints(a.kind, b.kind) || byCodePoints(a.rule, b.rule));
   }
+}
+
+/** Compares two strings by Unicode code point, not by UTF-16 code unit as `<` does: a character from U+E000 to U+FFFF
+ * sorts before one above U+FFFF. */
+export function byCodePoints(a: string, b: string): number {
+  const x = Array.from(a);
+  const y = Array.from(b);
+  const n = Math.min(x.length, y.length);
+  for (let i = 0; i < n; i++) {
+    const p = x[i]!.codePointAt(0)!;
+    const q = y[i]!.codePointAt(0)!;
+    if (p !== q) return p - q;
+  }
+  return x.length - y.length;
 }
 
 /** Keep a value the conversion drops, under the holder's own `extensions.ccedit.original` (spec §4.3, "loss").

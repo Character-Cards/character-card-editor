@@ -43,8 +43,17 @@ const V1_DEFAULTS: readonly (readonly [string, () => Json])[] = [
 function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const data: JsonObject = {};
   for (const [k, v] of Object.entries(card)) {
-    if (V1_FIELDS.includes(k)) own(data, k, clone(v));
-    else {
+    if (V1_FIELDS.includes(k)) {
+      if (typeof v === "string" || v === null) own(data, k, clone(v));
+      else {
+        // packages/CHOICES.md, "V1 fields": one of the wrong type is read as absent, becomes "", reported dropped.
+        own(data, k, "");
+        keepOriginal(data, pointer(k), clone(v));
+        rec.specLoss(pointer(k), "dropped", "Appendix D");
+        rec.add({ step: "v1-to-v2", kind: "loss", path: `/data/${k}`, before: v, after: "", specRef: "App. D, §2.3",
+          message: `The V1 field ${k} wasn't text and was read as empty. The value is kept in extensions.ccedit.` });
+      }
+    } else {
       keepOriginal(data, pointer(k), clone(v));
       rec.specLoss(pointer(k), "dropped", "Appendix D");
     }
@@ -69,7 +78,7 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
 /** Appendix D, V2 (also a V1 file that has a data object, and a V2 label with 3.1's keys): `spec` and `spec_version`
  * relabelled, group_only_greetings added, use_regex: false on each lorebook entry without one; the rest copied. A
  * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
-function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
+function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   const data = clone(dictOf(card.data));
   if (card.data !== undefined && !isObject(card.data)) {
     // packages/CHOICES.md, "`data` not an object": read as {}, the value reported dropped (Appendix D).
@@ -81,7 +90,8 @@ function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const had = data.group_only_greetings;
   const added = !Array.isArray(had);
   if (added) {
-    if (had !== undefined) {
+    // packages/CHOICES.md, "V2": a null one is absent, and is added as [] without a report.
+    if (had !== undefined && had !== null) {
       // Not a list: it is replaced, so the value is kept and the loss recorded.
       keepOriginal(data, "/data/group_only_greetings", had);
       rec.specLoss("/data/group_only_greetings", "dropped", "Appendix D");
@@ -103,7 +113,12 @@ function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const did = [added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean);
   rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
     message: `A V2 card was read as V3${did.length ? `: ${did.join(", and ")}` : ""}.` });
-  keepTopLevel(card, data, rec, "Appendix D");
+  // packages/CHOICES.md, "V2" and "Top-level keys": Appendix D copies a V2 card's other top-level keys, and §13.2
+  // step 1 drops each of them (the V1 fields SillyTavern repeats included). A V1 file with data: Appendix D drops
+  // each top-level value that differs from data's.
+  const labelled = card.spec !== undefined && card.spec !== null;
+  if (labelled && inLift) keepTopLevel(card, data, rec, "§13.2 step 1", true);
+  else keepTopLevel(card, data, rec, "Appendix D");
   return { spec: "chara_card_v3", spec_version: "3.0", data };
 }
 
@@ -112,27 +127,33 @@ function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
 export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeReport } {
   const detected = detect(json);
   const rec = new Recorder();
-  const doc = appendixDWith(json as JsonObject, detected.form, rec);
+  const doc = appendixDWith(json as JsonObject, detected.form, rec, false);
   return { doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
 }
 
-/** appendixD inside a lift: the changes and losses go to the lift's recorder. */
-export function appendixDWith(card: JsonObject, form: SourceForm, rec: Recorder): JsonObject {
+/** appendixD inside a lift (`inLift`, the default): the changes and losses go to the lift's recorder, and a V2 card's
+ * top-level keys are reported as §13.2 step 1 drops them. */
+export function appendixDWith(card: JsonObject, form: SourceForm, rec: Recorder, inLift = true): JsonObject {
   if (form === "v1") return v1AsV3(card, rec);
-  if (form === "v2" || form === "v2-labelled+3.1") return v2AsV3(card, rec);
+  if (form === "v2" || form === "v2-labelled+3.1") return v2AsV3(card, rec, inLift);
   return clone(card);
 }
 
 /** F10: top-level keys of the source file that the converter doesn't define are kept under `holder`'s
  * extensions.ccedit.original, keyed by their pointer from the source root, and recorded as a loss. A V1 field
- * that repeats its data counterpart (SillyTavern's V2 duplicates) is only noted. */
-export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder, rule?: string): void {
+ * that repeats its data counterpart (SillyTavern's V2 duplicates) is only noted: its value is data's.
+ * `rule` names the spec loss; with `all` every key is reported, a repeated one too (§13.2 step 1, §13.4). With a
+ * rule and no `spec` (a V1 file with data, Appendix D), every key but `data` counts, and one repeating data's is
+ * not reported. */
+export function keepTopLevel(src: JsonObject, holder: JsonObject, rec: Recorder, rule?: string, all = false): void {
   const srcData = dictOf(src.data);
+  const v1Data = rule !== undefined && !all && (src.spec === undefined || src.spec === null);
   const same: string[] = [];
   for (const k of Object.keys(src)) {
-    if (WRAPPER_KEYS.includes(k)) continue;
-    if (V1_FIELDS.includes(k) && deepEqual(src[k], srcData[k])) {
+    if (v1Data ? k === "data" : WRAPPER_KEYS.includes(k)) continue;
+    if ((v1Data || V1_FIELDS.includes(k)) && Object.hasOwn(srcData, k) && deepEqual(src[k], srcData[k])) {
       same.push(k);
+      if (all && rule) rec.specLoss(pointer(k), "dropped", rule);
       continue;
     }
     keepOriginal(holder, pointer(k), clone(src[k]!));
@@ -169,20 +190,25 @@ function copyData(src: JsonObject, rec: Recorder, base: string): JsonObject {
   return data;
 }
 
-/** data.extensions as an object; returns whether it was missing. */
-function ensureExtensions(data: JsonObject, rec: Recorder): boolean {
+/** data.extensions as an object; returns whether it was missing. `base` (V3 conversion only): where data sits in the
+ * source, for the spec loss (packages/CHOICES.md, "Wrong types"). */
+function ensureExtensions(data: JsonObject, rec: Recorder, base?: string): boolean {
   const ext0 = data.extensions;
   if (isObject(ext0)) return false;
   data.extensions = {};
   if (ext0 === undefined) return true;
   keep(data, "/extensions", ext0);
+  if (base !== undefined) rec.specLoss(`${base}/extensions`, "dropped", "§2.3");
   rec.add({ step: "nulls-and-types", kind: "loss", path: "/data/extensions", before: ext0, after: {}, specRef: "§2.3",
     message: "The card's extensions weren't an object and were read as empty." });
   return false;
 }
 
-/** card_v4.py:291-302: greetings keep their indexes; nulls out of V4 fields; required fields defaulted. */
-function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
+/** card_v4.py:291-302: greetings keep their indexes; nulls out of V4 fields; required fields defaulted. `base` (V3
+ * conversion only, not a V4 reader's repair): where data sits in the source, for the spec losses of packages/CHOICES.md,
+ * "Wrong types": each replaced or removed value, rule §2.3, an item at its index in the input (nulls counted). */
+function tidy(data: JsonObject, rec: Recorder, defaulted: string[], base?: string): void {
+  const rawLists = new Map(LIST_DEFAULTS.map((key) => [key, data[key]]));
   for (const key of INDEXED_LISTS) {
     const v = data[key];
     if (Array.isArray(v)) data[key] = v.map((x) => (x === null ? "" : x));
@@ -191,6 +217,9 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
     if (key === "extensions" || key === "character_book" || !(key in data)) continue;
     data[key] = withoutNulls(data[key]!);
   }
+  const lose = (rel: string) => {
+    if (base !== undefined) rec.specLoss(`${base}${rel}`, "dropped", "§2.3");
+  };
   const wrong = (key: string, value: Json) => {
     keep(data, `/${key}`, value);
     rec.add({ step: "nulls-and-types", kind: "loss", path: `/data/${key}`, before: value, after: data[key]!, specRef: "§2.3",
@@ -201,7 +230,10 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
     if (typeof v === "string") continue;
     data[key] = "";
     if (v === undefined) defaulted.push(key);
-    else wrong(key, v);
+    else {
+      wrong(key, v);
+      lose(`/${key}`);
+    }
   }
   for (const key of LIST_DEFAULTS) {
     const v = data[key];
@@ -211,11 +243,16 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
       const kept = key === "tags" ? v.filter((x) => typeof x === "string") : v.map((x) => (typeof x === "string" ? x : ""));
       data[key] = kept;
       if (!deepEqual(kept, v)) wrong(key, v);
+      const raw = rawLists.get(key);
+      if (Array.isArray(raw)) raw.forEach((x, i) => x !== null && typeof x !== "string" && lose(`/${key}/${i}`));
       continue;
     }
     data[key] = [];
     if (v === undefined) defaulted.push(key);
-    else wrong(key, v);
+    else {
+      wrong(key, v);
+      lose(`/${key}`);
+    }
   }
   if (defaulted.length) {
     rec.add({ step: "defaults", kind: "mechanical", path: "/data", before: undefined,
@@ -237,7 +274,14 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
       message: "A null creator_notes_multilingual was read as absent." });
     return;
   }
-  if (isObject(notes) && Object.keys(locales).length === 0) {
+  if (!isObject(notes)) {
+    // packages/CHOICES.md, "`creator_notes_multilingual`": a map that is not an object is removed without a report.
+    keep(data, "/creator_notes_multilingual", notes);
+    rec.add({ step: "notes-multilingual", kind: "loss", path: "/data", before: notes, after: undefined, specRef: "§13.2 step 4, §2.3",
+      message: "creator_notes_multilingual wasn't a map of languages and was removed. It is kept in extensions.ccedit." });
+    return;
+  }
+  if (Object.keys(locales).length === 0) {
     const ownLang = typeof data.language === "string" ? data.language.split("-")[0] : undefined;
     const lifted = liftedNotes(notes, ownLang);
     if (repair) {
@@ -282,8 +326,13 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
   });
   if (info === undefined) return;
   const unplaced: Json[] = Array.isArray(info) ? [] : [info];
-  const lose = (i: number) => rec.specLoss(`${base}/extensions/asset_info${Array.isArray(info) ? `/${i}` : ""}`, "dropped", "§13.3");
-  for (const [i, about] of listed(info).entries()) {
+  const lose = (i: number) => rec.specLoss(`${base}/extensions/asset_info/${i}`, "dropped", "§13.3");
+  // packages/CHOICES.md, "`asset_info`": one that is not an array is reported dropped, as an item that matches no asset
+  // is. A null item is read as absent and keeps the next item's index.
+  if (!Array.isArray(info)) rec.specLoss(`${base}/extensions/asset_info`, "dropped", "§13.3");
+  for (const [i, raw] of listed(info).entries()) {
+    if (raw === null) continue;
+    const about = withoutNulls(raw);
     if (!isObject(about)) {
       unplaced.push(about);
       lose(i);
@@ -308,27 +357,59 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
   }
 }
 
-/** §13.3: a copied `talkativeness` and `depth_prompt` are made valid as a V4 reader reads them (§5.2, §5.5). `std` holds
- * the 3.1 keys that moved, so the original is kept, and a loss pointed, where the value came from. */
-function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base: string): void {
+/** §13.3: `talkativeness` and `depth_prompt` as V4 reads them (§5.2, §5.5). `std` holds the 3.1 keys that moved: a
+ * value moved from extensions is read as toV4 reads it, its loss pointed where it came from, extras or not. The card's
+ * own fields toV4 copies as they are (packages/CHOICES.md, "3.1 keys of the wrong type"; only a missing
+ * `depth_prompt.prompt` is filled, "Required defaults"). ccedit's extra: they are made valid too, the original kept
+ * and the change recorded, with no spec loss (the base path loses nothing). */
+function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base: string, extras: boolean): void {
+  const talkMoved = std.talkativeness !== undefined;
   const talk = data.talkativeness;
-  if (typeof talk === "number" && (talk < 0 || talk > 1)) {
-    const clamped = talk < 0 ? 0 : 1;
-    keep(data, std.talkativeness !== undefined ? "/extensions/talkativeness" : "/talkativeness", talk);
-    data.talkativeness = clamped;
-    rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/talkativeness", before: talk, after: clamped, specRef: "§13.3, §5.5",
-      message: `talkativeness ${talk} was made ${clamped}: V4 reads a value below 0 as 0 and one above 1 as 1.` });
+  if (talk !== undefined && (talkMoved || extras)) {
+    // Kept where the value came from: 3.1's extensions key (which wins), or the card's own field.
+    const talkFrom = talkMoved ? "/extensions/talkativeness" : "/talkativeness";
+    const n = typeof talk === "number" ? talk : typeof talk === "string" ? parseNumber(talk) : undefined;
+    if (n === undefined || !Number.isFinite(n)) {
+      keep(data, talkFrom, talk);
+      delete data.talkativeness;
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/talkativeness", before: talk, after: undefined,
+        specRef: "§13.3, §5.5", message: `talkativeness ${JSON.stringify(talk)} isn't a number and was dropped. It is kept in extensions.ccedit.` });
+    } else {
+      const valid = Math.min(1, Math.max(0, n));
+      if (valid !== talk) {
+        keep(data, talkFrom, talk);
+        data.talkativeness = valid;
+        rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/talkativeness", before: talk, after: valid, specRef: "§13.3, §5.5",
+          message: valid === n
+            ? `talkativeness ${JSON.stringify(talk)} was read as the number ${valid}.`
+            : `talkativeness ${JSON.stringify(talk)} was made ${valid}: V4 reads a value below 0 as 0 and one above 1 as 1.` });
+      }
+    }
   }
   const dp = data.depth_prompt;
-  if (!isObject(dp)) return;
-  const from = std.depth_prompt !== undefined ? "/extensions/depth_prompt" : "/depth_prompt";
-  const next: JsonObject = { ...dp };
-  if (typeof dp.prompt !== "string") {
-    if (dp.prompt !== undefined && dp.prompt !== null) {
-      keep(data, `${from}/prompt`, dp.prompt);
-      rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt/prompt", before: dp.prompt, after: "", specRef: "§13.3, §5.2",
-        message: "depth_prompt.prompt wasn't text and was replaced by an empty prompt; the original is kept in extensions.ccedit." });
+  if (dp === undefined) return;
+  const dpMoved = std.depth_prompt !== undefined;
+  if (!isObject(dp)) {
+    // Only the card's own can be other than an object here (read31Key drops a moved one).
+    if (extras) {
+      keep(data, "/depth_prompt", dp);
+      delete data.depth_prompt;
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt", before: dp, after: undefined, specRef: "§5.2, §2.3",
+        message: "depth_prompt wasn't an object and was dropped. It is kept in extensions.ccedit." });
     }
+    return;
+  }
+  if (!dpMoved && !extras) {
+    if (dp.prompt === undefined) data.depth_prompt = { ...dp, prompt: "" };
+    return;
+  }
+  const from = dpMoved ? "/extensions/depth_prompt" : "/depth_prompt";
+  const next: JsonObject = { ...dp };
+  if (dp.prompt === undefined) next.prompt = "";
+  else if (typeof dp.prompt !== "string" && extras) {
+    keep(data, `${from}/prompt`, dp.prompt);
+    rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt/prompt", before: dp.prompt, after: "", specRef: "§13.3, §5.2",
+      message: "depth_prompt.prompt wasn't text and was replaced by an empty prompt; the original is kept in extensions.ccedit." });
     next.prompt = "";
   }
   const depth = dp.depth;
@@ -337,7 +418,7 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
       // §5.2: a depth that is not a number is read as the default (4); the key is left out so the default applies.
       keep(data, `${from}/depth`, depth);
       delete next.depth;
-      rec.specLoss(`${base}${from}/depth`, "dropped", "§13.3");
+      if (dpMoved) rec.specLoss(`${base}${from}/depth`, "dropped", "§13.3");
       rec.add({ step: "v31-keys", kind: "loss", path: "/data/depth_prompt/depth", before: depth, after: undefined, specRef: "§13.3, §5.2",
         message: "depth_prompt.depth wasn't a number and was dropped; V4 reads it as the default, 4." });
     } else {
@@ -346,7 +427,7 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
       if (valid !== depth) {
         keep(data, `${from}/depth`, depth);
         next.depth = valid;
-        if (whole !== depth) rec.specLoss(`${base}${from}/depth`, "changed", "§13.3");
+        if (dpMoved && whole !== depth) rec.specLoss(`${base}${from}/depth`, "changed", "§13.3");
         rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/depth_prompt/depth", before: depth, after: valid, specRef: "§13.3, §5.2",
           message: `depth_prompt.depth ${depth} was made ${valid}: V4 rounds it down, and reads a negative one as 0.` });
       }
@@ -411,7 +492,7 @@ function read31Key(key: string, value: Json, data: JsonObject, rec: Recorder, ba
  * to their fields when they are of the right type (else they are dropped, as 3.1 keys of the wrong type); its other
  * keys stay in it, and it is removed only when it ends up empty. A value that is not an object is left as it is.
  * `from` is the value read, when there was one, for the change record. */
-function readLocalizations(data: JsonObject, ext: JsonObject, rec: Recorder, base: string): { language?: string; locales: JsonObject; from?: Json } {
+function readLocalizations(data: JsonObject, ext: JsonObject, rec: Recorder, base: string, extras: boolean): { language?: string; locales: JsonObject; from?: Json } {
   const locales: JsonObject = {};
   const lz = ext.localizations;
   if (!isObject(lz) || !("language" in lz || "locales" in lz)) {
@@ -431,6 +512,9 @@ function readLocalizations(data: JsonObject, ext: JsonObject, rec: Recorder, bas
     const lost: JsonObject = {};
     for (const [tag, found] of Object.entries(read)) {
       if (isObject(found)) own(locales, tag, { ...found });
+      // packages/CHOICES.md, "Step 7, a locale": toV4 copies a locale that is not an object. ccedit's extra: V4 has no
+      // such locale (§6.2), so it is left out and kept, unreported (the base path loses nothing).
+      else if (!extras) own(locales, tag, clone(found));
       else lost[`/data${here}/locales${pointer(tag)}`] = found;
     }
     if (Object.keys(lost).length) {
@@ -453,7 +537,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     rec.add({ step: "nulls-and-types", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "§13.2, §2.3",
       message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
   }
-  const extensionsMissing = ensureExtensions(data, rec);
+  const extensionsMissing = ensureExtensions(data, rec, base);
 
   // 3.1's keys (card_v4.py:286-290): a null one is removed (packages/CHOICES.md, "3.1 keys of the wrong type"), except
   // `localizations`, which §13.3 reads only when it is an object ("`extensions.localizations`"); every other key is
@@ -462,23 +546,24 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   const ext: JsonObject = {};
   for (const [k, v] of Object.entries(extIn)) {
     if (!STANDARD_EXT.has(k) || k === "localizations") own(ext, k, v);
+    else if (k === "asset_info") own(ext, k, v); // its null items keep their places (placeAssetInfo)
     else if (v !== null) own(ext, k, withoutNulls(v));
   }
   data.extensions = ext;
 
-  tidy(data, rec, extensionsMissing ? ["extensions"] : []);
+  tidy(data, rec, extensionsMissing ? ["extensions"] : [], base);
   if (groupLast && data.group_only_greetings !== undefined) {
     // A card read from V1 or V2 gets group_only_greetings from Appendix D; its key sits where V4 defaults put it.
     const groups = data.group_only_greetings;
     delete data.group_only_greetings;
     data.group_only_greetings = groups;
   }
-  keepTopLevel(card, data, rec);
+  keepTopLevel(card, data, rec, "§13.2 step 1", true);
 
   // §13.3: the keys move to their fields. `std` holds the ones that moved, so the original is kept, and a loss
   // pointed, where a value came from.
   const std: JsonObject = {};
-  const { language, locales, from: lzFrom } = readLocalizations(data, ext, rec, base);
+  const { language, locales, from: lzFrom } = readLocalizations(data, ext, rec, base, extras);
   if (lzFrom !== undefined) std.localizations = lzFrom;
   const moveTo = (key: string, value: Json, from = `extensions.${key}`) => {
     const had = data[key];
@@ -520,17 +605,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/extensions", before: std, after: undefined, specRef: "§13.3",
       message: `Version 3.1's keys moved from extensions to their fields: ${Object.keys(std).join(", ")}.` });
   }
-  if (typeof data.talkativeness === "string") {
-    const n = parseNumber(data.talkativeness);
-    if (n === undefined) {
-      // Kept where the value came from: 3.1's extensions key (which wins), or the card's own field.
-      keep(data, std.talkativeness !== undefined ? "/extensions/talkativeness" : "/talkativeness", data.talkativeness);
-      rec.add({ step: "v31-keys", kind: "loss", path: "/data/talkativeness", before: data.talkativeness, after: undefined,
-        specRef: "§13.3", message: `talkativeness ${JSON.stringify(data.talkativeness)} isn't a number and was dropped.` });
-      delete data.talkativeness;
-    } else data.talkativeness = n;
-  }
-  readFieldsValid(data, std, rec, base);
+  readFieldsValid(data, std, rec, base, extras);
 
   // The older forms 3.1 keeps beside its keys (§13.3): read once; the tags stay tags.
   const tags = data.tags as string[];

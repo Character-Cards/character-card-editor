@@ -13,17 +13,8 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
 
 /** Cases that came with the re-vendor to character-card-specs 7344f8e (its E2a round) and that ccedit does not pass
  * yet. Each is also a known difference in cross-check-known.ts; the task that fixes one removes it from both lists.
- * `test.fails` keeps the list strict: an entry that starts to pass fails. */
-const KNOWN_FAILURES = new Set([
-  // V2 (Appendix D): a null group_only_greetings is added as [] without a report.
-  "appd-v2-group-only-null: losses",
-  // Wrong types: each replaced value is reported.
-  "card-wrong-types: losses", "card-wrong-types-lists: losses", "greetings-keep-place-with-locale: losses",
-  // Non-object items: a removed entries item is reported dropped, rule §2.3.
-  "entries-non-object-items: losses", "lorebook-v3-wrong-types: losses",
-  // Step 1: a wrong-typed entry field set to its default is reported dropped, rule §13.4 step 1.
-  "entry-wrong-types: losses", "entry-wrong-types-keys: losses",
-]);
+ * `test.fails` keeps the list strict: an entry that starts to pass fails. (Phase 11 Task 3 fixed the last ones.) */
+const KNOWN_FAILURES = new Set<string>([]);
 const known = (name: string) => (KNOWN_FAILURES.has(name) ? test.fails : test);
 
 describe("spec conversion fixtures (fixtures/spec/convert)", () => {

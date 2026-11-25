@@ -64,7 +64,8 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder, extras: 
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
   const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "", extras);
-  if (wrapped) keepTopLevel(src, data, rec);
+  // packages/CHOICES.md, "Top-level keys": on a lorebook_v3 file each other key is dropped and reported, rule §13.4.
+  if (wrapped) keepTopLevel(src, data, rec, form === "lorebook-v3" ? "§13.4" : undefined, true);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
 }
 

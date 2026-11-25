@@ -104,6 +104,8 @@ describe("losses are kept and recorded", () => {
     // In the order of §13.4's steps: 1, 3, 5.
     expect(losses).toEqual(["lorebook.defaults", "lorebook.position", "lorebook.secondary-keys"]);
     expect(c.rec.sortedSpecLosses()).toEqual([
+      // packages/CHOICES.md, "Step 1": a keys item that isn't text, at its index (phase 11 Task 3).
+      { pointer: "/data/character_book/entries/0/keys/1", kind: "dropped", rule: "§13.4 step 1" },
       { pointer: "/data/character_book/entries/0/position", kind: "dropped", rule: "§13.4 step 3" },
       { pointer: "/data/character_book/entries/0/secondary_keys", kind: "dropped", rule: "§13.4 step 5" },
     ]);
@@ -192,6 +194,10 @@ describe("convertBook", () => {
   test("spec losses point into the source: a bare V2 lorebook's entries sit at /entries", () => {
     const rec = new Recorder();
     convertBook({ entries: ["junk", { id: 1, keys: [], content: "A", position: "x" }] } as JsonObject, rec, "/data", false, "");
-    expect(rec.sortedSpecLosses()).toEqual([{ pointer: "/entries/1/position", kind: "dropped", rule: "§13.4 step 3" }]);
+    // packages/CHOICES.md, "Non-object items": the removed item too, rule §2.3 (phase 11 Task 3).
+    expect(rec.sortedSpecLosses()).toEqual([
+      { pointer: "/entries/0", kind: "dropped", rule: "§2.3" },
+      { pointer: "/entries/1/position", kind: "dropped", rule: "§13.4 step 3" },
+    ]);
   });
 });

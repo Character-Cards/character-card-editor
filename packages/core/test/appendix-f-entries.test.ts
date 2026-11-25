@@ -213,9 +213,12 @@ describe("SillyTavern settings written as numeric text (Appendix F judgements; �
     const plain = liftJson(input, { extras: false });
     expect(entriesOf(applyGuesses(lifted.doc, lifted.report, "reject"))[0]).toStrictEqual(entriesOf(plain.doc)[0]);
   });
-  test("a delay written as text is reported kept by §13.4 step 6 and read by Appendix F, one reading", () => {
+  test("a delay written as text is read by Appendix F; §13.4 step 6 reports only a number as kept", () => {
+    // packages/CHOICES.md, "Step 6, `kept`": `delay` when it is a number above 0 (phase 11 Task 3).
     const lifted = liftJson(card({ content: "lore", extensions: { delay: "2" } }));
     expect(contents(lifted.doc)).toEqual(["@@activate_only_after 2\nlore"]);
-    expect(lifted.report.specLosses).toEqual([{ pointer: "/data/character_book/entries/0/extensions/delay", kind: "kept", rule: "§13.4 step 6" }]);
+    expect(lifted.report.specLosses).toEqual([]);
+    expect(liftJson(card({ content: "lore", extensions: { delay: 2 } })).report.specLosses)
+      .toEqual([{ pointer: "/data/character_book/entries/0/extensions/delay", kind: "kept", rule: "§13.4 step 6" }]);
   });
 });

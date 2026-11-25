@@ -7,7 +7,7 @@ import {
   type RunParts,
 } from "../decorators.ts";
 import { isPatternForm } from "../validate/pattern.ts";
-import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wholeNumber, wordMatchLines } from "./st-settings.ts";
+import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wordMatchLines } from "./st-settings.ts";
 
 export interface EntryContext {
   /** §13.4 step 2's decision for this entry (book.ts): undefined when it keeps its id, else its new id. */
@@ -29,10 +29,12 @@ export const ENTRY_FIELDS = new Set([
   "insertion_order", "priority", "localizations", "extensions",
 ]);
 
-/** secondary_keys read as §13.4 step 5 says: an array of strings, or one string split at commas. */
+/** secondary_keys read as §13.4 step 5 says (packages/CHOICES.md, "Step 5, reading"): from an array its string items,
+ * not trimmed; a string split at every comma, each part trimmed of spaces only; empty keys left out in both forms. Any
+ * other type is an empty list. */
 export function readSecondary(value: Json | undefined): string[] {
-  if (typeof value === "string") return value.split(",").map((k) => k.trim()).filter((k) => k !== "");
-  if (Array.isArray(value)) return value.filter((k): k is string => typeof k === "string" && k.trim() !== "");
+  if (typeof value === "string") return value.split(",").map((k) => k.replace(/^ +| +$/g, "")).filter((k) => k !== "");
+  if (Array.isArray(value)) return value.filter((k): k is string => typeof k === "string" && k !== "");
   return [];
 }
 
@@ -60,6 +62,7 @@ interface Building {
   touched: boolean;
 }
 
+const listedRaw = (v: Json | undefined): Json[] => (Array.isArray(v) ? v : []);
 const has = (lines: readonly string[], ...names: string[]): boolean => lines.some((l) => names.includes(decoratorName(l) ?? ""));
 
 /** The entry's fields read: nulls as absent (§2.3), extensions as an object. */
@@ -90,6 +93,7 @@ function read(entry: JsonObject, ctx: EntryContext): Building {
   const original = typeof e.content === "string" ? e.content : "";
   if (e.content !== undefined && typeof e.content !== "string") {
     keepOriginal(e, "/content", e.content);
+    if (!ctx.fromV4) ctx.rec.specLoss(`${ctx.at}/content`, "dropped", "§13.4 step 1");
     rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/content`, before: e.content, after: "", specRef: "§2.3",
       message: "This entry's content wasn't text and was read as empty." });
   }
@@ -101,15 +105,20 @@ function read(entry: JsonObject, ctx: EntryContext): Building {
 /** Step 1: `use_regex` missing becomes false, `enabled` true, `insertion_order` 0 (and `keys` an empty list, §8.2). A
  * present value of the wrong type is a loss; an absent one is just defaulted. */
 function step1Defaults(b: Building, ctx: EntryContext): void {
-  const { rec, path } = ctx;
-  const { e } = b;
+  const { rec, path, at } = ctx;
+  const { e, src } = b;
   const defaulted: string[] = [];
+  // packages/CHOICES.md, "Step 1": each removed value is reported dropped at its own pointer (not a V4 reader's repair).
+  const lose = (rel: string) => {
+    if (!ctx.fromV4) rec.specLoss(`${at}${rel}`, "dropped", "§13.4 step 1");
+  };
   const wrongType = (field: string, ok: boolean, fallback: Json): void => {
     const v = e[field];
     if (ok) return;
     if (v === undefined) defaulted.push(field);
     else {
       keepOriginal(e, `/${field}`, v);
+      lose(`/${field}`);
       rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/${field}`, before: v, after: fallback, specRef: "§2.3",
         message: `This entry's ${field} had the wrong type and was read as ${JSON.stringify(fallback)}.` });
     }
@@ -123,6 +132,8 @@ function step1Defaults(b: Building, ctx: EntryContext): void {
     const keys = keys0.filter((k): k is string => typeof k === "string");
     if (keys.length !== keys0.length) {
       keepOriginal(e, "/keys", keys0);
+      // At its index in the input, counting the null items (dropped without a report).
+      listedRaw(src.keys).forEach((k, i) => k !== null && typeof k !== "string" && lose(`/keys/${i}`));
       rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/keys`, before: keys0, after: keys, specRef: "§2.3",
         message: "Keys that aren't text were left out of this entry's keys." });
     }
@@ -131,6 +142,7 @@ function step1Defaults(b: Building, ctx: EntryContext): void {
     if (keys0 === undefined) defaulted.push("keys");
     else {
       keepOriginal(e, "/keys", keys0);
+      lose("/keys");
       rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/keys`, before: keys0, after: [], specRef: "§2.3",
         message: "This entry's keys weren't a list and were read as none." });
     }
@@ -178,6 +190,8 @@ function step3Position(b: Building, ctx: EntryContext): void {
   if (!Object.hasOwn(e, "position")) return;
   const position = e.position!;
   delete e.position;
+  // packages/CHOICES.md, "Step 3": a null position is removed without a report.
+  if (position === null) return;
   const places = has(b.author, ...PLACEMENT);
   if ((position === "before_char" || position === "after_char") && !places && b.ext.position !== 4) {
     const line = `@@position ${position}`;
@@ -207,7 +221,7 @@ function step4Regex(b: Building, ctx: EntryContext): void {
   if (src.selective === true) {
     const s = src.secondary_keys;
     if (typeof s === "string") for (const k of readSecondary(s)) counted.push([k, "/secondary_keys"]);
-    else if (Array.isArray(s)) s.forEach((k, i) => typeof k === "string" && k.trim() !== "" && counted.push([k, `/secondary_keys/${i}`]));
+    else if (Array.isArray(s)) s.forEach((k, i) => typeof k === "string" && k !== "" && counted.push([k, `/secondary_keys/${i}`]));
   }
   const isPattern = isPatternForm;
   if (counted.every(([k]) => isPattern(k))) return;
@@ -231,11 +245,12 @@ function step5Secondary(b: Building, ctx: EntryContext): void {
   const raw = src.secondary_keys;
   const keys = readSecondary(raw);
   let dropped = false;
-  const drop = (message: string) => {
+  // packages/CHOICES.md, "Step 5, reports": reported only when the list read is not empty.
+  const drop = (message: string, report = true) => {
     dropped = true;
     keepOriginal(e, "/secondary_keys", raw!);
     if (hadSelective) keepOriginal(e, "/selective", src.selective!);
-    rec.specLoss(`${at}/secondary_keys`, "dropped", "§13.4 step 5");
+    if (report) rec.specLoss(`${at}/secondary_keys`, "dropped", "§13.4 step 5");
     rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: raw!, after: undefined, specRef: "§13.4 step 5", message });
   };
   const nonString = Array.isArray(raw) ? raw.filter((k) => typeof k !== "string") : [];
@@ -264,14 +279,14 @@ function step5Secondary(b: Building, ctx: EntryContext): void {
   } else if (keys.length) {
     drop("The entry's second keys were dropped: V3 ignores them unless selective is true and use_regex is not.");
   } else if (raw !== undefined && raw !== null && typeof raw !== "string" && !Array.isArray(raw)) {
-    drop("The entry's secondary_keys weren't a list or text and were dropped.");
+    drop("The entry's secondary_keys weren't a list or text and were dropped.", false);
   } else if (hadSecondary || hadSelective) {
     rec.add({ step: "lorebook.secondary-keys", kind: "info", path, before: undefined, after: undefined, specRef: "§13.4 step 5",
       message: "The entry's empty secondary_keys and selective fields were removed." });
   }
   if (nonString.length && !dropped) {
+    // Not reported: step 5 reads only the string items ("Step 5, reading").
     keepOriginal(e, "/secondary_keys", nonString);
-    (raw as Json[]).forEach((k, i) => typeof k !== "string" && k !== null && rec.specLoss(`${at}/secondary_keys/${i}`, "dropped", "§13.4 step 5"));
     rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: nonString, after: undefined, specRef: "§13.4 step 5",
       message: "Second keys that aren't text were left out." });
   }
@@ -287,6 +302,10 @@ function step6StSettings(b: Building, ctx: EntryContext): void {
   const keep = (...keys: string[]) => {
     for (const k of keys) {
       if (!Object.hasOwn(ext, k) || ext[k] === null) continue;
+      // packages/CHOICES.md, "Step 6, `kept`": beside the author's placement, depth only when a number, role only
+      // when 0, 1 or 2.
+      if (k === "depth" && typeof ext.depth !== "number") continue;
+      if (k === "role" && ext.role !== 0 && ext.role !== 1 && ext.role !== 2) continue;
       rec.specLoss(`${at}${pointer("extensions", k)}`, "kept", "§13.4 step 6");
       kept.push(k);
     }
@@ -316,8 +335,8 @@ function step6StSettings(b: Building, ctx: EntryContext): void {
   // Appendix F.1 gives these a V4 form; §13.4 leaves them to a converter that follows the appendix.
   if (ext.exclude_recursion === true) keep("exclude_recursion");
   if (ext.prevent_recursion === true) keep("prevent_recursion");
-  // As Appendix F reads it (one reading, so the report and the judgement agree).
-  if ((wholeNumber(ext.delay) ?? 0) > 0) keep("delay");
+  // "Step 6, `kept`": delay when it is a number above 0.
+  if (typeof ext.delay === "number" && ext.delay > 0) keep("delay");
   if (added.length) {
     b.parts.run.push(...added);
     b.touched = true;
@@ -413,6 +432,8 @@ function step7Locales(b: Building, ctx: EntryContext): void {
       after: moved, specRef: "§13.4 step 7", message: "The entry's translations moved out of its extensions." });
   } else if (locales !== null) {
     keepOriginal(e, "/extensions/localizations", locales);
+    // packages/CHOICES.md, "Step 7, the key": one that is not an object is reported dropped.
+    rec.specLoss(`${at}/extensions/localizations`, "dropped", "§13.4 step 7");
     rec.add({ step: "lorebook.entry-locales", kind: "loss", path, before: locales, after: undefined, specRef: "§13.4 step 7",
       message: "The entry's extensions.localizations wasn't an object and was dropped." });
   }
