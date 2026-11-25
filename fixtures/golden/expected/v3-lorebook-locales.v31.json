@@ -14,11 +14,12 @@
             "other": null,
             "localizations": {
               "fr": {
-                "content": "{{char}} voit une tour",
+                "content": "@@depth 1\n\n{{char}} voit une tour",
                 "keys": [
                   "clé"
                 ]
-              }
+              },
+              "de": "bad"
             }
           },
           "use_regex": false,

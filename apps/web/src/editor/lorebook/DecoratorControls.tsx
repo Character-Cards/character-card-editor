@@ -54,6 +54,10 @@ function CommitText({ label, value, onCommit, readOnly, multiline = false, clear
     : <input type="text" {...common} onChange={(e) => change(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void flush(); }} />;
 }
 
+/** A list the user typed: its items as §9.1 reads them (core splitList), without the empty ones a stray comma or a
+ * trailing one gives, so typing "a, b," sets two keys (core keeps empty items when reading a card, CHOICES "Lists"). */
+const typedList = (v: string): string[] => splitList(v).filter((k) => k !== "");
+
 /** The EXCLUSIVE_PAIRS pair holding `name` (word matching, recursion). */
 const pair = (name: KnownDecoratorName): readonly KnownDecoratorName[] => EXCLUSIVE_PAIRS.find((p) => p.includes(name)) ?? [name];
 
@@ -162,7 +166,7 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
       {label}
       <CommitText onError={setEditError} label={label} value={joinList(formLine(run, name)?.args ?? [])}
         readOnly={readOnly || blockedByRaw(name)} placeholder="key, other key"
-        onCommit={(v) => { const keys = splitList(v); return set(name, keys.length ? keys : undefined); }} />
+        onCommit={(v) => { const keys = typedList(v); return set(name, keys.length ? keys : undefined); }} />
       {useRegex && <span className="set-aside"> (set aside: use_regex is on)</span>}{rawHint(name)}
     </label>
   );
@@ -223,13 +227,13 @@ export function DecoratorControls({ id, path, entryId, content, useRegex, readOn
         {conds.map((c, n) => (
           <div className="field-row" key={c.index}>
             <CommitText onError={setEditError} label={`Condition ${n + 1}`} value={joinList(c.keys)} readOnly={readOnly}
-              onCommit={(v) => update((r) => setCondition(r, c.index, splitList(v)), "Edit condition")} />
+              onCommit={(v) => update((r) => setCondition(r, c.index, typedList(v)), "Edit condition")} />
             <button type="button" disabled={readOnly} aria-label={`Remove condition ${n + 1}`}
               onClick={() => void update((r) => setCondition(r, c.index, []), "Remove condition")}>Remove</button>
           </div>
         ))}
         <CommitText onError={setEditError} label="Add condition" value="" clearOnCommit readOnly={readOnly} placeholder="key, other key"
-          onCommit={(v) => update((r) => setCondition(r, undefined, splitList(v)), "Add condition")} />
+          onCommit={(v) => update((r) => setCondition(r, undefined, typedList(v)), "Add condition")} />
       </fieldset>
 
       <fieldset>

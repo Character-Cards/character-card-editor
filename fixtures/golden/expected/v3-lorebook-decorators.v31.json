@@ -44,17 +44,16 @@
         },
         {
           "keys": [],
-          "content": "x",
+          "content": "@@priority 2.5\nx",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
           "insertion_order": 0,
-          "id": 4,
-          "priority": 2.5
+          "id": 4
         },
         {
           "keys": [],
-          "content": "x",
+          "content": "@@priority high\nx",
           "extensions": {},
           "use_regex": false,
           "enabled": true,
@@ -72,7 +71,7 @@
         },
         {
           "keys": [],
-          "content": "@@depth 1\nbody",
+          "content": "@@depth 1   \nbody",
           "extensions": {},
           "use_regex": false,
           "enabled": true,

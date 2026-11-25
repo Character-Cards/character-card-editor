@@ -1,12 +1,12 @@
-import { clone, dictOf, isIdLike, isObject, own, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
+import { clone, deepEqual, dictOf, isIdLike, isObject, own, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
 import { macros } from "../text.ts";
 import {
-  decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList, withoutDecorators,
+  decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList,
   type RunParts,
 } from "../decorators.ts";
-import { splitPattern } from "../validate/pattern.ts";
+import { isPatternForm } from "../validate/pattern.ts";
 import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wholeNumber, wordMatchLines } from "./st-settings.ts";
 
 export interface EntryContext {
@@ -144,6 +144,15 @@ function step1Defaults(b: Building, ctx: EntryContext): void {
 function step2Id(b: Building, ctx: EntryContext): void {
   const { rec, path, at } = ctx;
   const { e } = b;
+  // packages/CHOICES.md, "Step 2, `id`": a number that is not whole is rounded down, not reported (book.ts compares
+  // the rounded id). A V4 card's is a reader's repair, and is left to the id check below.
+  if (!ctx.fromV4 && typeof e.id === "number" && !Number.isInteger(e.id)) {
+    const whole = Math.floor(e.id);
+    keepOriginal(e, "/id", e.id);
+    rec.add({ step: "lorebook.ids", kind: "mechanical", path: `${path}/id`, before: e.id, after: whole, specRef: "§13.4 step 2, §2.3",
+      message: `The entry's id ${e.id} was rounded down to ${whole}; the old value is kept in extensions.ccedit.` });
+    e.id = whole;
+  }
   if (ctx.newId === undefined) return;
   const id = e.id;
   e.id = ctx.newId;
@@ -197,7 +206,7 @@ function step4Regex(b: Building, ctx: EntryContext): void {
     if (typeof s === "string") for (const k of readSecondary(s)) counted.push([k, "/secondary_keys"]);
     else if (Array.isArray(s)) s.forEach((k, i) => typeof k === "string" && k.trim() !== "" && counted.push([k, `/secondary_keys/${i}`]));
   }
-  const isPattern = (k: string) => splitPattern(k) !== undefined;
+  const isPattern = isPatternForm;
   if (counted.every(([k]) => isPattern(k))) return;
   e.use_regex = false;
   keepOriginal(e, "/use_regex", true);
@@ -318,6 +327,10 @@ function step6StSettings(b: Building, ctx: EntryContext): void {
   }
 }
 
+/** The fields of an entry's locale (§8): a null in one is read as absent; the lists lose their null items. */
+const LOCALE_LISTS = new Set(["keys", "additional_keys"]);
+const LOCALE_FIELDS = new Set(["content", "name", "comment", "base_hash", ...LOCALE_LISTS]);
+
 /** Step 7: `extensions.localizations` becomes `localizations`, a locale's `secondary_keys` renamed `additional_keys`;
  * under `selectiveLogic` 1, 2 or 3 those are dropped instead. */
 function step7Locales(b: Building, ctx: EntryContext): void {
@@ -329,39 +342,57 @@ function step7Locales(b: Building, ctx: EntryContext): void {
   delete ext.localizations;
   const logic = b.ext.selectiveLogic;
   const drops = logic === 1 || logic === 2 || logic === 3;
-  if (isObject(locales) && Object.keys(locales).length) {
-    let held: JsonObject = { ...dictOf(e.localizations) };
-    const skipped: string[] = [];
+  if (isObject(locales)) {
+    // packages/CHOICES.md, "Step 7, a locale": a null locale is removed, one that is not an object copied; in a
+    // locale, nulls are removed from the fields V4 gives it (and null items from its key lists), and every other
+    // field is copied as it is. "Step 7, second keys": `secondary_keys` are read as step 5 reads them and follow the
+    // locale's `additional_keys`.
+    const moved: JsonObject = {};
     for (const [tag, found] of Object.entries(locales)) {
+      if (found === null) continue;
       if (!isObject(found)) {
-        skipped.push(tag);
+        own(moved, tag, clone(found));
         continue;
       }
       const loc: JsonObject = {};
       for (const [k, v] of Object.entries(found)) {
-        if (k === "secondary_keys" && drops) {
-          const p = pointer("extensions", "localizations", tag, "secondary_keys");
-          keepOriginal(e, p, v);
-          rec.specLoss(`${at}${p}`, "dropped", "§13.4 step 7");
-          rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: v, after: undefined,
-            specRef: "§13.4 step 7", message: `The ${tag} translation's second keys were dropped: V4 has no place for them under selectiveLogic ${String(logic)}. They are kept in extensions.ccedit.` });
-          continue;
-        }
-        own(loc, k === "secondary_keys" ? "additional_keys" : k, v);
+        if (k === "secondary_keys") continue;
+        if (LOCALE_FIELDS.has(k)) {
+          if (v === null) continue;
+          own(loc, k, LOCALE_LISTS.has(k) && Array.isArray(v) ? v.filter((x) => x !== null).map(clone) : clone(v));
+        } else own(loc, k, clone(v));
       }
-      if (typeof loc.content === "string") loc.content = macros(withoutDecorators(loc.content));
-      held = { ...held, [tag]: loc };
+      const second = found.secondary_keys;
+      if (second !== undefined && second !== null) {
+        const p = pointer("extensions", "localizations", tag, "secondary_keys");
+        const keys = readSecondary(second);
+        if (drops) {
+          keepOriginal(e, p, second);
+          if (keys.length) rec.specLoss(`${at}${p}`, "dropped", "§13.4 step 7");
+          rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: second, after: undefined,
+            specRef: "§13.4 step 7", message: `The ${tag} translation's second keys were dropped: V4 has no place for them under selectiveLogic ${String(logic)}. They are kept in extensions.ccedit.` });
+        } else {
+          const had = loc.additional_keys;
+          if (had !== undefined && !Array.isArray(had)) keepOriginal(e, pointer("extensions", "localizations", tag, "additional_keys"), had);
+          if (!Array.isArray(second) || keys.length !== second.length) keepOriginal(e, p, second);
+          loc.additional_keys = [...(Array.isArray(had) ? had : []), ...keys];
+        }
+      }
+      if (typeof loc.content === "string") loc.content = macros(loc.content);
+      own(moved, tag, loc);
     }
-    e.localizations = withoutNulls(held);
+    // "Step 7, an existing `localizations`": the moved value takes the old one's place; the old one is kept and
+    // reported dropped when the two differ.
+    if (e.localizations !== undefined && !deepEqual(e.localizations, moved)) {
+      keepOriginal(e, "/localizations", e.localizations);
+      rec.specLoss(`${at}/localizations`, "dropped", "§13.4 step 7");
+      rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}/localizations`, before: e.localizations, after: moved,
+        specRef: "§13.4 step 7", message: "The entry's own localizations were replaced by the translations moved out of its extensions. The old value is kept in extensions.ccedit." });
+    }
+    e.localizations = moved;
     rec.add({ step: "lorebook.entry-locales", kind: "mechanical", path: `${path}/localizations`, before: locales,
-      after: e.localizations, specRef: "§13.4 step 7", message: "The entry's translations moved out of its extensions." });
-    if (skipped.length) {
-      const orig = Object.fromEntries(skipped.map((t) => [t, locales[t]!]));
-      keepOriginal(e, "/extensions/localizations", orig);
-      rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}/localizations`, before: orig, after: undefined,
-        specRef: "§13.4 step 7", message: `Translations that weren't objects were dropped: ${skipped.join(", ")}.` });
-    }
-  } else if (!isObject(locales) && locales !== null) {
+      after: moved, specRef: "§13.4 step 7", message: "The entry's translations moved out of its extensions." });
+  } else if (locales !== null) {
     keepOriginal(e, "/extensions/localizations", locales);
     rec.add({ step: "lorebook.entry-locales", kind: "loss", path, before: locales, after: undefined, specRef: "§13.4 step 7",
       message: "The entry's extensions.localizations wasn't an object and was dropped." });
@@ -378,48 +409,70 @@ function step8Run(b: Building, ctx: EntryContext): void {
   }
 }
 
-/** Step 9: RisuAI's `@@end` becomes `@@depth 0` (the later of `@@end` and `@@depth` deciding), and `@@priority N`
- * becomes the entry's `priority`. */
+/** A fallback (`@@@…`) line: it belongs to the decorator line before it (§9.2). */
+const isFallbackLine = (line: string): boolean => line.startsWith("@@@");
+
+/** The run without the line at `i` and the fallback lines that follow it (§9.2); the removed lines are returned. */
+function removeWithFallbacks(run: string[], i: number): string[] {
+  let n = 1;
+  while (i + n < run.length && isFallbackLine(run[i + n]!)) n++;
+  return run.splice(i, n);
+}
+
+/** Step 9 (packages/CHOICES.md, "Step 9, `@@end`" and "Step 9, `@@priority`"): only the first `@@end` and the first
+ * `@@depth` count. With no `@@depth`, the `@@end` line becomes `@@depth 0`; beside one, the later of the two decides,
+ * and the `@@end` line goes with its fallbacks. Every later `@@end` line goes too, and a fallback `@@@end` becomes
+ * `@@@depth 0`. `@@priority N` counts only when N, trimmed of spaces, is a whole number: then every `@@priority` line
+ * goes with its fallbacks and N becomes `priority`; otherwise the lines stay. */
 function step9Risu(b: Building, ctx: EntryContext): void {
   const { rec, path, at } = ctx;
   const { e, src } = b;
-  let run = b.parts.run;
-  const named = (name: string): number[] => run.flatMap((line, i) => (decoratorName(line) === name ? [i] : []));
-  const ends = named("end");
-  if (ends.length) {
-    const depths = named("depth");
-    const lastDepth = depths.at(-1);
-    if (lastDepth === undefined) run = run.map((line) => (decoratorName(line) === "end" ? "@@depth 0" : line));
-    else if (lastDepth > ends.at(-1)!) run = run.filter((_, i) => !ends.includes(i));
-    else run = run.map((line, i) => (i === lastDepth ? "@@depth 0" : line)).filter((_, i) => !ends.includes(i));
-    rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/content`, before: "@@end", after: "@@depth 0",
-      specRef: "§13.4 step 9", message: "RisuAI's @@end became @@depth 0 (the later of @@end and @@depth decides)." });
-    b.touched = true;
-  }
-  const priorities = named("priority");
-  if (priorities.length) {
-    const lines = priorities.map((i) => run[i]!);
-    const value = (decoratorValue(lines[0]!) ?? "").trim();
-    if (/^-?\d+(?:\.\d+)?$/.test(value)) {
-      const had = e.priority;
-      e.priority = Number(value);
-      if (had !== undefined && had !== e.priority) {
-        keepOriginal(e, "/priority", had);
-        rec.specLoss(`${at}/priority`, "dropped", "§13.4 step 9");
-        rec.add({ step: "lorebook.risu-decorators", kind: "loss", path: `${path}/priority`, before: src.priority ?? had, after: e.priority,
-          specRef: "§13.4 step 9", message: "The entry's priority was replaced by its @@priority line's. The old value is kept in extensions.ccedit." });
-      }
-      rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/priority`, before: lines[0]!,
-        after: e.priority, specRef: "§13.4 step 9", message: "RisuAI's @@priority became the entry's priority." });
-    } else {
-      keepOriginal(e, "/content", lines);
-      rec.add({ step: "lorebook.risu-decorators", kind: "loss", path: `${path}/content`, before: lines, after: undefined,
-        specRef: "§13.4 step 9", message: "An @@priority line without a number was removed." });
+  const run = b.parts.run;
+  const firstOf = (name: string): number => run.findIndex((line) => decoratorName(line) === name);
+  const removed: string[] = [];
+  const end = firstOf("end");
+  if (end >= 0) {
+    const depth = firstOf("depth");
+    if (depth < 0) run[end] = "@@depth 0";
+    else {
+      if (end > depth) run[depth] = "@@depth 0";
+      removed.push(...removeWithFallbacks(run, end));
     }
-    run = run.filter((_, i) => !priorities.includes(i));
+    for (let i = firstOf("end"); i >= 0; i = firstOf("end")) removed.push(...removeWithFallbacks(run, i));
+  }
+  let fallbackEnd = false;
+  run.forEach((line, i) => {
+    const m = /^(@@@+)end(?: .*)?$/s.exec(line);
+    if (!m) return;
+    run[i] = `${m[1]!}depth 0`;
+    removed.push(line);
+    fallbackEnd = true;
+  });
+  if (end >= 0 || fallbackEnd) {
+    if (removed.length) keepOriginal(e, "/content", src.content ?? b.original);
+    rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/content`, before: "@@end", after: "@@depth 0",
+      specRef: "§13.4 step 9", message: "RisuAI's @@end became @@depth 0 (the later of the first @@end and the first @@depth decides)." });
     b.touched = true;
   }
-  b.parts.run = run;
+  const pri = firstOf("priority");
+  const value = pri >= 0 ? (decoratorValue(run[pri]!) ?? "").replace(/^ +| +$/g, "") : "";
+  if (pri >= 0 && /^-?\d+$/.test(value)) {
+    const line = run[pri]!;
+    const had = e.priority;
+    e.priority = Number(value);
+    if (had !== undefined && !deepEqual(had, e.priority)) {
+      keepOriginal(e, "/priority", had);
+      rec.specLoss(`${at}/priority`, "dropped", "§13.4 step 9");
+      rec.add({ step: "lorebook.risu-decorators", kind: "loss", path: `${path}/priority`, before: src.priority ?? had, after: e.priority,
+        specRef: "§13.4 step 9", message: "The entry's priority was replaced by its @@priority line's. The old value is kept in extensions.ccedit." });
+    }
+    const lines: string[] = [];
+    for (let i = firstOf("priority"); i >= 0; i = firstOf("priority")) lines.push(...removeWithFallbacks(run, i));
+    if (lines.length > 1) keepOriginal(e, "/content", src.content ?? b.original);
+    rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/priority`, before: line,
+      after: e.priority, specRef: "§13.4 step 9", message: "RisuAI's @@priority became the entry's priority." });
+    b.touched = true;
+  }
 }
 
 /** §13.4: one lorebook entry converted, step by step in the spec's order, recording what each step changes. On a V4

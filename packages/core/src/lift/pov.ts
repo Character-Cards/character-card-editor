@@ -1,5 +1,4 @@
-import { isObject, own, string, type Json, type JsonObject } from "../json.ts";
-import { languageTag } from "../text.ts";
+import { isObject, own, type Json, type JsonObject } from "../json.ts";
 
 const POV_TAGS: readonly (readonly [string, string])[] = [["female pov", "female"], ["male pov", "male"]];
 const POV_ANY = "any pov";
@@ -26,16 +25,18 @@ export function readPov(tags: readonly string[], pov: Json | undefined): JsonObj
   return { ...(current ?? {}), genders };
 }
 
-/** lifted_notes (§13.2 step 4): locales from a creator_notes_multilingual map, and the text for the card's own
- * language (`ownLang`, a primary subtag; "" for none). */
-export function liftedNotes(notes: JsonObject, ownLang: string): { locales: JsonObject; shown: string | undefined } {
+/** lifted_notes (§13.2 step 4; packages/CHOICES.md, "`creator_notes_multilingual`"): locales from a
+ * creator_notes_multilingual map, each key as it is, and the text for the card's own language (`ownLang`, the primary
+ * subtag of the card's `language`; undefined when it has none). The key equal to that subtag, compared without regard
+ * to case, gives the text shown; any other key whose value is a string that isn't empty makes a locale. */
+export function liftedNotes(notes: JsonObject, ownLang: string | undefined): { locales: JsonObject; shown: string | undefined } {
   const locales: JsonObject = {};
   let shown: string | undefined;
-  for (const [code, text] of Object.entries(notes)) {
-    const tag = languageTag(code);
-    if (!tag || !string(text)) continue;
-    if (ownLang && tag.toLowerCase() === ownLang.toLowerCase()) shown = string(text);
-    else own(locales, tag, { creator_notes: text });
+  const primary = ownLang?.toLowerCase();
+  for (const [tag, text] of Object.entries(notes)) {
+    if (typeof text !== "string") continue;
+    if (primary !== undefined && tag.toLowerCase() === primary) shown = text;
+    else if (text !== "") own(locales, tag, { creator_notes: text });
   }
   return { locales, shown };
 }

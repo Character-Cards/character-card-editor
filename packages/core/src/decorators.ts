@@ -21,18 +21,35 @@ export interface RunParts {
   body: string | null;
 }
 
+/** A run line as §13.4 step 8 writes it (packages/CHOICES.md, "Content"): its final `\r` removed, then `@@name` and,
+ * when there is one, a space and the value (the name ends at the first space, so `@@depth ` is `@@depth`). */
+function runLine(raw: string): string {
+  const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+  let at = 0;
+  while (line[at] === "@") at++;
+  const body = line.slice(at);
+  const space = body.indexOf(" ");
+  if (space < 0) return line;
+  const value = body.slice(space + 1);
+  return `${"@".repeat(at)}${body.slice(0, space)}${value === "" ? "" : ` ${value}`}`;
+}
+
+/** A line §13.4 step 8 counts as empty: exactly empty once a final `\r` is removed. A line of spaces is text. */
+const emptyLine = (l: string): boolean => l === "" || l === "\r";
+
 /** §13.4 step 8 (V3 reading): the lines starting with `@@` before the first other line that isn't empty, each with
- * trailing whitespace removed; empty lines before and between them are dropped, and what follows the last of them is
- * kept as it was. Without such lines the whole content is the body. */
+ * its final `\r` removed; empty lines before and between them are dropped, and what follows the line end of the last
+ * of them is kept as it was (null when nothing does). Without such lines the whole content is the body. */
 export function gatherV3(content: string): RunParts {
   const lines = content.split("\n");
-  const first = lines.findIndex((l) => l.trim() !== "" && !l.startsWith("@@"));
+  const first = lines.findIndex((l) => !emptyLine(l) && !l.startsWith("@@"));
   const end = first < 0 ? lines.length : first;
   let last = -1;
   for (let i = 0; i < end; i++) if (lines[i]!.startsWith("@@")) last = i;
   if (last < 0) return { run: [], body: content === "" ? null : content };
-  const run = lines.slice(0, end).filter((l) => l.startsWith("@@")).map((l) => l.replace(/\s+$/u, ""));
-  return { run, body: last + 1 < lines.length ? lines.slice(last + 1).join("\n") : null };
+  const run = lines.slice(0, end).filter((l) => l.startsWith("@@")).map(runLine);
+  const body = lines.slice(last + 1).join("\n");
+  return { run, body: last + 1 < lines.length && body !== "" ? body : null };
 }
 
 /** The unbroken run of `@@` lines at the very start of a V4 content, and exactly what follows it (as gatherV3). */
@@ -69,23 +86,28 @@ export function withoutDecorators(text: string): string {
   return lines.join("\n");
 }
 
-/** A list value (§9.1): `\,` is a comma inside an item, `\\` a backslash; spaces around items are not part of them. */
+/** A list value (§9.1; packages/CHOICES.md, "Decorators: Lists"): split at each `,` not written `\,`, each item
+ * trimmed of spaces only (not tabs); `\,` is a comma inside an item, `\\` a backslash, any other backslash stays. An
+ * empty value, or one of spaces only, is an empty list; empty items are kept, so a trailing comma gives a final
+ * empty item. */
 export function splitList(value: string): string[] {
+  if (/^ *$/.test(value)) return [];
   const items: string[] = [];
-  let cur = "";
+  let raw = "";
+  const flush = () => {
+    items.push(raw.replace(/^ +| +$/g, "").replace(/\\([,\\])/g, "$1"));
+    raw = "";
+  };
   for (let i = 0; i < value.length; i++) {
     const c = value[i]!;
-    const next = value[i + 1];
-    if (c === "\\" && (next === "," || next === "\\")) {
-      cur += next;
+    if (c === "\\" && (value[i + 1] === "," || value[i + 1] === "\\")) {
+      raw += c + value[i + 1]!;
       i++;
-    } else if (c === ",") {
-      items.push(cur.trim());
-      cur = "";
-    } else cur += c;
+    } else if (c === ",") flush();
+    else raw += c;
   }
-  items.push(cur.trim());
-  return items.filter((s) => s !== "");
+  flush();
+  return items;
 }
 
 export const escapeItem = (item: string): string => item.replace(/\\/g, "\\\\").replace(/,/g, "\\,");

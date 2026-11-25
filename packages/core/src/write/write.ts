@@ -3,7 +3,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
-import { isPng, readChunks, textChunk, textKeyword, writeChunks } from "../container/png.ts";
+import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
@@ -89,8 +89,12 @@ function leftOut(binaries: Binaries, carried: Carried, format: OutputFormat, rec
   }
 }
 
-/** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). */
-function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): void {
+/** An asset written as a data: URI: its index in `data.assets`, the embedded URI it had and the file. */
+interface Inlined { index: number; uri: string; file: Uint8Array }
+
+/** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). Returns the assets inlined. */
+function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): Inlined[] {
+  const inlined: Inlined[] = [];
   assetsOf(doc).forEach(({ asset, index: i }) => {
     if (typeof asset.uri !== "string" || !asset.uri.startsWith(EMBEDDED)) return;
     const file = binaries.assets[asset.uri];
@@ -100,11 +104,13 @@ function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carrie
       return;
     }
     carried.add(asset.uri);
+    inlined.push({ index: i, uri: asset.uri, file });
     const uri = `data:${mediaType(asset.ext)};base64,${file.toBase64()}`;
     rec.add({ step: "write.assets", kind: "info", path, before: asset.uri, after: "data:…", specRef: "§7.2",
       message: `Asset ${JSON.stringify(asset.name)} is written as a data: URI, since this format can't hold files.` });
     asset.uri = uri;
   });
+  return inlined;
 }
 
 function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): Uint8Array {
@@ -158,7 +164,7 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 }
 
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
-function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Record<string, Uint8Array> } {
+function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Record<string, Uint8Array>; inlined?: Inlined[] } {
   const doc = clone(source);
   if (options.provenance) withProvenance(doc, options.provenance);
   if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
@@ -172,9 +178,9 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
 
   if (format === "png") {
     const image = pngImage(doc, binaries, rec, carried);
-    inlineAssets(doc, binaries, rec, carried);
+    const inlined = inlineAssets(doc, binaries, rec, carried);
     leftOut(binaries, carried, format, rec);
-    return { doc, image };
+    return { doc, image, inlined };
   }
 
   const files: Record<string, Uint8Array> = {};
@@ -213,8 +219,45 @@ export interface CardPlan {
   down?: ReturnType<typeof v4AsV3>;
   image?: Uint8Array;
   files?: Record<string, Uint8Array>;
+  /** PNG with a V3.1 companion: the `chara-ext-asset_:{path}` chunks its `__asset:{path}` URIs name. */
+  assetChunks?: PngChunk[];
   /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
   changes: Change[];
+}
+
+const ASSET_CHUNK = "chara-ext-asset_:";
+/** A tEXt keyword a PNG can hold (PNG §11.3.4.2): 1 to 79 printable Latin-1 characters, no space at either end and
+ * no two spaces in a row. */
+const isKeyword = (k: string): boolean =>
+  k.length >= 1 && k.length <= 79 && /^[\x20-\x7e\xa1-\xff]+$/.test(k) && !/^ | $|  /.test(k);
+
+/**
+ * packages/CHOICES.md, "PNG chunk": `chara-ext-asset_` chunks belong to a V2 or V3 card, whose `__asset:` URIs point
+ * at them; a V4 file never has them (§4.2). So in a PNG with a V3.1 companion, each embedded asset the V4 card writes
+ * as a data: URI is, in the companion, `__asset:{path}`, its file a `chara-ext-asset_:{path}` chunk (`{path}` the
+ * part of the URI after `embeded://`). An asset whose chunk keyword a PNG can't hold keeps its data: URI.
+ */
+function companionAssetChunks(doc: JsonObject, down: JsonObject, inlined: readonly Inlined[], rec: Recorder): PngChunk[] {
+  const v4Assets = isObject(doc.data) && Array.isArray(doc.data.assets) ? doc.data.assets : [];
+  const v3Assets = isObject(down.data) && Array.isArray(down.data.assets) ? down.data.assets : [];
+  const chunks = new Map<string, { uri: string; chunk: PngChunk }>();
+  for (const { index, uri, file } of inlined) {
+    const v4 = v4Assets[index];
+    const v3 = v3Assets[index];
+    if (!isObject(v4) || !isObject(v3) || v3.uri !== v4.uri) continue;
+    const full = uri.slice(EMBEDDED.length);
+    // The name a chunk read into ccedit had (lift puts it at assets/{type}/{folder}/{name}), when no other file takes it.
+    const short = /^assets\/[^/]+\/[^/]+\/(.+)$/.exec(full)?.[1];
+    const free = (path: string) => isKeyword(`${ASSET_CHUNK}${path}`) && (chunks.get(`${ASSET_CHUNK}${path}`)?.uri ?? uri) === uri;
+    const path = short !== undefined && free(short) ? short : free(full) ? full : undefined;
+    if (path === undefined) continue;
+    const keyword = `${ASSET_CHUNK}${path}`;
+    if (!chunks.has(keyword)) chunks.set(keyword, { uri, chunk: textChunk(keyword, file.toBase64()) });
+    v3.uri = `__asset:${path}`;
+    rec.add({ step: "write.assets", kind: "info", path: `/data/assets/${index}/uri`, before: uri, after: v3.uri, specRef: "§4.2",
+      message: `In the V3.1 companion, asset ${JSON.stringify(v3.name)} points at a ${keyword} chunk, as V3 cards in a PNG do.` });
+  }
+  return [...chunks.values()].map((c) => c.chunk);
 }
 
 /** writeCard without encoding: the laid-out document, the V3.1 document and every change it would record. The same
@@ -223,9 +266,14 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
-  const { doc, image, files } = layout(source, binaries, format, options, rec);
+  const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
   const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep" });
-  return { doc, ...(down ? { down } : {}), ...(image ? { image } : {}), ...(files ? { files } : {}), changes: [...rec.changes, ...(down?.changes ?? [])] };
+  const after = new Recorder();
+  const assetChunks = down && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, after) : [];
+  return {
+    doc, ...(down ? { down } : {}), ...(image ? { image } : {}), ...(files ? { files } : {}), ...(assetChunks.length ? { assetChunks } : {}),
+    changes: [...rec.changes, ...(down?.changes ?? []), ...after.changes],
+  };
 }
 
 /**
@@ -235,7 +283,7 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
  * every target. The document passed in is not changed.
  */
 export function writeCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): Written {
-  const { doc, down, image, files, changes } = planCard(source, binaries, format, options);
+  const { doc, down, image, files, assetChunks, changes } = planCard(source, binaries, format, options);
   const v4 = options.target !== "v31";
 
   if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
@@ -246,6 +294,7 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
     const cards = [
       ...(v4 ? [textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64())] : []),
       ...(down ? [textChunk("ccv3", encoder.encode(JSON.stringify(down.doc)).toBase64())] : []),
+      ...(assetChunks ?? []),
     ];
     const end = chunks.findIndex((c) => c.type === "IEND");
     chunks.splice(end < 0 ? chunks.length : end, 0, ...cards);

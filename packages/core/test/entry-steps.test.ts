@@ -197,7 +197,8 @@ describe("§13.4 lorebook entries, step by step (base path)", () => {
       "@@depth 2\n@@role user\n\nText.\n@@not_a_decorator stays.",
       "@@scan_depth 3\n@@position after_char\nText.",
       "@@position before_char\nText first.\n@@depth 2",
-      "@@depth 1\n",
+      // A run that ends with a line end is written without it (packages/CHOICES.md, "Decorators: Writing").
+      "@@depth 1",
       "@@depth 1",
       "@@position after_char",
     ]);

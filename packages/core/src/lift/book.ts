@@ -1,4 +1,4 @@
-import { clone, dictOf, isObject, listed, own, withoutNulls, type JsonObject } from "../json.ts";
+import { clone, dictOf, isObject, listed, own, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { entryIds, v4Entry } from "./entry.ts";
 
@@ -32,7 +32,9 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/entries`, before: dropped, after: undefined, specRef: "§8.2",
       message: `${dropped.length} lorebook entries weren't objects and were left out.` });
   }
-  const ids = entryIds(rows.map(({ e, place }) => ({ id: e.id, place })));
+  // §13.4 step 2 (packages/CHOICES.md, "Step 2, `id`"): a number that is not whole counts as its whole part.
+  const idOf = (id: Json | undefined) => (!fromV4 && typeof id === "number" && !Number.isInteger(id) ? Math.floor(id) : id);
+  const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })));
   book.entries = rows.map(({ e, place }, i) =>
     v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4 }));
   for (const key of BOOK_FIELDS) {

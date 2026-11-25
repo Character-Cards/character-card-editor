@@ -162,13 +162,15 @@ describe("unknown data survives (F10)", () => {
     expect(((data.extensions as JsonObject).ccedit as JsonObject).original).toEqual({
       "/data/extensions/localizations/language": 5,
       "/data/extensions/localizations/locales/xx": "bad",
-      "/data/extensions/localizations/other": [1],
     });
+    // Phase 11 (packages/CHOICES.md, "`extensions.localizations`"): its other keys stay in it.
+    expect((data.extensions as JsonObject).localizations).toEqual({ other: [1] });
     expect(report.changes.some((c) => c.kind === "loss" && c.step === "v31-keys")).toBe(true);
   });
   test("localizations that is not an object", () => {
+    // Phase 11 (packages/CHOICES.md, "`extensions.localizations`"): §13.3 reads only an object; another value stays.
     const { doc } = liftJson({ spec: "chara_card_v3", data: { name: "N", extensions: { localizations: "x" } } });
-    expect(((doc.data as JsonObject).extensions as JsonObject).ccedit).toEqual({ original: { "/data/extensions/localizations": "x" } });
+    expect((doc.data as JsonObject).extensions).toEqual({ localizations: "x" });
   });
   test("a V4 card's non-object localizations replaced by notes is kept", () => {
     const { doc } = liftJson({ spec: "chara_card_v4", data: { name: "N", localizations: "x", creator_notes_multilingual: { en: "Hi" } } });
@@ -191,8 +193,8 @@ describe("fix round 1", () => {
     expect(report.changes.some((c) => c.kind === "info" && c.step === "unknown-keys")).toBe(true);
   });
   test("an extension value replacing a data value keeps the data value", () => {
-    const { doc, report } = liftJson({ spec: "chara_card_v3", data: { name: "N", rating: "adult", extensions: { rating: "teen" } } });
-    expect((doc.data as JsonObject).rating).toBe("teen");
+    const { doc, report } = liftJson({ spec: "chara_card_v3", data: { name: "N", rating: "adult", extensions: { rating: "mature" } } });
+    expect((doc.data as JsonObject).rating).toBe("mature");
     expect(originals(doc)).toEqual({ original: { "/data/rating": "adult" } });
     expect(report.changes.some((c) => c.kind === "loss" && c.path === "/data/rating")).toBe(true);
   });

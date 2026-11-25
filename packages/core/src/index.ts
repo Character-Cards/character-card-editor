@@ -30,7 +30,7 @@ export {
   authoredProvenance, checkTarget, defaultTarget, planCard, provenanceOf, writeCard, writeV4,
   type CardPlan, type OutputFormat, type Provenance, type Target, type WriteCardOptions, type Written, type WriteOptions,
 } from "./write/write.ts";
-export { splitPattern, patternProblem } from "./validate/pattern.ts";
+export { splitPattern, patternProblem, isPatternForm } from "./validate/pattern.ts";
 export { entryBaseText, entryBaseHash, baseField, cardBaseHash } from "./base-hash.ts";
 export {
   FOLDER_META, FolderError, folderDigest, packFolder, unpackCard,

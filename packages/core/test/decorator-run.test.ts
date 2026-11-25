@@ -53,7 +53,9 @@ describe("parseRun (V4 §9.1, §9.2)", () => {
   });
   test("a known decorator's value is kept as written (no trimming) except list items", () => {
     expect(parseRun("@@depth  2 ").lines[0]!.args).toEqual([" 2 "]);
-    expect(parseRun("@@exclude_keys  a , b ,").lines[0]!.args).toEqual(["a", "b"]);
+    // packages/CHOICES.md, "Decorators: Lists": items trimmed of spaces only; a trailing comma gives a final empty item.
+    expect(parseRun("@@exclude_keys  a , b ,").lines[0]!.args).toEqual(["a", "b", ""]);
+    expect(parseRun("@@exclude_keys \ta,   ").lines[0]!.args).toEqual(["\ta", ""]);
   });
 });
 

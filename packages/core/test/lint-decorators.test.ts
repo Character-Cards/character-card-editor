@@ -80,7 +80,7 @@ describe("decorator-unescaped-comma (warning, §9.1)", () => {
     expect(contentOf(fixed)).toBe(
       "@@additional_keys castle🐉,, keep ,the old\\, ruined tower , a\\\\b,x\\,y\r\n@@@exclude_keys  moat ,the old\\, ruined tower\r\n\r\nText");
     const run = parseRun(contentOf(fixed) as string);
-    expect(run.lines[0]!.args).toEqual(["castle🐉", "keep", "the old, ruined tower", "a\\b", "x,y"]);
+    expect(run.lines[0]!.args).toEqual(["castle🐉", "", "keep", "the old, ruined tower", "a\\b", "x,y"]);
     expect(run.lines[0]!.fallbacks[0]!.args).toEqual(["moat", "the old, ruined tower"]);
   });
   test("quick fix of a regex item", () => {

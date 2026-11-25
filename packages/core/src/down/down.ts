@@ -96,7 +96,13 @@ class Down {
       if (!isObject(entry.localizations)) return;
       const out: JsonObject = {};
       for (const [tag, found] of Object.entries(entry.localizations)) {
-        const loc = { ...dictOf(found) };
+        // A translation that is not an object (§13.4 step 7 copies one, packages/CHOICES.md "Step 7, a locale") goes
+        // back as it is.
+        if (!isObject(found)) {
+          put(out, tag, found);
+          continue;
+        }
+        const loc = { ...found };
         const where = `${here}/localizations${pointer(tag)}`;
         if (Object.hasOwn(loc, "additional_keys")) {
           this.noPlace(`${where}/additional_keys`, loc.additional_keys!, "A translation's additional_keys");

@@ -71,6 +71,13 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
  * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
 function v2AsV3(card: JsonObject, rec: Recorder): JsonObject {
   const data = clone(dictOf(card.data));
+  if (card.data !== undefined && !isObject(card.data)) {
+    // packages/CHOICES.md, "`data` not an object": read as {}, the value reported dropped (Appendix D).
+    keepOriginal(data, "/data", clone(card.data));
+    rec.specLoss("/data", "dropped", "Appendix D");
+    rec.add({ step: "v2-to-v3", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "App. D, §2.3",
+      message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
+  }
   const had = data.group_only_greetings;
   const added = !Array.isArray(had);
   if (added) {
@@ -199,9 +206,11 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[]): void {
   for (const key of LIST_DEFAULTS) {
     const v = data[key];
     if (Array.isArray(v)) {
-      const kept = v.filter((x) => typeof x === "string");
+      // packages/CHOICES.md, "Wrong types": in `tags` only the strings stay; in the greeting lists an item that is not
+      // a string becomes "", so it keeps its place (a locale's greetings follow these by index, §6.2).
+      const kept = key === "tags" ? v.filter((x) => typeof x === "string") : v.map((x) => (typeof x === "string" ? x : ""));
       data[key] = kept;
-      if (kept.length !== v.length) wrong(key, v);
+      if (!deepEqual(kept, v)) wrong(key, v);
       continue;
     }
     data[key] = [];
@@ -226,7 +235,7 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
     return;
   }
   if (isObject(notes) && Object.keys(locales).length === 0) {
-    const ownLang = (typeof data.language === "string" ? data.language : "").split("-")[0]!;
+    const ownLang = typeof data.language === "string" ? data.language.split("-")[0] : undefined;
     const lifted = liftedNotes(notes, ownLang);
     Object.assign(locales, lifted.locales);
     if (lifted.shown !== undefined && lifted.shown !== data.creator_notes) {
@@ -343,31 +352,79 @@ function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base 
   }
 }
 
-/** F10: what of 3.1's `extensions.localizations` the card's fields can't hold is kept, by source pointer. */
-function keepUnreadLocalizations(data: JsonObject, raw: Json | undefined, rec: Recorder): JsonObject {
-  const here = pointer("data", "extensions", "localizations");
-  const lost: JsonObject = {};
-  const drop = (at: string, value: Json) => {
-    keepOriginal(data, at, value);
-    lost[at] = value;
+/** §13.3 (packages/CHOICES.md, "3.1 keys of the wrong type"): a 3.1 key of the wrong type is read as absent. It is
+ * kept under extensions.ccedit.original at its source pointer and reported dropped, rule §13.3. `rel` is the key's
+ * pointer inside `data`. */
+function drop31(data: JsonObject, rel: string, value: Json, rec: Recorder, base: string, why: string): void {
+  keep(data, rel, value);
+  rec.specLoss(`${base}${rel}`, "dropped", "§13.3");
+  rec.add({ step: "v31-keys", kind: "loss", path: `/data${rel}`, before: value, after: undefined, specRef: "§13.3, §2.3",
+    message: `${rel.slice(1).replaceAll("/", ".")} ${why} and was dropped. It is kept in extensions.ccedit.` });
+}
+
+const RATINGS = new Set(["general", "mature", "adult"]);
+
+/** A 3.1 key of `extensions` as its V4 field reads it (§13.3, §2.3), or undefined when it is of the wrong type (then
+ * dropped and reported). The values are those of the copy, whose nulls are already removed. */
+function read31Key(key: string, value: Json, data: JsonObject, rec: Recorder, base: string): Json | undefined {
+  const wrong = (why: string, rel = `/extensions/${key}`, v: Json = value) => {
+    drop31(data, rel, v, rec, base, why);
+    return undefined;
   };
-  if (raw !== undefined && !isObject(raw)) {
-    drop(here, raw);
-  } else if (isObject(raw)) {
-    for (const [k, v] of Object.entries(raw)) {
-      if (k === "language") {
-        if (!(typeof v === "string" && v.trim())) drop(`${here}/language`, v);
-      } else if (k === "locales") {
-        if (!isObject(v)) drop(`${here}/locales`, v);
-        else for (const [tag, found] of Object.entries(v)) if (!isObject(found)) drop(`${here}/locales${pointer(tag)}`, found);
-      } else drop(`${here}${pointer(k)}`, v);
+  switch (key) {
+    case "narration": case "depth_prompt": case "license":
+      return isObject(value) ? value : wrong("wasn't an object");
+    case "user_pov": {
+      if (!isObject(value)) return wrong("wasn't an object");
+      if (value.genders === undefined || Array.isArray(value.genders)) return value;
+      const { genders, ...rest } = value;
+      wrong("wasn't a list", "/extensions/user_pov/genders", genders!);
+      return rest;
     }
+    case "rating":
+      return typeof value === "string" && RATINGS.has(value) ? value : wrong("wasn't general, mature or adult");
+    case "talkativeness": {
+      const n = typeof value === "number" ? value : typeof value === "string" ? parseNumber(value) : undefined;
+      return n !== undefined && Number.isFinite(n) ? n : wrong("wasn't a number");
+    }
+    default:
+      return value;
   }
-  if (Object.keys(lost).length) {
-    rec.add({ step: "v31-keys", kind: "loss", path: "/data/localizations", before: lost, after: undefined, specRef: "§13.3",
-      message: "Parts of extensions.localizations that the card's fields can't hold were dropped." });
+}
+
+/** §13.3, `extensions.localizations` (packages/CHOICES.md, "`extensions.localizations`"): `language` and `locales` move
+ * to their fields when they are of the right type (else they are dropped, as 3.1 keys of the wrong type); its other
+ * keys stay in it, and it is removed only when it ends up empty. A value that is not an object is left as it is.
+ * `from` is the value read, when there was one, for the change record. */
+function readLocalizations(data: JsonObject, ext: JsonObject, rec: Recorder, base: string): { language?: string; locales: JsonObject; from?: Json } {
+  const locales: JsonObject = {};
+  const lz = ext.localizations;
+  if (!isObject(lz) || !("language" in lz || "locales" in lz)) {
+    if (isObject(lz) && Object.keys(lz).length === 0) delete ext.localizations;
+    return { locales };
   }
-  return dictOf(raw);
+  const here = "/extensions/localizations";
+  const { language: lang, locales: raw, ...rest } = lz;
+  if (Object.keys(rest).length) ext.localizations = rest;
+  else delete ext.localizations;
+  let language: string | undefined;
+  if (typeof lang === "string") language = lang;
+  else if (lang !== undefined && lang !== null) drop31(data, `${here}/language`, lang, rec, base, "wasn't text");
+  if (isObject(raw)) {
+    // The locales as V4 reads them (§2.3): nulls removed, the greetings' null items "" (they follow by index).
+    const read = withoutNulls(indexedNulls(raw)!) as JsonObject;
+    const lost: JsonObject = {};
+    for (const [tag, found] of Object.entries(read)) {
+      if (isObject(found)) own(locales, tag, { ...found });
+      else lost[`/data${here}/locales${pointer(tag)}`] = found;
+    }
+    if (Object.keys(lost).length) {
+      for (const [at, v] of Object.entries(lost)) keepOriginal(data, at, v);
+      rec.add({ step: "v31-keys", kind: "loss", path: "/data/localizations", before: lost, after: undefined, specRef: "§13.3",
+        message: "Locales that weren't objects were dropped. They are kept in extensions.ccedit." });
+    }
+  } else if (raw !== undefined && raw !== null) drop31(data, `${here}/locales`, raw, rec, base, "wasn't an object");
+  return { ...(language !== undefined ? { language } : {}), locales, from: lz };
 }
 
 /** v3_as_v4 (card_v4.py:278-357): a V3 card (with 3.1's keys) as Card V4, recording each change. */
@@ -375,18 +432,22 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   rec.add({ step: "label", kind: "mechanical", path: "/spec", before: card.spec ?? null, after: "chara_card_v4", specRef: "§13.2 step 1",
     message: "The card is labelled chara_card_v4, spec_version 4.0." });
   const data = copyData(dictOf(card.data), rec, base);
+  if (card.data !== undefined && !isObject(card.data)) {
+    // packages/CHOICES.md, "`data` not an object": read as {}, so the required fields get their defaults.
+    keep(data, "", clone(card.data));
+    rec.add({ step: "nulls-and-types", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "§13.2, §2.3",
+      message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
+  }
   const extensionsMissing = ensureExtensions(data, rec);
 
-  // 3.1's keys (card_v4.py:286-290): their nulls removed; every other key copied as it is.
+  // 3.1's keys (card_v4.py:286-290): a null one is removed (packages/CHOICES.md, "3.1 keys of the wrong type"), except
+  // `localizations`, which §13.3 reads only when it is an object ("`extensions.localizations`"); every other key is
+  // copied as it is.
   const extIn = data.extensions as JsonObject;
   const ext: JsonObject = {};
   for (const [k, v] of Object.entries(extIn)) {
-    if (!STANDARD_EXT.has(k)) {
-      own(ext, k, v);
-      continue;
-    }
-    const val: Json = k === "localizations" && isObject(v) ? { ...v, locales: indexedNulls(v.locales) ?? null } : v;
-    if (val !== null) own(ext, k, withoutNulls(val));
+    if (!STANDARD_EXT.has(k) || k === "localizations") own(ext, k, v);
+    else if (v !== null) own(ext, k, withoutNulls(v));
   }
   data.extensions = ext;
 
@@ -399,25 +460,31 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   }
   keepTopLevel(card, data, rec);
 
-  // §13.3: the keys move to their fields.
-  const std = Object.fromEntries(Object.entries(ext).filter(([k]) => STANDARD_EXT.has(k)));
-  const home = keepUnreadLocalizations(data, ext.localizations, rec);
-  delete ext.localizations;
-  if (typeof home.language === "string" && home.language.trim()) data.language = home.language.trim();
-  const locales: JsonObject = {};
-  for (const [tag, found] of Object.entries(dictOf(home.locales))) if (isObject(found)) own(locales, tag, { ...found });
-  for (const key of V4_STANDARD) {
-    if (ext[key] !== undefined && ext[key] !== null) {
-      const had = data[key];
-      if (had !== undefined && !deepEqual(had, ext[key])) {
-        keep(data, `/${key}`, had);
-        rec.add({ step: "v31-keys", kind: "loss", path: `/data/${key}`, before: had, after: ext[key]!, specRef: "§13.3",
-          message: `data.${key} was replaced by extensions.${key}, which 3.1 reads first.` });
-      }
-      data[key] = ext[key]!;
+  // §13.3: the keys move to their fields. `std` holds the ones that moved, so the original is kept, and a loss
+  // pointed, where a value came from.
+  const std: JsonObject = {};
+  const { language, locales, from: lzFrom } = readLocalizations(data, ext, rec, base);
+  if (lzFrom !== undefined) std.localizations = lzFrom;
+  const moveTo = (key: string, value: Json, from = `extensions.${key}`) => {
+    const had = data[key];
+    if (had !== undefined && !deepEqual(had, value)) {
+      keep(data, `/${key}`, had);
+      rec.add({ step: "v31-keys", kind: "loss", path: `/data/${key}`, before: had, after: value, specRef: "§13.3",
+        message: `data.${key} was replaced by ${from}, which 3.1 reads first.` });
     }
+    data[key] = value;
+  };
+  if (language !== undefined) moveTo("language", language, "extensions.localizations.language");
+  for (const key of V4_STANDARD) {
+    const value = ext[key];
     delete ext[key];
+    if (value === undefined || value === null) continue;
+    const read = read31Key(key, value, data, rec, base);
+    if (read === undefined) continue;
+    std[key] = value;
+    moveTo(key, read);
   }
+  if (ext.asset_info !== undefined) std.asset_info = ext.asset_info;
   if (Object.keys(std).length) {
     rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/extensions", before: std, after: undefined, specRef: "§13.3",
       message: `Version 3.1's keys moved from extensions to their fields: ${Object.keys(std).join(", ")}.` });

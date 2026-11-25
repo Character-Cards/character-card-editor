@@ -178,19 +178,20 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
   // sha256 (first 16 hex digits) of writeCard(liftFileItems(file)[i].doc, binaries, "json", { target: "v31", provenance })
   // with Appendix F on, recorded on master 15f4b37 before the derived record existed. Re-recorded in phase 10 (task 2)
   // for each file with a lorebook entry whose §13.4 conversion changed: no blank line after the decorator run
-  // (step 8), new ids as whole numbers (step 2), and the steps 3-6 and 9 lines and order of the spec.
+  // (step 8), new ids as whole numbers (step 2), and the steps 3-6 and 9 lines and order of the spec. Re-recorded in
+  // phase 11 (task 1) for the three files whose conversion now follows packages/CHOICES.md: decorators, locales, notes.
   const MASTER: Record<string, string> = {
     "golden/inputs/v2-card.json": "1ca9e9758ca50025",
     "golden/inputs/v2-labelled-31.json": "ed352d1de66959ea",
     "golden/inputs/v3-assets.json": "0cc5d98b86e43b70",
     "golden/inputs/v3-book-fields.json": "18f07503e2fff317",
-    "golden/inputs/v3-lorebook-decorators.json": "b6b9429a1dd98b5a",
+    "golden/inputs/v3-lorebook-decorators.json": "ce14967c3fd4e374",
     "golden/inputs/v3-lorebook-ids.json": "369db9ba4d349a80",
-    "golden/inputs/v3-lorebook-locales.json": "a6d8b3dd4b1e0f43",
+    "golden/inputs/v3-lorebook-locales.json": "8c4254aba627fd09",
     "golden/inputs/v3-lorebook-position.json": "814f41bcf0775336",
     "golden/inputs/v3-lorebook-secondary.json": "52f7217d17fb1893",
     "golden/inputs/v3-minimal.json": "25805622b387eed2",
-    "golden/inputs/v3-notes-multilingual.json": "f86843413b932be7",
+    "golden/inputs/v3-notes-multilingual.json": "c702e4b849f79410",
     "golden/inputs/v3-notes-with-locales.json": "89bdaab5ecd238db",
     "golden/inputs/v3-nulls-and-types.json": "ccb0fa9cc874a576",
     "golden/inputs/v3-placeholders.json": "8a82c0794aefd623",

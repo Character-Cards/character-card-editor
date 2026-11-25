@@ -17,10 +17,8 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
 const KNOWN_FAILURES = new Set([
   // V2 (Appendix D): a null group_only_greetings is added as [] without a report.
   "appd-v2-group-only-null: losses",
-  // Wrong types: a greeting item that is not a string becomes "" in its place; each replaced value is reported.
-  "card-wrong-types", "card-wrong-types: losses",
-  "card-wrong-types-lists", "card-wrong-types-lists: losses",
-  "greetings-keep-place-with-locale", "greetings-keep-place-with-locale: losses",
+  // Wrong types: each replaced value is reported.
+  "card-wrong-types: losses", "card-wrong-types-lists: losses", "greetings-keep-place-with-locale: losses",
   // Non-object items: a removed entries item is reported dropped, rule §2.3.
   "entries-non-object-items: losses", "lorebook-v3-wrong-types: losses",
   // Step 1: a wrong-typed entry field set to its default is reported dropped, rule §13.4 step 1.

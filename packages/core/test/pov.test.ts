@@ -17,15 +17,19 @@ test("povTags", () => {
 });
 
 test("liftedNotes", () => {
-  expect(liftedNotes({ en: "Hi", de: " Hallo ", "bad_tag!": "x", fr: "" }, "de")).toEqual({
-    locales: { en: { creator_notes: "Hi" } },
-    shown: "Hallo",
+  // packages/CHOICES.md, "`creator_notes_multilingual`": each key as it is, the text as it is; the language subtag
+  // compared without regard to case; a value that is not a string, or is empty, makes no locale.
+  expect(liftedNotes({ en: "Hi", DE: " Hallo ", "bad_tag!": "x", fr: "", it: 5 }, "de")).toEqual({
+    locales: { en: { creator_notes: "Hi" }, "bad_tag!": { creator_notes: "x" } },
+    shown: " Hallo ",
   });
+  expect(liftedNotes({ en: "" }, "en")).toEqual({ locales: {}, shown: "" });
+  expect(liftedNotes({ en: "Hi" }, undefined)).toEqual({ locales: { en: { creator_notes: "Hi" } }, shown: undefined });
 });
 
 test("pov.ts: no local shadows the own() helper, and liftedNotes' comment names its parameter", () => {
   const source = readFileSync(new URL("../src/lift/pov.ts", import.meta.url), "utf8");
   expect(source).not.toMatch(/\b(?:const|let|var)\s+own\b/);
   expect(source).not.toMatch(/\(`own`,/);
-  expect(source).toMatch(/\(`ownLang`, a primary subtag/);
+  expect(source).toMatch(/\(`ownLang`, the primary\s+(?:\* )?subtag/);
 });

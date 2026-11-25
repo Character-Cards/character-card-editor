@@ -25,11 +25,15 @@ describe("v4Entry follows §13.4", () => {
     });
   });
   test("@@end before @@depth, first @@priority wins, regex entry drops second keys", () => {
-    const e = { content: "@@end\n@@depth 2\n@@priority 2.5\n@@priority 9\nbody", name: "N", secondary_keys: "a, b", selective: false, use_regex: true };
+    const e = { content: "@@end\n@@depth 2\n@@priority 2\n@@priority 9\nbody", name: "N", secondary_keys: "a, b", selective: false, use_regex: true };
     expect(withoutOwn(v4Entry(e, ctx()))).toEqual({
       content: "@@depth 2\nbody", enabled: true, extensions: {}, id: 0, insertion_order: 0, keys: [], name: "N",
-      priority: 2.5, use_regex: true,
+      priority: 2, use_regex: true,
     });
+    // packages/CHOICES.md, "Step 9, `@@priority`": a value that is not a whole number leaves the lines and priority.
+    const f = { content: "@@priority 2.5\n@@priority 9\nbody" };
+    expect(withoutOwn(v4Entry(f, ctx()))).toMatchObject({ content: "@@priority 2.5\n@@priority 9\nbody" });
+    expect("priority" in v4Entry(f, ctx())).toBe(false);
   });
   test("new second keys go before existing ones; entry locales move out of extensions", () => {
     const e = {
@@ -38,7 +42,9 @@ describe("v4Entry follows §13.4", () => {
     };
     expect(withoutOwn(v4Entry(e, ctx({ newId: undefined })))).toEqual({
       content: "@@additional_keys q\n@@additional_keys z\nbody", enabled: true, extensions: { other: null }, id: 5,
-      insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "{{char}} fr" } }, use_regex: false,
+      // packages/CHOICES.md, "Step 7, a locale": a translation's content is copied (placeholders rewritten), its
+      // decorators included.
+      insertion_order: 0, keys: [], localizations: { fr: { additional_keys: ["fq"], content: "@@depth 1\n\n{{char}} fr" } }, use_regex: false,
     });
   });
   test("the id step 2 gave (book.ts); placeholders", () => {
@@ -90,12 +96,13 @@ describe("losses are kept and recorded", () => {
         "/secondary_keys": ["q"],
         "/selective": false,
         "/position": 1,
-        "/content": ["@@priority high"],
       },
     });
+    // A @@priority line without a whole number stays (packages/CHOICES.md, "Step 9, `@@priority`").
+    expect(out.content).toBe("@@priority high\nx");
     const losses = c.rec.changes.filter((ch) => ch.kind === "loss").map((ch) => ch.step);
-    // In the order of §13.4's steps: 1, 3, 5, 9.
-    expect(losses).toEqual(["lorebook.defaults", "lorebook.position", "lorebook.secondary-keys", "lorebook.risu-decorators"]);
+    // In the order of §13.4's steps: 1, 3, 5.
+    expect(losses).toEqual(["lorebook.defaults", "lorebook.position", "lorebook.secondary-keys"]);
     expect(c.rec.sortedSpecLosses()).toEqual([
       { pointer: "/data/character_book/entries/0/position", kind: "dropped", rule: "§13.4 step 3" },
       { pointer: "/data/character_book/entries/0/secondary_keys", kind: "dropped", rule: "§13.4 step 5" },
@@ -150,7 +157,14 @@ describe("convertBook", () => {
     expect(((out.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/entries/2": "junk" });
     expect(book.extensions).toBeUndefined();
   });
-  test.each([true, 1.5, { a: 1 }])("a wrong-typed id %j is a loss and kept", (id) => {
+  test("an id that is a number but not a whole one is rounded down, not reported, and kept (CHOICES \"Step 2, `id`\")", () => {
+    const rec = new Recorder();
+    const out = convertBook({ entries: [{ id: 1.5, keys: ["a"], content: "A" }, { id: 1, keys: [], content: "B" }] } as JsonObject, rec, "/data/character_book", false);
+    expect((out.entries as JsonObject[]).map((e) => e.id)).toEqual([1, 2]);
+    expect((((out.entries as JsonObject[])[0]!.extensions as JsonObject).ccedit as JsonObject).original).toEqual({ "/id": 1.5 });
+    expect(rec.sortedSpecLosses()).toEqual([]);
+  });
+  test.each([true, { a: 1 }])("a wrong-typed id %j is a loss and kept", (id) => {
     const rec = new Recorder();
     const out = convertBook({ entries: [{ id, keys: ["a"], content: "A", comment: "Keep" }] } as JsonObject, rec, "/data/character_book", false);
     const entry = (out.entries as JsonObject[])[0]!;

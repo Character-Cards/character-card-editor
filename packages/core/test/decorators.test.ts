@@ -15,9 +15,13 @@ describe("gatherV3 + joinContent (§13.4 step 8: what follows the run is kept as
   test.each([
     ["@@depth 2\n\n@@role system\nText\n@@scan_depth 3", "@@depth 2\n@@role system\nText\n@@scan_depth 3"],
     ["\n\n@@activate\n@@@dont_activate\n  \nbody  ", "@@activate\n@@@dont_activate\n  \nbody  "],
-    ["@@depth 1   \r\nbody", "@@depth 1\nbody"],
+    // packages/CHOICES.md, "Content": only a run line's final \r is removed; a line of spaces is text.
+    ["@@depth 1   \r\nbody", "@@depth 1   \nbody"],
+    ["@@depth 1\n   \n@@role user\nbody", "@@depth 1\n   \n@@role user\nbody"],
+    ["@@depth \r\n\r\n@@role user\r\nbody", "@@depth\n@@role user\nbody"],
     ["@@depth 3", "@@depth 3"],
-    ["@@depth 3\n", "@@depth 3\n"],
+    // A run that ends with a line end is written without it ("Decorators: Writing").
+    ["@@depth 3\n", "@@depth 3"],
     ["@@depth 3\n\nText", "@@depth 3\n\nText"],
     ["plain text", "plain text"],
     ["x\n@@depth 2", "x\n@@depth 2"],
