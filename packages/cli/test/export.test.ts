@@ -120,3 +120,25 @@ describe("export", () => {
     expect(r.err).toMatch(/export: Unknown option '--guesses'/);
   });
 });
+
+describe("export --report lists the spec losses of the V3.1 card", () => {
+  test("the main-icon renames are in the JSON and Markdown reports", async () => {
+    const w = await workspace();
+    const four = join(w.inDir, "icons.json");
+    await v4File(four, (data) => {
+      data.assets = [
+        { type: "icon", uri: "ccdefault:", name: "portrait", ext: "png" },
+        { type: "icon", uri: "ccdefault:", name: "portrait-fr", ext: "png", lang: "fr", variant_of: "portrait" },
+      ];
+    });
+    const json = join(w.root, "r.json");
+    const md = join(w.root, "r.md");
+    expect((await cliKeeping([...all(w), four], "export", four, "-o", w.outDir, "--target", "v31", "--report", json)).code).toBe(0);
+    const report = JSON.parse(await readFile(json, "utf8")) as { items: { exportSpecLosses: { pointer: string; kind: string }[] }[] };
+    expect(report.items[0]!.exportSpecLosses.map((l) => [l.pointer, l.kind])).toStrictEqual([
+      ["/data/assets/0/name", "changed"], ["/data/assets/1/variant_of", "changed"],
+    ]);
+    expect((await cliKeeping([...all(w), four], "export", four, "-o", w.outDir, "--target", "v31", "--report", md, "--force")).code).toBe(0);
+    expect(await readFile(md, "utf8")).toMatch(/spec loss changed \/data\/assets\/0\/name/);
+  });
+});

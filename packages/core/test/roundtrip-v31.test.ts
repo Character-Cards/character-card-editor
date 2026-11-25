@@ -55,7 +55,7 @@ const cardArb = fc.record({
   user_pov: maybe(fc.record({ genders: fc.subarray(["female", "male", "nonbinary"]) })),
   narration: maybe(fc.record({ person: fc.constantFrom("second", "third") })),
   license: maybe(fc.constant({ id: "CC-BY-4.0" })),
-  depth_prompt: maybe(fc.record({ prompt: text, depth: fc.nat(5) })),
+  depth_prompt: maybe(fc.record({ prompt: text, depth: fc.oneof(fc.nat(5), fc.integer({ min: -3, max: -1 }), fc.double({ min: -3, max: 6, noNaN: true, noDefaultInfinity: true }).map((d) => d + 0)), role: maybe(fc.constantFrom("system", "user", "assistant")) }).map(defined)),
   talkativeness: maybe(fc.double({ min: 0, max: 1, noNaN: true })),
   content_warnings: maybe(fc.uniqueArray(fc.constantFrom("violence", "x_custom"), { maxLength: 2 })),
   characters_adult: maybe(fc.boolean()),

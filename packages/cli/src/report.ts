@@ -1,4 +1,4 @@
-import { CORE_VERSION, type Change, type Diagnostic, type ItemRef, type SourceForm } from "@ccedit/core";
+import { CORE_VERSION, type Change, type Diagnostic, type ItemRef, type SourceForm, type SpecLoss } from "@ccedit/core";
 
 /** The commands that write a report. */
 export type ReportCommand = "upgrade" | "export" | "unpack" | "pack";
@@ -18,6 +18,8 @@ export interface ReportItem {
   notApplied?: string[];
   form?: SourceForm;
   changes: Change[];
+  /** export: what the V3 card drops, keeps or changes (the reference export's loss report), only when there is any. */
+  exportSpecLosses?: SpecLoss[];
   diagnostics: Diagnostic[];
 }
 
@@ -54,6 +56,8 @@ export function reportMarkdown(items: readonly ReportItem[], earlierOutputs: rea
       for (const c of item.changes) parts.push(`| ${c.kind} | ${c.step} | ${cell(c.path)} | ${cell(c.message)} |`);
       parts.push("");
     }
+    for (const l of item.exportSpecLosses ?? []) parts.push(`- spec loss ${l.kind} ${l.pointer}: ${l.rule}`);
+    if (item.exportSpecLosses?.length) parts.push("");
     for (const d of item.diagnostics) parts.push(`- ${d.severity} ${d.path}: ${d.message} [${d.rule}]`);
     if (item.diagnostics.length) parts.push("");
   }

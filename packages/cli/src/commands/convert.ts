@@ -46,6 +46,8 @@ interface Item extends ReportItem {
   open?: string[];
   /** The spec loss report of the item (upgrade --loss-report), taken when the item is written. */
   specLosses?: SpecLoss[];
+  /** export: the spec losses of the V3 card, for the report. */
+  exportSpecLosses?: SpecLoss[];
 }
 
 /** The format a card is written in: lorebooks JSON, else --format, else its own container (APNG as PNG). */
@@ -331,6 +333,7 @@ export async function convert(command: ConvertCommand, args: readonly string[], 
       await writeOutput(guard, plan, written.bytes);
       item.output = plan.path;
       item.changes = [...item.changes, ...written.changes];
+      if (command.name === "export" && written.specLosses.length) item.exportSpecLosses = written.specLosses;
       item.diagnostics = validate(written.doc, lifted.kind);
     } catch (e) {
       if (e instanceof FolderError) {

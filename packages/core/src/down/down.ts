@@ -647,10 +647,14 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
       const old = main.name;
       main.name = "main";
       down.rec.specLoss(`/data/assets/${main.i}/name`, "changed", rule(10));
+      down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${main.i}/name`, before: old, after: "main", specRef: SPEC_REF,
+        message: `The main icon ${JSON.stringify(old)} is written "main" in V3, as the reference export does.` });
       for (const a of icons) {
         if (isVariant(a) && a.variant_of === old) {
           a.variant_of = "main";
           down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
+          down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${a.i}/variant_of`, before: old, after: "main", specRef: SPEC_REF,
+            message: `The icon ${JSON.stringify(a.name)} is a variant of "main" in V3, the renamed main icon.` });
         }
       }
     }

@@ -1,5 +1,5 @@
 import { clone, isObject, type JsonObject } from "../json.ts";
-import type { Binaries, Change, SourceForm } from "../model.ts";
+import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
@@ -42,6 +42,8 @@ export interface Written {
   /** The document as written (after provenance and asset rewrites). */
   doc: JsonObject;
   changes: Change[];
+  /** The spec loss report of the V3.1 document (what export drops, keeps or changes), empty for the target v4. */
+  specLosses: SpecLoss[];
 }
 
 const encoder = new TextEncoder();
@@ -233,6 +235,8 @@ export interface CardPlan {
   assetChunks?: PngChunk[];
   /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
   changes: Change[];
+  /** The export's spec losses (pointers into the V4 document as written), empty for the target v4. */
+  specLosses: SpecLoss[];
 }
 
 const ASSET_CHUNK = "chara-ext-asset_:";
@@ -278,12 +282,22 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
   const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
+  // The writer drops a compressed (zTXt, iTXt) asset chunk of the picture; a tEXt one never reaches the stored picture.
+  if (format === "png" && image) {
+    for (const c of readChunks(image)) {
+      const keyword = textKeyword(c);
+      if (keyword === null || c.type === "tEXt" || !keyword.startsWith(ASSET_PREFIX)) continue;
+      rec.add({ step: "write.png", kind: "loss", path: "image", before: keyword, after: undefined, specRef: "§4.2",
+        message: `A compressed asset chunk ${keyword} in the picture was removed; V4 files never carry asset chunks.` });
+    }
+  }
   const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
   // §4.2: "A V4 file never has them", so only a PNG that holds no ccv4 card (the target v31) gets asset chunks.
   const assetChunks = down && options.target === "v31" && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, rec) : [];
   return {
     doc, ...(down ? { down } : {}), ...(image ? { image } : {}), ...(files ? { files } : {}), ...(assetChunks.length ? { assetChunks } : {}),
     changes: [...rec.changes, ...(down?.changes ?? [])],
+    specLosses: down?.specLosses ?? [],
   };
 }
 
@@ -294,10 +308,10 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
  * every target. The document passed in is not changed.
  */
 export function writeCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): Written {
-  const { doc, down, image, files, assetChunks, changes } = planCard(source, binaries, format, options);
+  const { doc, down, image, files, assetChunks, changes, specLosses } = planCard(source, binaries, format, options);
   const v4 = options.target !== "v31";
 
-  if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes };
+  if (format === "json") return { bytes: pretty(down && !v4 ? down.doc : doc), doc, changes, specLosses };
 
   if (format === "png") {
     // Card and asset chunks in any text form (tEXt, zTXt, iTXt) go: §4.2, a V4 writer adds no chara chunk, and the
@@ -313,7 +327,7 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
     ];
     const end = chunks.findIndex((c) => c.type === "IEND");
     chunks.splice(end < 0 ? chunks.length : end, 0, ...cards);
-    return { bytes: writeChunks(chunks), doc, changes };
+    return { bytes: writeChunks(chunks), doc, changes, specLosses };
   }
 
   // packages/CHOICES.md, "CHARX": the card files first, then the assets in their order, stored and dated 1980-01-01.
@@ -322,7 +336,7 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
     ...(down ? [["card.json", pretty(down.doc)] as [string, Uint8Array]] : []),
     ...files!,
   ];
-  return { bytes: storedZip(archive), doc, changes };
+  return { bytes: storedZip(archive), doc, changes, specLosses };
 }
 
 /** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json): writeCard with the target v4. */
