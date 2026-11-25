@@ -95,8 +95,9 @@ Every other key goes to `extensions.aicc` under its own name, keeping its path b
 value whose judgement is rejected is written to `extensions.aicc` at its own path. Unknown keys are kept, never
 dropped.
 
-Each fold is a separate judgement, so the Review panel can accept or reject background, rules, speech style and
-nickname one at a time. A fold onto an empty target field writes the folded text alone, with no label for
+The background fold and the nickname are one judgement each. Behaviour rules and speech style both rewrite
+`personality`, so they are folded by ONE judgement ("AICC's behaviour rules and speech style were added to the
+personality"); two judgements patching the same field would undo each other when both are rejected. A fold onto an empty target field writes the folded text alone, with no label for
 background and with its label for rules and speech style.
 
 The step records one `mechanical` change: "Read as an AICC card" (no original) or "Read as an AICC card; built from
@@ -104,8 +105,8 @@ the V2/V3 card it embeds" (§4).
 
 ## 4. Cards that embed their original
 
-When `imported_from.original` is an object whose `spec` is `chara_card_v2` or `chara_card_v3` (or which `detect()`
-reads as a V1, V2 or V3 card):
+When `imported_from.original` is an object that `detect()` reads as a V2 or V3 card (forms `v2`, `v3`, `v3+3.1`,
+`v2-labelled+3.1`; a V1 original has no `data.extensions` to keep the AICC document in and falls back as below):
 
 1. The original is lifted through the ordinary path for its form, exactly as if it had been imported on its own.
 2. `aiccCardAsV3` runs on the AICC document as well, with a recorder whose changes are discarded, giving the AICC
@@ -123,7 +124,11 @@ Normalisations, which undo only what §2 lists AICC as doing on its own:
 - **Examples:** the original's `mes_example` is split at `<START>` (case-insensitive), markers removed, each part
   trimmed, empty parts dropped; compared with AICC's list, each item trimmed.
 - **Greetings:** AICC's list compared with `[first_mes, ...alternate_greetings]` with empty strings dropped.
-- **Lorebook:** entries compared in order by `keys`, `secondary_keys` and `content` only.
+- **Lorebook:** entries compared in order by `keys`, `secondary_keys` and `content` only. A difference is an `info`
+  change, not a judgement: AICC's entries aren't in V4 shape, so they can't be offered as the alternative; they stay
+  in `extensions.aicc.data.world`.
+- **Greetings** that differ are one judgement at `/data/first_mes` whose alternative sets both `first_mes` and
+  `alternate_greetings`.
 - **Description and personality:** compared with AICC's `general_description` and `personality.core`. AICC fields
   that have no counterpart in the original (`appearance`, `background_history`, `behavior_rules`, `speech_style`,
   `char_ui_name`) count as differing when non-empty, and their judgement's alternative applies the §3 fold.
@@ -139,9 +144,10 @@ AICC document by §3 alone, the original is kept in `extensions.aicc.imported_fr
   that isn't 1.x is still read, with an `info` change naming the version.
 - The PNG reader is unchanged: it already prefers `ccv3` and decodes it; detection does the rest.
 - `specLosses` is `[]` for this form, as for phase 7's forms.
-- **Web:** the "Source form" filter lists "AICC"; nothing else changes.
-- **CLI:** `inspect` reports the form ("AICC card", and "embeds a V3 card" when it does); `upgrade` and `validate` need
-  no change.
+- **Web:** nothing changes: the list and the "Source form" sort show the form name (`aicc-card`), as for every
+  other form.
+- **CLI:** nothing changes: `inspect` prints `form aicc-card`, and the first recorded change says whether the card was
+  built from the embedded original.
 - Re-upgrade and Download original work from the stored PNG as for every form.
 
 ## 6. Error handling
@@ -178,7 +184,7 @@ AICC document by §3 alone, the original is kept in `extensions.aicc.imported_fr
 1. Core: `aicc-card` form, detection, fixtures.
 2. Core: `aiccCardAsV3` and its judgements (§3).
 3. Core: embedded originals, comparison and normalisations (§4).
-4. CLI `inspect` wording; web filter label; Playwright; README (supported formats); main §13 phase 13 entry; the local
+4. Playwright; README (supported formats); main §13 phase 13 entry; the local
    check over the real files; final verification.
 
 ## 9. Open questions
