@@ -5,6 +5,7 @@
 // Usage: node tools/vendor-specs.mjs [--specs <dir>] | [<dir>]
 // The checkout is found from --specs, else env CCEDIT_SPECS, else ../character-card-specs.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,9 +63,17 @@ for (const name of LIBS) {
   cpSync(join(src, "package.json"), join(dest, "package.json"));
   cpSync(join(specs, "LICENSE"), join(dest, "LICENSE"));
 }
+// Every copied file with its sha256, so that a re-copy from another build of the same commit shows up as a diff.
+const files = (dir, rel = "") =>
+  readdirSync(join(dir, rel), { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .flatMap((d) => (d.isDirectory() ? files(dir, `${rel}${d.name}/`) : [`${rel}${d.name}`]));
+const hashes = LIBS.flatMap((name) => files(join(vendor, name)).map((f) => `${name}/${f}`))
+  .map((f) => `| \`${f}\` | \`${createHash("sha256").update(readFileSync(join(vendor, f))).digest("hex")}\` |`);
 writeFileSync(
   join(vendor, "SOURCE.md"),
-  `# Source\n\nCopied from \`packages/ts/core/\` and \`packages/ts/app-readers/\` (their \`dist/\`, \`package.json\`) in the character-card-specs repository at commit \`${commit}\` by \`pnpm vendor-specs\`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.\n`,
+  `# Source\n\n\`core/\` and \`app-readers/\` hold the \`dist/\` of \`packages/ts/core/\` and \`packages/ts/app-readers/\` built from commit \`${commit}\` of the character-card-specs repository (\`dist/\` is built from \`src/\`, not kept in that repository), with their \`package.json\` and the repository's LICENSE, copied by \`pnpm vendor-specs\`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.\n\n` +
+    `## Files\n\n| File | sha256 |\n|---|---|\n${hashes.join("\n")}\n`,
 );
 
 const parsed = {};
