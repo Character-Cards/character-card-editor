@@ -176,7 +176,7 @@ AICC document by §3 alone, the original is kept in `extensions.aicc.imported_fr
 ## 8. Order of work
 
 1. Core: `aicc-card` form, detection, fixtures.
-2. Core: `aiccToV3` and its judgements (§3).
+2. Core: `aiccCardAsV3` and its judgements (§3).
 3. Core: embedded originals, comparison and normalisations (§4).
 4. CLI `inspect` wording; web filter label; Playwright; README (supported formats); main §13 phase 13 entry; the local
    check over the real files; final verification.
