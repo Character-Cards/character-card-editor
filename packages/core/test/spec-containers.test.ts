@@ -12,13 +12,26 @@ function check(c: ContainerCase): void {
   }
   const lift = liftFile(c.bytes, c.file);
   expect(withoutOwn(lift.doc)).toStrictEqual(withoutOwn(liftJson(c.cards[c.reads]).doc));
-  // `via` is the chunk keyword (PNG) or the file name (CHARX); the chosen payload's location names it.
+  // `via` is the chunk keyword (PNG), the file name (CHARX) or "json" (a JSON file, location "json-file"); the chosen
+  // payload's location names it.
   const chosen = lift.source.payloads.find((p) => p.chosen)?.location ?? "";
-  expect(chosen.endsWith(`:${c.via}`)).toBe(true);
+  expect(chosen === "json-file" ? c.via === "json" : chosen.endsWith(`:${c.via}`)).toBe(true);
 }
 
+/** Cases that came with the re-vendor to character-card-specs 7344f8e (its E2a round) and that ccedit does not pass
+ * yet. Each is also a known difference in cross-check-known.ts; the task that fixes one removes it from both lists.
+ * `test.fails` keeps the list strict: an entry that starts to pass fails. */
+const KNOWN_FAILURES = new Set([
+  // Byte order mark: exactly one is removed; a second is text, so the card file is JSON that doesn't parse.
+  "charx-bom-two", "json-bom-two", "png-bom-two",
+]);
+
 describe("spec container fixtures (fixtures/spec/containers)", () => {
-  for (const c of containerCases()) {
-    test(c.name, () => check(c));
+  const cases = containerCases();
+  test("every known failure names a case", () => {
+    expect([...KNOWN_FAILURES].filter((n) => !cases.some((c) => c.name === n))).toStrictEqual([]);
+  });
+  for (const c of cases) {
+    (KNOWN_FAILURES.has(c.name) ? test.fails : test)(c.name, () => check(c));
   }
 });

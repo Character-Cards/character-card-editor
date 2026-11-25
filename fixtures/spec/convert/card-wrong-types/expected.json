@@ -1,0 +1,24 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "",
+    "description": "",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [
+      "a",
+      ""
+    ],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {}
+  }
+}

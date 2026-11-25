@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Copy the schemas (schemas/v1 .. v4), fixtures/ and the licence from a character-card-specs checkout into schemas/ and
-// fixtures/spec/, and generate the TS modules core uses: the schemas (schemas.generated.ts) and their validators precompiled by Ajv standalone
+// fixtures/spec/, the built reference libraries into vendor/character-card-specs/, and generate the TS modules core uses: the schemas (schemas.generated.ts) and their validators precompiled by Ajv standalone
 // (validators.generated.ts).
 // Usage: node tools/vendor-specs.mjs [--specs <dir>] | [<dir>]
 // The checkout is found from --specs, else env CCEDIT_SPECS, else ../character-card-specs.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -45,6 +45,28 @@ for (const [dir, base] of [["schemas", "schemas/"], ["fixtures/spec", "fixtures/
   );
 }
 
+// The reference libraries (packages/ts/core, packages/ts/app-readers), as a test-only build: dist/ (which carries the
+// schemas it imports), package.json and the licence. Built in the specs checkout, never here: it is read only.
+const LIBS = ["core", "app-readers"];
+for (const name of LIBS) {
+  const src = join(specs, "packages/ts", name);
+  if (!existsSync(join(src, "dist/index.js"))) throw new Error(`run \`npm run build\` in ${src} first`);
+}
+const vendor = join(root, "vendor/character-card-specs");
+rmSync(vendor, { recursive: true, force: true });
+for (const name of LIBS) {
+  const src = join(specs, "packages/ts", name);
+  const dest = join(vendor, name);
+  mkdirSync(dest, { recursive: true });
+  cpSync(join(src, "dist"), join(dest, "dist"), { recursive: true });
+  cpSync(join(src, "package.json"), join(dest, "package.json"));
+  cpSync(join(specs, "LICENSE"), join(dest, "LICENSE"));
+}
+writeFileSync(
+  join(vendor, "SOURCE.md"),
+  `# Source\n\nCopied from \`packages/ts/core/\` and \`packages/ts/app-readers/\` (their \`dist/\`, \`package.json\`) in the character-card-specs repository at commit \`${commit}\` by \`pnpm vendor-specs\`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.\n`,
+);
+
 const parsed = {};
 for (const [name, id] of Object.entries(IDS)) parsed[name] = { $id: id, ...JSON.parse(readFileSync(join(root, "schemas/v4", name), "utf8")) };
 const body = (name) => JSON.stringify(parsed[name], null, 2);
@@ -82,4 +104,4 @@ writeFileSync(
     `export const card: Validator = card_;\n` +
     `export const lorebook: Validator = lorebook_;\n`,
 );
-console.log(`schemas, fixtures and validators from character-card-specs ${commit}`);
+console.log(`schemas, fixtures, reference libraries and validators from character-card-specs ${commit}`);

@@ -1,0 +1,11 @@
+[
+  {"pointer": "/characterVersion", "kind": "dropped", "rule": "AGNAI step 5"},
+  {"pointer": "/creator", "kind": "dropped", "rule": "AGNAI step 5"},
+  {"pointer": "/description", "kind": "dropped", "rule": "AGNAI step 5"},
+  {"pointer": "/greeting", "kind": "dropped", "rule": "AGNAI step 4"},
+  {"pointer": "/personality", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/postHistoryInstructions", "kind": "dropped", "rule": "AGNAI step 5"},
+  {"pointer": "/sampleChat", "kind": "dropped", "rule": "AGNAI step 4"},
+  {"pointer": "/scenario", "kind": "dropped", "rule": "AGNAI step 4"},
+  {"pointer": "/systemPrompt", "kind": "dropped", "rule": "AGNAI step 5"}
+]

@@ -1,0 +1,5 @@
+[
+  {"pointer": "/scenarios~1scenario1.json/firstMessages/1", "kind": "dropped", "rule": "BYAF step 8"},
+  {"pointer": "/scenarios~1scenario1.json/firstMessages/2", "kind": "dropped", "rule": "BYAF step 8"},
+  {"pointer": "/scenarios~1scenario1.json/firstMessages/4", "kind": "dropped", "rule": "BYAF step 8"}
+]

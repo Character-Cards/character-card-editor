@@ -1,0 +1,21 @@
+[
+  {"pointer": "/characters~1c1~1character.json/createdAt", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/characters~1c1~1character.json/images/0/label", "kind": "dropped", "rule": "BYAF step 11"},
+  {"pointer": "/characters~1c1~1character.json/images/1/label", "kind": "dropped", "rule": "BYAF step 11"},
+  {"pointer": "/characters~1c1~1character.json/isNSFW", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/characters~1c1~1character.json/updatedAt", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/manifest.json/author/backyardURL", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/scenarios~1scenario1.json/canDeleteExampleMessages", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/formattingInstructions", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/messages", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/minP", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/minPEnabled", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/model", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/repeatLastN", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/repeatPenalty", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/temperature", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/title", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/topK", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario1.json/topP", "kind": "dropped", "rule": "BYAF step 16"},
+  {"pointer": "/scenarios~1scenario2.json", "kind": "dropped", "rule": "BYAF step 4"}
+]

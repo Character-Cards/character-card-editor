@@ -1,0 +1,29 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "",
+    "description": "[Character not fully loaded]",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "",
+    "character_version": "",
+    "extensions": {
+      "agnai": {}
+    },
+    "group_only_greetings": []
+  },
+  "name": "",
+  "first_mes": "",
+  "scenario": "",
+  "description": "[Character not fully loaded]",
+  "personality": "",
+  "mes_example": ""
+}

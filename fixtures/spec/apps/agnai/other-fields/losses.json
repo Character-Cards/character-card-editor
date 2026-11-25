@@ -1,0 +1,10 @@
+[
+  {"pointer": "/culture", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imagePresetId", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imageProviderId", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imageSettings", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/prefill", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/visualType", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/voiceDisabled", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/x~1y", "kind": "dropped", "rule": "AGNAI step 12"}
+]

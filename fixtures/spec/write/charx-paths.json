@@ -1,0 +1,90 @@
+[
+  {
+    "path": "/etc/passwd",
+    "refused": true
+  },
+  {
+    "path": "../evil.png",
+    "refused": true
+  },
+  {
+    "path": "a/../../b.png",
+    "refused": true
+  },
+  {
+    "path": "a//b.png",
+    "refused": true
+  },
+  {
+    "path": "./a.png",
+    "refused": true
+  },
+  {
+    "path": "a\\b.png",
+    "refused": true
+  },
+  {
+    "path": "",
+    "refused": true
+  },
+  {
+    "path": "card.json",
+    "refused": true
+  },
+  {
+    "path": "CARD_V4.json",
+    "refused": true
+  },
+  {
+    "path": "Card.Json",
+    "refused": true
+  },
+  {
+    "path": "card_v4.json",
+    "refused": true
+  },
+  {
+    "path": "a/",
+    "refused": true
+  },
+  {
+    "path": "..",
+    "refused": true
+  },
+  {
+    "path": "a/./b",
+    "refused": true
+  },
+  {
+    "path": "a/card.json",
+    "refused": false
+  },
+  {
+    "path": "C:/x",
+    "refused": false
+  },
+  {
+    "path": "noext",
+    "refused": false
+  },
+  {
+    "path": "x.",
+    "refused": false
+  },
+  {
+    "path": "...",
+    "refused": false
+  },
+  {
+    "path": "card.json.png",
+    "refused": false
+  },
+  {
+    "path": "assets/icon/images/main.png",
+    "refused": false
+  },
+  {
+    "path": "assets/card_v4.json",
+    "refused": false
+  }
+]

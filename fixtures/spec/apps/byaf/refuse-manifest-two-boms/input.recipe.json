@@ -1,0 +1,18 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "base64": "77u/77u/eyJzY2hlbWFWZXJzaW9uIjogMSwgImNoYXJhY3RlcnMiOiBbImNoYXJhY3RlcnMvYzEvY2hhcmFjdGVyLmpzb24iXX0="
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed"
+      }
+    }
+  ]
+}

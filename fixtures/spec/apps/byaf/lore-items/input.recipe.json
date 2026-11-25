@@ -1,0 +1,52 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json"
+        ],
+        "scenarios": [
+          "scenarios/scenario1.json"
+        ]
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed",
+        "loreItems": [
+          null,
+          {
+            "key": "lock",
+            "value": "Ten minutes to fill."
+          },
+          {
+            "key": 1,
+            "value": "x"
+          },
+          "gate",
+          {
+            "key": "lock"
+          },
+          {
+            "key": "{user}, barge",
+            "value": "{user} owns a barge."
+          }
+        ]
+      }
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "json": {
+        "schemaVersion": 1
+      }
+    }
+  ]
+}

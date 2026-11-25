@@ -1,0 +1,30 @@
+{
+  "kind": "charx",
+  "cards": {
+    "a": {
+      "spec": "chara_card_v3",
+      "spec_version": "3.0",
+      "data": {
+        "name": "Badcharx�",
+        "description": "A lamplighter in the river town of Greywater.",
+        "personality": "Patient, dry, curious.",
+        "scenario": "Dusk on the quay.",
+        "first_mes": "Mind the puddles.",
+        "mes_example": "",
+        "creator_notes": "",
+        "system_prompt": "",
+        "post_history_instructions": "",
+        "alternate_greetings": [],
+        "group_only_greetings": [],
+        "tags": [],
+        "creator": "Fixture Author",
+        "character_version": "1",
+        "extensions": {}
+      }
+    }
+  },
+  "raw": {
+    "a": "eyJzcGVjIjoiY2hhcmFfY2FyZF92MyIsInNwZWNfdmVyc2lvbiI6IjMuMCIsImRhdGEiOnsibmFtZSI6IkJhZGNoYXJ4/yIsImRlc2NyaXB0aW9uIjoiQSBsYW1wbGlnaHRlciBpbiB0aGUgcml2ZXIgdG93biBvZiBHcmV5d2F0ZXIuIiwicGVyc29uYWxpdHkiOiJQYXRpZW50LCBkcnksIGN1cmlvdXMuIiwic2NlbmFyaW8iOiJEdXNrIG9uIHRoZSBxdWF5LiIsImZpcnN0X21lcyI6Ik1pbmQgdGhlIHB1ZGRsZXMuIiwibWVzX2V4YW1wbGUiOiIiLCJjcmVhdG9yX25vdGVzIjoiIiwic3lzdGVtX3Byb21wdCI6IiIsInBvc3RfaGlzdG9yeV9pbnN0cnVjdGlvbnMiOiIiLCJhbHRlcm5hdGVfZ3JlZXRpbmdzIjpbXSwiZ3JvdXBfb25seV9ncmVldGluZ3MiOltdLCJ0YWdzIjpbXSwiY3JlYXRvciI6IkZpeHR1cmUgQXV0aG9yIiwiY2hhcmFjdGVyX3ZlcnNpb24iOiIxIiwiZXh0ZW5zaW9ucyI6e319fQ=="
+  },
+  "card": "a"
+}

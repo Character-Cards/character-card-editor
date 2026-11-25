@@ -1,0 +1,26 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "kind": "wpp",
+    "attributes": {
+      "mind": [
+        "curious",
+        "dry"
+      ],
+      "2": [
+        "two"
+      ],
+      "1": [
+        "one"
+      ],
+      "looks": "tall",
+      "likes": [
+        "tea",
+        5,
+        null,
+        "rain"
+      ]
+    }
+  }
+}

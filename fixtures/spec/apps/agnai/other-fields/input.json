@@ -1,0 +1,21 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "_id": "c-1",
+  "userId": "u-1",
+  "createdAt": "2026-01-01",
+  "updatedAt": "2026-01-02",
+  "deletedAt": "2026-01-03",
+  "avatar": "/a.png",
+  "folder": "/",
+  "favorite": false,
+  "culture": "en-us",
+  "visualType": "sprite",
+  "voiceDisabled": true,
+  "prefill": "Wren:",
+  "imageProviderId": "p",
+  "imagePresetId": "q",
+  "imageSettings": {},
+  "x/y": 1,
+  "unset": null
+}

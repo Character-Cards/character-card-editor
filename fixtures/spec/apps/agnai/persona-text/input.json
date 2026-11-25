@@ -1,0 +1,13 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "kind": "text",
+    "attributes": {
+      "text": [
+        "Wren pilots the dawn ferry.",
+        "ignored"
+      ]
+    }
+  }
+}

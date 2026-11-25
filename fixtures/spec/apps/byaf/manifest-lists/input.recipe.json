@@ -1,0 +1,73 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json",
+          "characters/c2/character.json"
+        ],
+        "scenarios": [
+          null,
+          "scenario0.json",
+          "scenarios/missing.json",
+          "scenarios/broken.json",
+          7,
+          "scenarios/scenario1.json",
+          "scenarios/sub/x.json"
+        ],
+        "author": {
+          "name": "fixtures",
+          "backyardURL": "https://example.invalid/f",
+          "x~y": 1,
+          "note": null
+        },
+        "exportedBy": "tool"
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed"
+      }
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "json": {
+        "schemaVersion": 1,
+        "narrative": "Dawn."
+      }
+    },
+    {
+      "name": "scenarios/broken.json",
+      "text": "{"
+    },
+    {
+      "name": "scenarios/sub/x.json",
+      "json": {
+        "schemaVersion": 1
+      }
+    },
+    {
+      "name": "scenario0.json",
+      "json": {
+        "schemaVersion": 1
+      }
+    },
+    {
+      "name": "characters/c2/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c2",
+        "name": "Tam",
+        "displayName": "Tamsin Reed"
+      }
+    }
+  ]
+}

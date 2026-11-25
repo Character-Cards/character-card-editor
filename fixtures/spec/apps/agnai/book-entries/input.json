@@ -1,0 +1,8 @@
+{"kind": "character", "name": "Wren", "characterBook": {"entries": [
+  null,
+  "entry",
+  {},
+  {"keywords": ["mill", null, 4], "entry": "Mill.", "weight": 2.0, "enabled": false, "name": "Mill", "comment": "c", "priority": -0, "id": "m-1", "selective": true, "constant": true, "secondaryKeys": ["night", 1, null], "position": "after_char"},
+  {"keywords": "mill", "entry": 7, "weight": "2", "enabled": "yes", "name": 1, "comment": [], "priority": "high", "id": true, "selective": 1, "constant": "no", "secondaryKeys": "night", "position": "top"},
+  {"position": 0, "probability": 50, "useProbability": true, "selectiveLogic": 1, "excludeRecursion": true, "extensions": {"x": 1}, "id": 3}
+]}}

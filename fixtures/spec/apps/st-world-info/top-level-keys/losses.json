@@ -1,0 +1,5 @@
+[
+  {"pointer": "/a~1b", "kind": "dropped", "rule": "ST-WI step 2"},
+  {"pointer": "/description", "kind": "dropped", "rule": "ST-WI step 2"},
+  {"pointer": "/name", "kind": "dropped", "rule": "ST-WI step 2"}
+]

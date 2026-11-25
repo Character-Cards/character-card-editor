@@ -1,0 +1,4 @@
+[
+  {"pointer": "/entries/1/constant", "kind": "dropped", "rule": "ST-WI step 10"},
+  {"pointer": "/entries/1/selective", "kind": "dropped", "rule": "ST-WI step 10"}
+]

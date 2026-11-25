@@ -1,0 +1,52 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Wren",
+    "description": "[character(\"Wren\") {\n1(\"one\")\n2(\"two\")\nmind(\"curious\" + \"dry\")\nlooks()\nlikes(\"tea\" + \"rain\")\n}]",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "",
+    "character_version": "",
+    "extensions": {
+      "agnai": {
+        "persona": {
+          "kind": "wpp",
+          "attributes": {
+            "mind": [
+              "curious",
+              "dry"
+            ],
+            "2": [
+              "two"
+            ],
+            "1": [
+              "one"
+            ],
+            "looks": "tall",
+            "likes": [
+              "tea",
+              5,
+              null,
+              "rain"
+            ]
+          }
+        }
+      }
+    },
+    "group_only_greetings": []
+  },
+  "name": "Wren",
+  "first_mes": "",
+  "scenario": "",
+  "description": "[character(\"Wren\") {\n1(\"one\")\n2(\"two\")\nmind(\"curious\" + \"dry\")\nlooks()\nlikes(\"tea\" + \"rain\")\n}]",
+  "personality": "",
+  "mes_example": ""
+}

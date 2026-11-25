@@ -1,0 +1,21 @@
+{
+  "entries": {
+    "a/b~c": {
+      "uid": 3,
+      "characterFilter": {
+        "isExclude": true,
+        "names": [
+          "Wren"
+        ],
+        "tags": []
+      },
+      "addMemo": true,
+      "x~y": 1,
+      "notes": "draft",
+      "empty": null,
+      "keys": [
+        "v3 name"
+      ]
+    }
+  }
+}

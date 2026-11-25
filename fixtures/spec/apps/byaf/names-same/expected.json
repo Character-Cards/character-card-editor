@@ -1,0 +1,23 @@
+[
+  {
+    "spec": "chara_card_v3",
+    "spec_version": "3.0",
+    "data": {
+      "name": "Tamsin",
+      "description": "",
+      "personality": "",
+      "scenario": "",
+      "first_mes": "",
+      "mes_example": "",
+      "creator": "",
+      "creator_notes": "",
+      "system_prompt": "",
+      "post_history_instructions": "",
+      "character_version": "",
+      "alternate_greetings": [],
+      "tags": [],
+      "group_only_greetings": [],
+      "extensions": {}
+    }
+  }
+]

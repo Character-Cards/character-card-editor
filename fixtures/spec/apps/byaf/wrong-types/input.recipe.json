@@ -1,0 +1,45 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json"
+        ],
+        "scenarios": [
+          "scenarios/scenario1.json"
+        ],
+        "author": {
+          "name": 3
+        }
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": [
+          "Tam"
+        ],
+        "displayName": 5,
+        "persona": false,
+        "loreItems": "lock",
+        "images": {}
+      }
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "json": {
+        "schemaVersion": 1,
+        "narrative": 1,
+        "firstMessages": "Hi",
+        "exampleMessages": 5,
+        "backgroundImage": 7
+      }
+    }
+  ]
+}

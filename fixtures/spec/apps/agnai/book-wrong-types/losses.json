@@ -1,0 +1,10 @@
+[
+  {"pointer": "/characterBook/description", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/entries", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/extensions", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/is_creation", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/name", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/recursiveScanning", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/scanDepth", "kind": "dropped", "rule": "AGNAI step 7"},
+  {"pointer": "/characterBook/tokenBudget", "kind": "dropped", "rule": "AGNAI step 7"}
+]

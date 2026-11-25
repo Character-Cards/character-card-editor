@@ -1,0 +1,6 @@
+[
+  {"pointer": "/entries/a~1b~0c/characterFilter", "kind": "dropped", "rule": "ST-WI step 16"},
+  {"pointer": "/entries/a~1b~0c/keys", "kind": "dropped", "rule": "ST-WI step 16"},
+  {"pointer": "/entries/a~1b~0c/notes", "kind": "dropped", "rule": "ST-WI step 16"},
+  {"pointer": "/entries/a~1b~0c/x~0y", "kind": "dropped", "rule": "ST-WI step 16"}
+]

@@ -1,0 +1,62 @@
+{
+  "kind": "png",
+  "cards": {
+    "a": {
+      "spec": "chara_card_v3",
+      "spec_version": "3.0",
+      "data": {
+        "name": "First",
+        "description": "A lamplighter in the river town of Greywater.",
+        "personality": "Patient, dry, curious.",
+        "scenario": "Dusk on the quay.",
+        "first_mes": "Mind the puddles.",
+        "mes_example": "",
+        "creator_notes": "",
+        "system_prompt": "",
+        "post_history_instructions": "",
+        "alternate_greetings": [],
+        "group_only_greetings": [],
+        "tags": [],
+        "creator": "Fixture Author",
+        "character_version": "1",
+        "extensions": {}
+      }
+    },
+    "b": {
+      "spec": "chara_card_v3",
+      "spec_version": "3.0",
+      "data": {
+        "name": "Second�",
+        "description": "A lamplighter in the river town of Greywater.",
+        "personality": "Patient, dry, curious.",
+        "scenario": "Dusk on the quay.",
+        "first_mes": "Mind the puddles.",
+        "mes_example": "",
+        "creator_notes": "",
+        "system_prompt": "",
+        "post_history_instructions": "",
+        "alternate_greetings": [],
+        "group_only_greetings": [],
+        "tags": [],
+        "creator": "Fixture Author",
+        "character_version": "1",
+        "extensions": {}
+      }
+    }
+  },
+  "raw": {
+    "b": "eyJzcGVjIjoiY2hhcmFfY2FyZF92MyIsInNwZWNfdmVyc2lvbiI6IjMuMCIsImRhdGEiOnsibmFtZSI6IlNlY29uZP8iLCJkZXNjcmlwdGlvbiI6IkEgbGFtcGxpZ2h0ZXIgaW4gdGhlIHJpdmVyIHRvd24gb2YgR3JleXdhdGVyLiIsInBlcnNvbmFsaXR5IjoiUGF0aWVudCwgZHJ5LCBjdXJpb3VzLiIsInNjZW5hcmlvIjoiRHVzayBvbiB0aGUgcXVheS4iLCJmaXJzdF9tZXMiOiJNaW5kIHRoZSBwdWRkbGVzLiIsIm1lc19leGFtcGxlIjoiIiwiY3JlYXRvcl9ub3RlcyI6IiIsInN5c3RlbV9wcm9tcHQiOiIiLCJwb3N0X2hpc3RvcnlfaW5zdHJ1Y3Rpb25zIjoiIiwiYWx0ZXJuYXRlX2dyZWV0aW5ncyI6W10sImdyb3VwX29ubHlfZ3JlZXRpbmdzIjpbXSwidGFncyI6W10sImNyZWF0b3IiOiJGaXh0dXJlIEF1dGhvciIsImNoYXJhY3Rlcl92ZXJzaW9uIjoiMSIsImV4dGVuc2lvbnMiOnt9fX0="
+  },
+  "chunks": [
+    {
+      "keyword": "chara",
+      "card": "a",
+      "compressed": false
+    },
+    {
+      "keyword": "chara",
+      "card": "b",
+      "compressed": false
+    }
+  ]
+}

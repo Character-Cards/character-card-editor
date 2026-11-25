@@ -1,0 +1,12 @@
+[
+  {"pointer": "/characters~1c1~1character.json/displayName", "kind": "dropped", "rule": "BYAF step 5"},
+  {"pointer": "/characters~1c1~1character.json/images", "kind": "dropped", "rule": "BYAF step 11"},
+  {"pointer": "/characters~1c1~1character.json/loreItems", "kind": "dropped", "rule": "BYAF step 10"},
+  {"pointer": "/characters~1c1~1character.json/name", "kind": "dropped", "rule": "BYAF step 5"},
+  {"pointer": "/characters~1c1~1character.json/persona", "kind": "dropped", "rule": "BYAF step 6"},
+  {"pointer": "/manifest.json/author/name", "kind": "dropped", "rule": "BYAF step 13"},
+  {"pointer": "/scenarios~1scenario1.json/backgroundImage", "kind": "dropped", "rule": "BYAF step 12"},
+  {"pointer": "/scenarios~1scenario1.json/exampleMessages", "kind": "dropped", "rule": "BYAF step 9"},
+  {"pointer": "/scenarios~1scenario1.json/firstMessages", "kind": "dropped", "rule": "BYAF step 8"},
+  {"pointer": "/scenarios~1scenario1.json/narrative", "kind": "dropped", "rule": "BYAF step 7"}
+]

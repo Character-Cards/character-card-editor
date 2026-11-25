@@ -1,0 +1,11 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "attributes": {
+      "mind": [
+        "curious"
+      ]
+    }
+  }
+}

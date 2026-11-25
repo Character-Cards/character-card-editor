@@ -1,0 +1,11 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "alternateGreetings": [
+    "Fog.",
+    null,
+    3,
+    "Rain."
+  ],
+  "tags": "river"
+}

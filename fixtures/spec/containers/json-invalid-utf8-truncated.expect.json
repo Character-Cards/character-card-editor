@@ -1,0 +1,12 @@
+{
+  "reads": "a",
+  "via": "json",
+  "why": "a JSON file holds a truncated four-byte sequence, 0xF0 0x9F 0x98, followed by ASCII in the card's name. It is one maximal invalid sequence, so the reader decodes it as exactly one U+FFFD (the WHATWG rule, which Python's decoder follows), reads the card (packages/CHOICES.md, \"JSON bytes\"), and says so in warnings.",
+  "basis": "convention",
+  "warnings": [
+    "invalid UTF-8 replaced in json"
+  ],
+  "detect_warnings": [
+    "invalid UTF-8 replaced in json"
+  ]
+}

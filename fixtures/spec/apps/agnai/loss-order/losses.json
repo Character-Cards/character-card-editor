@@ -1,0 +1,15 @@
+[
+  {"pointer": "/tags/0", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/1", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/10", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/2", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/3", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/4", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/5", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/6", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/7", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/8", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/tags/9", "kind": "dropped", "rule": "AGNAI step 6"},
+  {"pointer": "/Ａ", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/😀", "kind": "dropped", "rule": "AGNAI step 12"}
+]

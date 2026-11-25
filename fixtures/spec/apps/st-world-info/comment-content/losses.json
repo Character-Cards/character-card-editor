@@ -1,0 +1,4 @@
+[
+  {"pointer": "/entries/1/comment", "kind": "dropped", "rule": "ST-WI step 8"},
+  {"pointer": "/entries/1/content", "kind": "dropped", "rule": "ST-WI step 9"}
+]

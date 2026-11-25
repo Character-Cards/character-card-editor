@@ -1,0 +1,8 @@
+{
+  "kind": "charx",
+  "cards": {},
+  "raw": {
+    "a": "77u/77u/eyJzcGVjIjoiY2hhcmFfY2FyZF92MyIsInNwZWNfdmVyc2lvbiI6IjMuMCIsImRhdGEiOnsibmFtZSI6IkJvbTJjaGFyeCIsImRlc2NyaXB0aW9uIjoiQSBsYW1wbGlnaHRlciBpbiB0aGUgcml2ZXIgdG93biBvZiBHcmV5d2F0ZXIuIiwicGVyc29uYWxpdHkiOiJQYXRpZW50LCBkcnksIGN1cmlvdXMuIiwic2NlbmFyaW8iOiJEdXNrIG9uIHRoZSBxdWF5LiIsImZpcnN0X21lcyI6Ik1pbmQgdGhlIHB1ZGRsZXMuIiwibWVzX2V4YW1wbGUiOiIiLCJjcmVhdG9yX25vdGVzIjoiIiwic3lzdGVtX3Byb21wdCI6IiIsInBvc3RfaGlzdG9yeV9pbnN0cnVjdGlvbnMiOiIiLCJhbHRlcm5hdGVfZ3JlZXRpbmdzIjpbXSwiZ3JvdXBfb25seV9ncmVldGluZ3MiOltdLCJ0YWdzIjpbXSwiY3JlYXRvciI6IkZpeHR1cmUgQXV0aG9yIiwiY2hhcmFjdGVyX3ZlcnNpb24iOiIxIiwiZXh0ZW5zaW9ucyI6e319fQ=="
+  },
+  "card": "a"
+}

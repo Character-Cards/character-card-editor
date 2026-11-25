@@ -1,0 +1,4 @@
+[
+  {"pointer": "/entries/1/keysecondary/2", "kind": "dropped", "rule": "ST-WI step 7"},
+  {"pointer": "/entries/3/keysecondary", "kind": "dropped", "rule": "ST-WI step 7"}
+]

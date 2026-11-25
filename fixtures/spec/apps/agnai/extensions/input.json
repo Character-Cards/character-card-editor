@@ -1,0 +1,19 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "extensions": {
+    "x_app": [
+      1,
+      null
+    ],
+    "depth_prompt": null,
+    "agnai": {
+      "voice": null
+    }
+  },
+  "insert": null,
+  "voice": null,
+  "sprite": {
+    "body": "coat"
+  }
+}

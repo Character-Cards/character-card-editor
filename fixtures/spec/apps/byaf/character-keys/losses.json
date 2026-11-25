@@ -1,0 +1,4 @@
+[
+  {"pointer": "/characters~1c1~1character.json/greeting", "kind": "dropped", "rule": "BYAF step 3"},
+  {"pointer": "/characters~1c1~1character.json/tags", "kind": "dropped", "rule": "BYAF step 3"}
+]

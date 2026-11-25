@@ -1,0 +1,7 @@
+[
+  {"pointer": "/entries/0/extensions/group", "kind": "dropped", "rule": "ST-WI step 15"},
+  {"pointer": "/entries/0/extensions/match_whole_words", "kind": "dropped", "rule": "ST-WI step 15"},
+  {"pointer": "/entries/0/extensions/position", "kind": "dropped", "rule": "ST-WI step 15"},
+  {"pointer": "/entries/1/extensions", "kind": "dropped", "rule": "ST-WI step 15"},
+  {"pointer": "/entries/3/extensions/useProbability", "kind": "dropped", "rule": "ST-WI step 15"}
+]

@@ -1,0 +1,16 @@
+{
+  "entries": {
+    "0": {
+      "constant": true,
+      "selective": false
+    },
+    "1": {
+      "constant": 1,
+      "selective": "true"
+    },
+    "2": {
+      "constant": null,
+      "selective": null
+    }
+  }
+}

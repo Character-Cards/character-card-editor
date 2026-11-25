@@ -1,0 +1,43 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json"
+        ],
+        "scenarios": [
+          "scenarios/scenario1.json"
+        ]
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed"
+      }
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "json": {
+        "schemaVersion": 1
+      }
+    },
+    {
+      "name": "card.json",
+      "json": {
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+          "name": "Tam"
+        }
+      }
+    }
+  ]
+}

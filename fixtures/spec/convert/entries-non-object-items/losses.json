@@ -1,0 +1,17 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/character_book/entries/1",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/character_book/entries/3",
+    "kind": "dropped",
+    "rule": "§2.3"
+  }
+]

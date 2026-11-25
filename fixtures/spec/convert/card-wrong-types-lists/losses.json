@@ -1,0 +1,42 @@
+[
+  {
+    "pointer": "/data/alternate_greetings/2",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/character_version",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/creator",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/extensions",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/first_mes",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/group_only_greetings/0",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/tags/1",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/tags/3",
+    "kind": "dropped",
+    "rule": "§2.3"
+  }
+]

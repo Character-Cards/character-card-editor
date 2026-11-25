@@ -1,0 +1,16 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "kind": "boostyle",
+    "attributes": {
+      "mind": [
+        "curious",
+        "dry"
+      ],
+      "age": [
+        "30"
+      ]
+    }
+  }
+}

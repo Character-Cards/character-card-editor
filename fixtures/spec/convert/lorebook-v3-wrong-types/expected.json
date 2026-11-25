@@ -1,0 +1,21 @@
+{
+  "spec": "lorebook_v4",
+  "spec_version": "4.0",
+  "data": {
+    "extensions": {},
+    "entries": [
+      {
+        "keys": [],
+        "content": "Kept.",
+        "id": 7,
+        "use_regex": false,
+        "enabled": true,
+        "insertion_order": 0,
+        "extensions": {}
+      }
+    ],
+    "name": "Greywater gazetteer",
+    "description": "Places in the river town.",
+    "scan_depth": 4
+  }
+}

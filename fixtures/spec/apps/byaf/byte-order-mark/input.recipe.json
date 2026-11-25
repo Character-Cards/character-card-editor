@@ -1,0 +1,17 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "text": "﻿{\"schemaVersion\": 1, \"characters\": [\"characters/c1/character.json\"], \"scenarios\": [\"scenarios/scenario1.json\"]}"
+    },
+    {
+      "name": "characters/c1/character.json",
+      "text": "﻿{\"schemaVersion\": 1, \"name\": \"Tam\", \"displayName\": \"Tamsin Reed\"}"
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "text": "﻿{\"schemaVersion\": 1, \"narrative\": \"Dawn.\"}"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+[
+  {"pointer": "/characterBook/entries/0/excludeRecursion", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/0/probability", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/0/selectiveLogic", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/0/useProbability", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/culture", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imagePresetId", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imageProviderId", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/imageSettings", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/prefill", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/visualType", "kind": "dropped", "rule": "AGNAI step 12"},
+  {"pointer": "/voiceDisabled", "kind": "dropped", "rule": "AGNAI step 12"}
+]

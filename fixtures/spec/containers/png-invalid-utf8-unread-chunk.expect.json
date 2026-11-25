@@ -1,0 +1,9 @@
+{
+  "reads": "a",
+  "via": "ccv4",
+  "why": "A valid ccv4 chunk and a ccv3 chunk with an invalid byte. read uses the ccv4 chunk and gives no warning, because the damaged chunk is not the card it returns; detect lists both chunks, and a warning for the ccv3 one (packages/CHOICES.md, \"Warnings\").",
+  "basis": "convention",
+  "detect_warnings": [
+    "invalid UTF-8 replaced in ccv3"
+  ]
+}

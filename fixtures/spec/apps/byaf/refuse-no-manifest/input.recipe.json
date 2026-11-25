@@ -1,0 +1,27 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "byaf/manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json"
+        ],
+        "scenarios": [
+          "scenarios/scenario1.json"
+        ]
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed"
+      }
+    }
+  ]
+}

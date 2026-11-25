@@ -1,0 +1,9 @@
+{
+  "reads": "a",
+  "via": "chara",
+  "why": "Two `chara` chunks: the first is clean and the second has an invalid byte. read uses the first chunk of the keyword and gives no warning, because the damaged chunk is not the card it returns; detect lists both chunks and gives one warning for the source `chara` (packages/CHOICES.md, \"Warnings\").",
+  "basis": "convention",
+  "detect_warnings": [
+    "invalid UTF-8 replaced in chara"
+  ]
+}

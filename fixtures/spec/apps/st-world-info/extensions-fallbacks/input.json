@@ -1,0 +1,45 @@
+{
+  "entries": {
+    "0": {
+      "position": null,
+      "excludeRecursion": null,
+      "displayIndex": null,
+      "probability": null,
+      "useProbability": null,
+      "depth": null,
+      "selectiveLogic": null,
+      "outletName": null,
+      "group": null,
+      "groupOverride": null,
+      "groupWeight": null,
+      "preventRecursion": null,
+      "delayUntilRecursion": null,
+      "scanDepth": null,
+      "matchWholeWords": null,
+      "useGroupScoring": null,
+      "caseSensitive": null,
+      "automationId": null,
+      "role": null,
+      "vectorized": null,
+      "sticky": null,
+      "cooldown": null,
+      "delay": null,
+      "matchPersonaDescription": null,
+      "matchCharacterDescription": null,
+      "matchCharacterPersonality": null,
+      "matchCharacterDepthPrompt": null,
+      "matchScenario": null,
+      "matchCreatorNotes": null,
+      "triggers": null,
+      "ignoreBudget": null
+    },
+    "1": {
+      "depth": "deep",
+      "role": "user",
+      "triggers": "normal",
+      "group": 7,
+      "probability": true,
+      "excludeRecursion": "yes"
+    }
+  }
+}

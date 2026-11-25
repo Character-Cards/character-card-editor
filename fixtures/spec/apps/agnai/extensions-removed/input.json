@@ -1,0 +1,11 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "extensions": {
+    "depth_prompt": {
+      "prompt": "Tired.",
+      "depth": 4
+    },
+    "agnai": {}
+  }
+}

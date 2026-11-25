@@ -1,0 +1,27 @@
+[
+  {
+    "pointer": "/data/alternate_greetings/1",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/description",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/group_only_greetings",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/name",
+    "kind": "dropped",
+    "rule": "§2.3"
+  },
+  {
+    "pointer": "/data/tags",
+    "kind": "dropped",
+    "rule": "§2.3"
+  }
+]

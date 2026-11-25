@@ -1,0 +1,12 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "extensions": [
+    "x"
+  ],
+  "insert": {
+    "prompt": "P.",
+    "depth": 2
+  },
+  "appearance": "Tall."
+}

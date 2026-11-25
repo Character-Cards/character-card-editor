@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "The text of a JSON file starts with two byte order marks. One is removed and the second is text, so the JSON does not parse and no card is read (packages/CHOICES.md, \"Byte order mark\"). The bytes are not JSON either, so detect finds no container.",
+  "basis": "convention"
+}

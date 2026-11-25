@@ -1,0 +1,12 @@
+{
+  "reads": "a",
+  "via": "json",
+  "why": "a JSON file holds one byte, 0xFF, that is not UTF-8, in the card's name. The reader decodes it as U+FFFD and reads the card (packages/CHOICES.md, \"JSON bytes\"), and says so in warnings.",
+  "basis": "convention",
+  "warnings": [
+    "invalid UTF-8 replaced in json"
+  ],
+  "detect_warnings": [
+    "invalid UTF-8 replaced in json"
+  ]
+}

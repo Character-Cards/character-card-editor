@@ -1,0 +1,21 @@
+{
+  "entries": {
+    "0": {
+      "keysecondary": "night, storm"
+    },
+    "1": {
+      "keysecondary": [
+        "night",
+        null,
+        false
+      ]
+    },
+    "2": {
+      "keysecondary": []
+    },
+    "3": {
+      "keysecondary": 4
+    },
+    "4": {}
+  }
+}

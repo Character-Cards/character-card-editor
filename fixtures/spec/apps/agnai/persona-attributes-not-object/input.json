@@ -1,0 +1,10 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "kind": "attributes",
+    "attributes": [
+      "curious"
+    ]
+  }
+}

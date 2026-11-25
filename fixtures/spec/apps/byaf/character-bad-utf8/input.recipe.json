@@ -1,0 +1,18 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "characters": [
+          "characters/c1/character.json"
+        ]
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "base64": "eyJzY2hlbWFWZXJzaW9uIjogMSwgImlkIjogImMxIiwgIm5hbWUiOiAiVGFt/yIsICJkaXNwbGF5TmFtZSI6ICJUYW1zaW4gUmVlZCJ9"
+    }
+  ]
+}

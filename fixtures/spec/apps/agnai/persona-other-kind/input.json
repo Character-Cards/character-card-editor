@@ -1,0 +1,12 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "persona": {
+    "kind": "prose",
+    "attributes": {
+      "text": [
+        "Wren."
+      ]
+    }
+  }
+}

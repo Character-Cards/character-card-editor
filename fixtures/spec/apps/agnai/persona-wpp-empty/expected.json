@@ -1,0 +1,34 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Wren",
+    "description": "[character(\"Wren\") {\n\n}]",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "tags": [],
+    "creator": "",
+    "character_version": "",
+    "extensions": {
+      "agnai": {
+        "persona": {
+          "kind": "wpp",
+          "attributes": {}
+        }
+      }
+    },
+    "group_only_greetings": []
+  },
+  "name": "Wren",
+  "first_mes": "",
+  "scenario": "",
+  "description": "[character(\"Wren\") {\n\n}]",
+  "personality": "",
+  "mes_example": ""
+}

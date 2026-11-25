@@ -6,3 +6,5 @@ dist-offline/
 test-results/
 playwright-report/
 .tmp/
+# The vendored reference libraries ship their build (tools/vendor-specs.mjs).
+!vendor/character-card-specs/*/dist/

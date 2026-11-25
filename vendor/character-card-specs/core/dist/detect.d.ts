@@ -1,0 +1,29 @@
+import type { DetectResult, Version } from "./types.js";
+/** Bytes (`Uint8Array`, `ArrayBuffer`, `DataView` or any typed array), a JSON string, or a parsed object. */
+export type Input = Uint8Array | ArrayBuffer | ArrayBufferView | string | object;
+/**
+ * The bytes of an input given as bytes, as a `Uint8Array` over the same memory; `undefined` for a string or a
+ * parsed object. An `ArrayBuffer` (what `await file.arrayBuffer()` gives in a browser), a `SharedArrayBuffer`, a
+ * `DataView` and every typed array count as bytes. Checked by tag as well as `instanceof`, so values from another
+ * realm (an iframe, a worker) count too.
+ */
+export declare function bytesOf(input: unknown): Uint8Array | undefined;
+/**
+ * §13.1: tells versions apart by `spec` (and `spec_version` for 3.1). "no `spec`, and `name` at the top level" is a
+ * V1 card; a `spec` of `null` is read as absent (§2.3).
+ */
+export declare function versionOf(card: unknown): Version | null;
+/** A detect result, and for each of its `cards` (by index) whether its text had invalid UTF-8 replaced. */
+export interface Detected {
+    result: DetectResult;
+    replaced: boolean[];
+}
+/**
+ * §4.1 to §4.3: finds the container and every card in it. JSON nested deeper than `MAX_DEPTH` (a JSON input, a
+ * chunk or a card file) is read as JSON that doesn't parse. Invalid UTF-8 in a source is replaced, not refused,
+ * and `warnings` says so (packages/CHOICES.md, "Warnings"); it is absent when there is none. Never throws.
+ */
+export declare function detect(input: Input): DetectResult;
+export declare const warning: (source: string) => string;
+/** `detect`, with the sources that had text replaced, for `read` to pick from. */
+export declare function detectWithSources(input: Input): Detected;

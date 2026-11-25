@@ -1,0 +1,108 @@
+{
+  "entries": {
+    "0": {
+      "uid": 0,
+      "key": [
+        "harbour",
+        "Saltgate"
+      ],
+      "keysecondary": [
+        "fog"
+      ],
+      "comment": "The harbour",
+      "content": "Saltgate's harbour fills with fog every evening.",
+      "constant": false,
+      "vectorized": false,
+      "selective": true,
+      "selectiveLogic": 0,
+      "addMemo": true,
+      "order": 100,
+      "position": 0,
+      "disable": false,
+      "ignoreBudget": false,
+      "excludeRecursion": false,
+      "preventRecursion": false,
+      "matchPersonaDescription": false,
+      "matchCharacterDescription": false,
+      "matchCharacterPersonality": false,
+      "matchCharacterDepthPrompt": false,
+      "matchScenario": false,
+      "matchCreatorNotes": false,
+      "delayUntilRecursion": 0,
+      "probability": 100,
+      "useProbability": true,
+      "depth": 4,
+      "outletName": "",
+      "group": "",
+      "groupOverride": false,
+      "groupWeight": 100,
+      "scanDepth": null,
+      "caseSensitive": null,
+      "matchWholeWords": null,
+      "useGroupScoring": null,
+      "automationId": "",
+      "role": null,
+      "sticky": 0,
+      "cooldown": 0,
+      "delay": 0,
+      "triggers": [],
+      "displayIndex": 0,
+      "characterFilter": {
+        "isExclude": false,
+        "names": [],
+        "tags": []
+      }
+    },
+    "1": {
+      "uid": 1,
+      "key": [
+        "lighthouse"
+      ],
+      "keysecondary": [],
+      "comment": "The lighthouse keeper",
+      "content": "Old Brannoch keeps the lighthouse and distrusts boats.",
+      "constant": true,
+      "vectorized": false,
+      "selective": false,
+      "selectiveLogic": 3,
+      "addMemo": false,
+      "order": 50,
+      "position": 4,
+      "disable": true,
+      "ignoreBudget": true,
+      "excludeRecursion": true,
+      "preventRecursion": true,
+      "matchPersonaDescription": true,
+      "matchCharacterDescription": true,
+      "matchCharacterPersonality": true,
+      "matchCharacterDepthPrompt": true,
+      "matchScenario": true,
+      "matchCreatorNotes": true,
+      "delayUntilRecursion": 2,
+      "probability": 40,
+      "useProbability": true,
+      "depth": 2,
+      "outletName": "coast",
+      "group": "keepers",
+      "groupOverride": true,
+      "groupWeight": 30,
+      "scanDepth": 6,
+      "caseSensitive": true,
+      "matchWholeWords": false,
+      "useGroupScoring": true,
+      "automationId": "lamp",
+      "role": 1,
+      "sticky": 3,
+      "cooldown": 2,
+      "delay": 1,
+      "triggers": [
+        "normal"
+      ],
+      "displayIndex": 1
+    }
+  },
+  "originalData": {
+    "name": "Saltgate",
+    "entries": []
+  }
+}

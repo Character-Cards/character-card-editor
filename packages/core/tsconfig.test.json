@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true, "composite": false, "declaration": false, "rootDir": ".",
-    "lib": ["esnext", "dom"], "types": ["node"]
+    "lib": ["esnext", "dom"], "types": ["node"],
+    // The vendored app-readers' declarations name the core by its package name (test/helpers/reference.ts).
+    "paths": { "character-card-specs": ["../../vendor/character-card-specs/core/dist/index.d.ts"] }
   },
   "include": ["src", "test"]
 }

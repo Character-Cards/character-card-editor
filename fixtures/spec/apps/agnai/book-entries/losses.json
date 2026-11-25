@@ -1,0 +1,23 @@
+[
+  {"pointer": "/characterBook/entries/1", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/3/keywords/2", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/3/secondaryKeys/1", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/comment", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/constant", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/enabled", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/entry", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/id", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/keywords", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/name", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/position", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/priority", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/secondaryKeys", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/selective", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/4/weight", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/excludeRecursion", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/extensions", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/position", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/probability", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/selectiveLogic", "kind": "dropped", "rule": "AGNAI step 8"},
+  {"pointer": "/characterBook/entries/5/useProbability", "kind": "dropped", "rule": "AGNAI step 8"}
+]

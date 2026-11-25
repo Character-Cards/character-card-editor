@@ -1,0 +1,20 @@
+{
+  "kind": "character",
+  "name": "Wren",
+  "characterBook": {
+    "name": 5,
+    "description": [
+      "x"
+    ],
+    "entries": "none",
+    "extensions": [],
+    "scanDepth": "50",
+    "tokenBudget": true,
+    "recursiveScanning": 1,
+    "is_creation": true,
+    "kind": "memory",
+    "_id": "b",
+    "userId": "u",
+    "notes": null
+  }
+}

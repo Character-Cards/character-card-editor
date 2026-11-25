@@ -1,0 +1,25 @@
+export declare const PNG_SIGNATURE: Uint8Array<ArrayBuffer>;
+/** A 1x1 greyscale PNG; the same bytes as tiny_png() in scripts/make-container-fixtures.py. */
+export declare const TINY_PNG: Uint8Array<ArrayBuffer>;
+export interface Chunk {
+    type: string;
+    data: Uint8Array;
+    keyword?: string;
+    text?: string;
+    compressed?: boolean;
+}
+export type ChunksResult = {
+    ok: true;
+    chunks: Chunk[];
+} | {
+    ok: false;
+    error: string;
+};
+/** CRC-32 (ISO 3309), as PNG chunks and ZIP entries use it, over the parts in order. */
+export declare function crc32(parts: Uint8Array[]): number;
+export declare function readChunks(bytes: Uint8Array): ChunksResult;
+/** Rewrites a PNG: drops existing card text chunks (and `chara-ext-asset_` chunks unless dropAssets is false), writes the new tEXt chunks just before IEND. Throws only on a bad picture. */
+export declare function writePngWithText(picture: Uint8Array, texts: {
+    keyword: string;
+    text: string;
+}[], dropAssets?: boolean): Uint8Array;

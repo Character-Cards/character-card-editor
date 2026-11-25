@@ -1,0 +1,33 @@
+{
+  "about": "detectApp results (references/app-readers.md, Telling the inputs apart). A row gives its input as file (a path relative to this folder, passed as bytes), text (passed as JSON text) or json (a parsed JSON value), with the expected result.",
+  "cases": [
+    {"file": "st-world-info/full/input.json", "expect": "st-world-info", "why": "a world info file: an entries object, no spec (rule 4)"},
+    {"file": "agnai/full/input.json", "expect": "agnai", "why": "kind is \"character\" (rule 3)"},
+    {"file": "agnai/minimal-five-keys/input.json", "expect": "agnai", "why": "the five keys, each null, and no kind (rule 3)"},
+    {"file": "byaf/full/input.byaf", "expect": "byaf", "why": "a ZIP archive with manifest.json (rule 2)"},
+    {"file": "byaf/refuse-manifest-not-json/input.byaf", "expect": "byaf", "why": "rule 2 looks only at the entry name; the reader then refuses it"},
+    {"file": "byaf/refuse-charx/input.byaf", "expect": null, "why": "card.json at the root makes it a CHARX file, read by the core, though it holds manifest.json (rule 1)"},
+    {"file": "byaf/refuse-charx-v4/input.byaf", "expect": null, "why": "card_v4.json at the root: a V4 CHARX file (rule 1)"},
+    {"file": "byaf/refuse-no-manifest/input.byaf", "expect": null, "why": "a ZIP archive without manifest.json at its root (rule 2)"},
+    {"file": "byaf/refuse-not-zip/input.byaf", "expect": null, "why": "not a ZIP archive, so JSON text: an object with neither the Agnai keys nor entries (rule 5)"},
+    {"file": "st-world-info/refuse-too-deep/input.json", "expect": null, "why": "nested 1,001 levels deep"},
+    {"file": "st-world-info/depth-1000/input.json", "expect": "st-world-info", "why": "nested exactly 1,000 levels deep"},
+    {"json": {"kind": "character", "entries": {"0": {"content": "x"}}}, "expect": "agnai", "why": "both an Agnai character and a world: Agnai is tested first (rule 3)"},
+    {"json": {"name": "A", "persona": null, "greeting": "", "scenario": "", "sampleChat": "", "entries": {}}, "expect": "agnai", "why": "the five keys and an entries object: rule 3 first"},
+    {"json": {"spec": null, "entries": {}}, "expect": "st-world-info", "why": "a spec of null is no spec key (Convention 1)"},
+    {"json": {"spec": null, "kind": "character"}, "expect": "agnai", "why": "a spec of null is no spec key (Convention 1)"},
+    {"json": {"spec": "lorebook_v3", "entries": {}}, "expect": null, "why": "a spec key: read by the core (rule 5)"},
+    {"json": {"spec": "chara_card_v2", "spec_version": "2.0", "kind": "character", "data": {"name": "A"}}, "expect": null, "why": "a spec key: a V2 card (rule 5)"},
+    {"json": {"spec": "lorebook_v3", "data": {"extensions": {}, "entries": []}}, "expect": null, "why": "a lorebook_v3 file (rule 5)"},
+    {"json": {"entries": []}, "expect": null, "why": "entries is an array, a V3 lorebook's shape (rule 4)"},
+    {"json": {"entries": null}, "expect": null, "why": "entries is null (rule 4)"},
+    {"json": {"kind": "Character", "name": "A"}, "expect": null, "why": "kind is compared exactly, and four of the five keys are missing"},
+    {"json": {"name": "A", "persona": {}, "greeting": "", "scenario": ""}, "expect": null, "why": "four of the five Agnai keys"},
+    {"json": [{"entries": {}}], "expect": null, "why": "a JSON array"},
+    {"json": 5, "expect": null, "why": "a JSON number"},
+    {"text": "\ufeff  {\"entries\": {}}", "expect": "st-world-info", "why": "JSON text with a byte order mark and leading spaces"},
+    {"text": "not a card", "expect": null, "why": "text that is not JSON"},
+    {"text": "{\"entries\": {}", "expect": null, "why": "JSON text that doesn't parse"},
+    {"text": "", "expect": null, "why": "empty input"}
+  ]
+}

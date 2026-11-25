@@ -1,0 +1,27 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0/content",
+    "kind": "dropped",
+    "rule": "§13.4 step 1"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/enabled",
+    "kind": "dropped",
+    "rule": "§13.4 step 1"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/insertion_order",
+    "kind": "dropped",
+    "rule": "§13.4 step 1"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/keys",
+    "kind": "dropped",
+    "rule": "§13.4 step 1"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/use_regex",
+    "kind": "dropped",
+    "rule": "§13.4 step 1"
+  }
+]

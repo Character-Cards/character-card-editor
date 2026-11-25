@@ -1,0 +1,6 @@
+{
+  "reads": "a",
+  "via": "card.json",
+  "why": "The text of `card.json` of a CHARX file starts with one byte order mark. Exactly one is removed, so the card is read (packages/CHOICES.md, \"Byte order mark\"). A byte order mark is no replacement, so there is no warning.",
+  "basis": "convention"
+}

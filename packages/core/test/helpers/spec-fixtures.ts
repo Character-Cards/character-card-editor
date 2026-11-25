@@ -41,7 +41,8 @@ export function containerCases(): ContainerCase[] {
   const root = join(SPEC, "containers");
   return readdirSync(root).filter((f) => f.endsWith(".expect.json")).sort().map((f) => {
     const name = f.replace(/\.expect\.json$/, "");
-    const file = readdirSync(root).find((g) => g.startsWith(`${name}.`) && !g.endsWith(".json"))!;
+    // The built file: `<name>.png`, `<name>.charx`, or for a JSON container `<name>.json`.
+    const file = readdirSync(root).find((g) => g.startsWith(`${name}.`) && !g.endsWith(".expect.json") && /^[^.]+$/.test(g.slice(name.length + 1)))!;
     const exp = readJson(join(root, f)) as { reads: string | null; via: string | null; basis: string };
     const recipe = readJson(join(root, "sources", `${name}.json`)) as { cards: Record<string, unknown> };
     return { name, file, bytes: new Uint8Array(readFileSync(join(root, file))), reads: exp.reads, via: exp.via, cards: recipe.cards, basis: exp.basis };

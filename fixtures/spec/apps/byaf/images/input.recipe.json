@@ -1,0 +1,84 @@
+{
+  "kind": "byaf",
+  "entries": [
+    {
+      "name": "manifest.json",
+      "json": {
+        "schemaVersion": 1,
+        "createdAt": "2026-01-02T03:04:05.000Z",
+        "characters": [
+          "characters/c1/character.json"
+        ],
+        "scenarios": [
+          "scenarios/scenario1.json"
+        ]
+      }
+    },
+    {
+      "name": "characters/c1/character.json",
+      "json": {
+        "schemaVersion": 1,
+        "id": "c1",
+        "name": "Tam",
+        "displayName": "Tamsin Reed",
+        "images": [
+          null,
+          {
+            "path": "images/a.webp",
+            "label": "Smile"
+          },
+          {
+            "path": "pics/b.png"
+          },
+          {
+            "path": "images/C.PNG"
+          },
+          {
+            "path": "images/missing.png"
+          },
+          "images/d.png",
+          {
+            "path": "images/e.jpeg"
+          },
+          {
+            "path": "images/f.gif",
+            "label": null
+          },
+          {
+            "label": "no path"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scenarios/scenario1.json",
+      "json": {
+        "schemaVersion": 1
+      }
+    },
+    {
+      "name": "characters/c1/images/a.webp",
+      "picture": true
+    },
+    {
+      "name": "characters/c1/pics/b.png",
+      "picture": true
+    },
+    {
+      "name": "characters/c1/images/C.PNG",
+      "picture": true
+    },
+    {
+      "name": "characters/c1/images/e.jpeg",
+      "picture": true
+    },
+    {
+      "name": "characters/c1/images/f.gif",
+      "picture": true
+    },
+    {
+      "name": "characters/c1/images/unlisted.png",
+      "picture": true
+    }
+  ]
+}

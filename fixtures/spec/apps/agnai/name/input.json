@@ -1,0 +1,12 @@
+{
+  "kind": "character",
+  "name": 5,
+  "persona": {
+    "kind": "boostyle",
+    "attributes": {
+      "mind": [
+        "calm"
+      ]
+    }
+  }
+}

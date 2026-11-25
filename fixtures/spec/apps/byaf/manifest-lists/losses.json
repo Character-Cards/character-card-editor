@@ -1,0 +1,11 @@
+[
+  {"pointer": "/manifest.json/author/backyardURL", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/author/x~0y", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/characters/1", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/exportedBy", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/scenarios/1", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/scenarios/2", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/scenarios/3", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/scenarios/4", "kind": "dropped", "rule": "BYAF step 2"},
+  {"pointer": "/manifest.json/scenarios/6", "kind": "dropped", "rule": "BYAF step 2"}
+]

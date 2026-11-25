@@ -1,0 +1,9 @@
+{
+  "name": "Wren",
+  "persona": {
+    "kind": "text",
+    "attributes": {}
+  },
+  "greeting": "Hi.",
+  "scenario": ""
+}
