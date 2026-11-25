@@ -49,56 +49,18 @@ const roundTripWanted = (c: ExportCase): unknown =>
   c.roundtrip ?? lessLosses(c.input as JsonObject, c.losses as { pointer: string; kind: string }[], c.expected as JsonObject);
 
 /**
- * The differences at character-card-specs 6cabd10 (phase 12 Task 0; Tasks 1 and 2 brought steps 1 to 10 to the reference),
+ * The differences at character-card-specs 6cabd10 (phase 12 Task 0; Tasks 1 to 3 brought steps 1 to 15 to the reference),
  * by test name, with the pointer where each first differs (sorted keys, as in the cross-check). `<case>` is the card,
  * `<case>: losses` the loss report, `<case>: roundtrip` the round trip (every case Step 1 doesn't refuse: against its
  * roundtrip.json, or else the input less its losses), `files/<case>` a container case. The comment names the V3X step
  * (references/v3-export.md) that decides the first difference; a `losses` entry names the rules of the case's
- * losses.json that ccedit's export doesn't report yet (steps 1 to 10 report). The task that fixes one removes it.
+ * losses.json that ccedit's export doesn't report yet (every step reports). The task that fixes one removes it.
  */
 const KNOWN: Record<string, string> = {
-  "entry-defaults": "/data/character_book/entries/0/content", // V3X 12
-  "entry-extensions-localizations: losses": "/0", // not reported yet: V3X step 12
-  "entry-localizations-wrong": "/data/character_book/entries/0/localizations", // V3X 13
-  "entry-localizations-wrong: losses": "/0", // not reported yet: V3X step 13
-  "entry-localizations-wrong: roundtrip": "/data/character_book/entries/0/localizations", // round trip; V3X 13
-  "entry-localizations: losses": "/0", // not reported yet: V3X step 13
-  "entry-removed-keys": "/data/character_book/entries/0/position", // V3X 12
-  "entry-removed-keys: losses": "/0", // not reported yet: V3X step 12
-  "entry-removed-keys: roundtrip": "/data/character_book/entries/0/content", // round trip; V3X 12 (position and secondary_keys copied, read back as decorators)
-  "entry-wrong-types": "/data/character_book/entries/0/case_sensitive", // V3X 12
-  "entry-wrong-types: losses": "/0", // not reported yet: V3X step 12
-  "entry-wrong-types: roundtrip": "/data/character_book/entries/0/case_sensitive", // round trip; V3X 12
   "files/charx-full": "/cards/0/card/data/extensions/regex_scripts", // V3X 14
   "files/png-chunks-removed": "/chunks/3/keyword", // Files, PNG 2 (R13): chara-ext-asset_ chunks kept
   "files/png-full": "/cards/1/card/data/extensions/regex_scripts", // V3X 14
-  "full": "/data/extensions/regex_scripts", // V3X 14
-  "full: losses": "/0/pointer", // not reported yet: V3X step 11, V3X step 13, V3X step 14 (first /data/appearance)
-  "full: roundtrip": "/data/extensions/regex_scripts", // round trip; V3X 14
-  "lang-macro-not-counted": "/data/extensions/regex_scripts", // V3X 14, then 15
-  "lang-macro-not-counted: losses": "/0", // not reported yet: V3X step 14
-  "lang-macro-not-counted: roundtrip": "/data/extensions/regex_scripts", // round trip; V3X 14
   "localizations-empty: roundtrip": "/data/localizations", // round trip; ccedit's lift reads extensions.localizations {"locales": {}} back as no localizations, toV4 as {} (the export is the reference's, V3X 5)
-  "lorebook-entries-items": "/data/character_book/entries/0", // V3X 11
-  "lorebook-entries-items: losses": "/0", // not reported yet: V3X step 11
-  "lorebook-wrong-fields": "/data/character_book/description", // V3X 11
-  "lorebook-wrong-fields: losses": "/0", // not reported yet: V3X step 11
-  "lorebook-wrong-fields: roundtrip": "/data/character_book/entries", // round trip; V3X 11
-  "lorebook-wrong-type": "/data/character_book", // V3X 11
-  "lorebook-wrong-type: losses": "/0", // not reported yet: V3X step 11
-  "lorebook: losses": "/0", // not reported yet: V3X step 11
-  "no-place-appearance: losses": "/0", // not reported yet: V3X step 14
-  "no-place-characters-adult: losses": "/0", // not reported yet: V3X step 14
-  "no-place-content-warnings: losses": "/0", // not reported yet: V3X step 14
-  "no-place-picture-prompt: losses": "/0", // not reported yet: V3X step 14
-  "no-place-scripts": "/data/extensions/regex_scripts", // V3X 14
-  "no-place-scripts: losses": "/0", // not reported yet: V3X step 14
-  "no-place-scripts: roundtrip": "/data/extensions/regex_scripts", // round trip; V3X 14
-  "no-place-variables": "/data/extensions/risuai", // V3X 14
-  "no-place-variables: losses": "/0", // not reported yet: V3X step 14
-  "no-place-variables: roundtrip": "/data/extensions/risuai", // round trip; V3X 14
-  "no-place-voice: losses": "/0", // not reported yet: V3X step 14
-  "no-place-wrong-types: losses": "/0", // not reported yet: V3X step 14
 };
 
 function check(name: string, actual: Json, expected: unknown): void {

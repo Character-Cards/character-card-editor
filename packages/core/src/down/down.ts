@@ -22,7 +22,7 @@ export interface DownResult {
   /** Kinds "info" and "loss" only. Paths are V4 pointers. */
   changes: Change[];
   /** The reference export's loss report (references/v3-export.md, "Losses"): pointers into the V4 input, rules
-   * `V3X step N`, sorted and de-duplicated. Steps 1 to 7 report today (phase 12 Task 1). */
+   * `V3X step N`, sorted and de-duplicated. Every step 2 to 14 reports. */
   specLosses: SpecLoss[];
 }
 
@@ -55,13 +55,26 @@ const READ_KEYS = new Set([...COPIED_TEXT, ...GREETINGS, ...CARD_V4_ONLY, "scrip
   "talkativeness", "depth_prompt", "rating", "assets", "character_book", "creator_notes_multilingual"]);
 const SPEC_REF = "CHANGES_V4 §12";
 
-/** Whether a text outside extensions (and outside scripts and variables, the applications' own forms) holds {{lang}}. */
-function hasLangMacro(value: Json, key = ""): boolean {
-  if (key === "extensions" || key === "scripts" || key === "variables") return false;
-  if (typeof value === "string") return /\{\{lang\}\}/i.test(value);
-  if (Array.isArray(value)) return value.some((v) => hasLangMacro(v));
-  if (isObject(value)) return Object.entries(value).some(([k, v]) => hasLangMacro(v, k));
-  return false;
+/** Convention 8's fold: `A` to `Z` to `a` to `z`, nothing else. */
+const foldAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const hasLang = (v: Json | undefined): boolean => typeof v === "string" && foldAscii(v).includes("{{lang}}");
+const MACRO_TEXTS = ["description", "personality", "scenario", "mes_example", "system_prompt", "post_history_instructions", "first_mes"];
+
+/** V3X step 15: whether the card as written has `{{lang}}` (any ASCII case) in a text where V4 replaces macros (§10.2):
+ * the macro texts, each greeting, `depth_prompt.prompt`, the same fields of the written card locales, and an entry's
+ * `content` and its locales' `content`. An entry's `name` and `comment` are not macro texts. */
+function hasLangMacro(data: JsonObject): boolean {
+  const ext = dictOf(data.extensions);
+  const texts = (o: JsonObject): boolean => MACRO_TEXTS.some((k) => hasLang(o[k]))
+    || GREETINGS.some((k) => listed(o[k]).some((g) => hasLang(g)));
+  if (hasLang(dictOf(ext.depth_prompt).prompt) || texts(data)) return true;
+  const locales = dictOf(dictOf(ext.localizations).locales);
+  if (Object.values(locales).some((l) => isObject(l) && (texts(l) || hasLang(dictOf(l.depth_prompt).prompt)))) return true;
+  return listed(dictOf(data.character_book).entries).some((e) => {
+    if (!isObject(e)) return false;
+    if (hasLang(e.content)) return true;
+    return Object.values(dictOf(dictOf(e.extensions).localizations)).some((l) => isObject(l) && hasLang(l.content));
+  });
 }
 
 /** The holder's derived record (phase 8 §2), taken out of its extensions: it is never written to V3.1. A `ccedit`
@@ -169,8 +182,10 @@ class Down {
       message: "Fingerprints of the base text have no place in V3 and were left out." });
   }
 
-  /** The book's own localizations and each entry's translations (card_v4.py:388-392); `at` points at the book. */
-  book(book: JsonObject, at: string): void {
+  /** A standalone lorebook (kind "lorebook", which the reference export doesn't cover): the book's own localizations
+   * and each entry's translations (card_v4.py:388-392), the rest copied as it is; `at` points at the book. A card's book
+   * is `bookOut`'s (V3X steps 11 to 13). */
+  plainBook(book: JsonObject, at: string): void {
     if (Object.hasOwn(book, "localizations")) {
       this.noPlace(`${at}/localizations`, book.localizations!, "The lorebook's own localizations");
       delete book.localizations;
@@ -209,6 +224,109 @@ class Down {
       delete entry.localizations;
       ext.localizations = out;
     });
+  }
+
+  bool(v: Json | undefined, at: string, step: number): boolean | undefined {
+    if (typeof v === "boolean") return v;
+    if (present(v)) this.drop(at, v, step, `${at}, which is not a boolean,`);
+    return undefined;
+  }
+
+  /** V3X step 11: the card's lorebook, its fields each read by type; `at` points at the book. Returns `undefined`
+   * when the card has none or it is not an object (reported). */
+  bookOut(found: Json | undefined, at: string): JsonObject | undefined {
+    const book = this.obj(found, at, 11);
+    if (book === undefined) return undefined;
+    const out: JsonObject = {};
+    for (const k of ["name", "description"]) {
+      const s = this.str(get(book, k), `${at}/${k}`, 11);
+      if (s !== undefined) out[k] = s;
+    }
+    for (const k of ["scan_depth", "token_budget"]) {
+      const n = this.num(get(book, k), `${at}/${k}`, 11);
+      if (n !== undefined) out[k] = n;
+    }
+    const recursive = this.bool(get(book, "recursive_scanning"), `${at}/recursive_scanning`, 11);
+    if (recursive !== undefined) out.recursive_scanning = recursive;
+    const ev = get(book, "extensions");
+    out.extensions = isObject(ev) ? clone(ev) : {};
+    if (!isObject(ev) && present(ev)) this.drop(`${at}/extensions`, ev, 11, `${at}/extensions, which is not an object,`);
+    const entries: Json[] = [];
+    const raw = get(book, "entries");
+    if (Array.isArray(raw)) {
+      raw.forEach((e, i) => {
+        if (isObject(e)) entries.push(this.entryOut(e, `${at}/entries/${i}`));
+        else if (present(e)) this.drop(`${at}/entries/${i}`, e, 11, `${at}/entries/${i}, which is not an object,`);
+      });
+    } else if (present(raw)) this.drop(`${at}/entries`, raw, 11, `${at}/entries, which is not a list,`);
+    out.entries = entries;
+    const own = get(book, "localizations");
+    if (present(own)) this.drop(`${at}/localizations`, own, 11, "The lorebook's own localizations");
+    this.others(book, ["name", "description", "scan_depth", "token_budget", "recursive_scanning", "extensions", "entries", "localizations"], at, 11);
+    return inOrder(out, book);
+  }
+
+  /** V3X steps 12 and 13: an entry rebuilt with V4's defaults, and its translations as `extensions.localizations`;
+   * `at` points at the entry. Content is copied exactly, decorators included. */
+  entryOut(src: JsonObject, at: string): JsonObject {
+    const out: JsonObject = {};
+    out.keys = this.strList(get(src, "keys"), `${at}/keys`, 12) ?? [];
+    out.content = this.str(get(src, "content"), `${at}/content`, 12) ?? "";
+    out.use_regex = this.bool(get(src, "use_regex"), `${at}/use_regex`, 12) ?? false;
+    out.enabled = this.bool(get(src, "enabled"), `${at}/enabled`, 12) ?? true;
+    out.insertion_order = this.num(get(src, "insertion_order"), `${at}/insertion_order`, 12) ?? 0;
+    const ev = get(src, "extensions");
+    const ext = isObject(ev) ? clone(ev) : {};
+    if (!isObject(ev) && present(ev)) this.drop(`${at}/extensions`, ev, 12, `${at}/extensions, which is not an object,`);
+    if (Object.hasOwn(ext, "localizations")) {
+      this.drop(`${at}/extensions/localizations`, ext.localizations!, 12, "An application's own extensions.localizations on a lorebook entry");
+      delete ext.localizations;
+    }
+    if (takeDerived(ext).includes("decorators")) this.stSettings(out, ext, at);
+    out.extensions = ext;
+    const id = get(src, "id");
+    if (typeof id === "string" || isNum(id)) out.id = id;
+    else if (present(id)) this.drop(`${at}/id`, id, 12, `${at}/id, which is not a string or a number,`);
+    for (const k of ["name", "comment"]) {
+      const s = this.str(get(src, k), `${at}/${k}`, 12);
+      if (s !== undefined) out[k] = s;
+    }
+    for (const k of ["case_sensitive", "constant"]) {
+      const b = this.bool(get(src, k), `${at}/${k}`, 12);
+      if (b !== undefined) out[k] = b;
+    }
+    const priority = this.num(get(src, "priority"), `${at}/priority`, 12);
+    if (priority !== undefined) out.priority = priority;
+    this.others(src, ["keys", "content", "use_regex", "enabled", "insertion_order", "extensions", "id", "name", "comment",
+      "case_sensitive", "constant", "priority", "localizations"], at, 12);
+
+    const locs = this.obj(get(src, "localizations"), `${at}/localizations`, 13);
+    if (locs !== undefined) {
+      const written: JsonObject = {};
+      for (const tag of Object.keys(locs)) {
+        const where = `${at}/localizations${pointer(tag)}`;
+        const loc = this.obj(locs[tag], where, 13);
+        if (loc === undefined) continue;
+        const lo: JsonObject = {};
+        const keys = this.strList(get(loc, "keys"), `${where}/keys`, 13);
+        if (keys !== undefined) lo.keys = keys;
+        for (const k of ["content", "name", "comment"]) {
+          const s = this.str(get(loc, k), `${where}/${k}`, 13);
+          if (s !== undefined) lo[k] = s;
+        }
+        // additional_keys has no place; base_hash is a fingerprint (an info change, never kept); any other key has none.
+        const more = get(loc, "additional_keys");
+        if (present(more)) this.drop(`${where}/additional_keys`, more, 13, "A translation's additional_keys");
+        if (present(get(loc, "base_hash"))) {
+          this.rec.specLoss(`${where}/base_hash`, "dropped", rule(13));
+          this.fingerprint(`${where}/base_hash`, loc.base_hash!);
+        }
+        this.others(loc, ["keys", "content", "name", "comment", "additional_keys", "base_hash"], where, 13);
+        put(written, tag, inOrder(lo, loc));
+      }
+      ext.localizations = written;
+    }
+    return inOrder(out, src);
   }
 
   /** An entry whose decorators the lift built from its SillyTavern settings: those settings written from its
@@ -581,10 +699,6 @@ function card(doc: JsonObject, down: Down): JsonObject {
   standardKeys(src, ext, down);
   depthPrompt(src, ext, down);
 
-  // Steps 8 to 10 as the reference writes them; the later steps as ccedit wrote them before phase 12 (Task 3): they
-  // read these keys from `data`.
-  const lang = hasLangMacro(src);
-  for (const k of ["character_book", "scripts", "variables", ...CARD_V4_ONLY]) if (Object.hasOwn(src, k)) put(data, k, clone(src[k]!));
   const written = rating(src, ext, down);
   // 3.1's keys after the card's own, in the order ccedit has always written them.
   for (const k of ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"]) {
@@ -596,11 +710,42 @@ function card(doc: JsonObject, down: Down): JsonObject {
   assetList(src, ext, data, down); // after them: asset_info has always been the last key
   data.tags = tagList(tags, written, ext.user_pov, down);
 
-  if (isObject(data.character_book)) down.book(data.character_book, "/data/character_book");
+  const book = down.bookOut(get(src, "character_book"), "/data/character_book");
+  if (book !== undefined) data.character_book = book;
 
-  if (Array.isArray(data.scripts) && data.scripts.length) {
+  noPlaceFields(src, ext, derived, down);
+  down.place(data);
+  // V3X step 15, decided from the card as written: a 3.1 key, a locale on an entry, or {{lang}} in a macro text.
+  const v31 = V31_KEYS.some((k) => Object.hasOwn(ext, k))
+    || listed(dictOf(data.character_book).entries).some((e) => isObject(e) && Object.hasOwn(dictOf(e.extensions), "localizations"))
+    || hasLangMacro(data);
+  return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data: inOrder(data, src) };
+}
+
+/** V3X step 14: the fields V3 has no place for, left out and reported whole at their own pointer. With `extras` off
+ * that includes `scripts` and `variables`; with extras on (ccedit's default) those two are written in the applications'
+ * own forms instead (Appendix F: SillyTavern's regex_scripts, RisuAI's defaultVariables), with no spec loss. */
+function noPlaceFields(src: JsonObject, ext: JsonObject, derived: string[], down: Down): void {
+  for (const k of CARD_V4_ONLY) {
+    const v = get(src, k);
+    if (present(v)) down.drop(pointer("data", k), v, 14, k);
+  }
+  const scripts = get(src, "scripts");
+  const variables = get(src, "variables");
+  if (!down.extras) {
+    if (present(scripts)) down.drop("/data/scripts", scripts, 14, "scripts");
+    if (present(variables)) down.drop("/data/variables", variables, 14, "variables");
+    return;
+  }
+  writeScripts(present(scripts) ? clone(scripts) : undefined, ext, down);
+  writeVariables(present(variables) ? clone(variables) : undefined, ext, derived, down);
+}
+
+/** Extras on: the card's scripts as SillyTavern regex scripts (Appendix F.3). */
+function writeScripts(scripts: Json | undefined, ext: JsonObject, down: Down): void {
+  if (Array.isArray(scripts) && scripts.length) {
     const forms: Json[] = [];
-    data.scripts.forEach((script, i) => {
+    scripts.forEach((script, i) => {
       const form = Array.isArray(ext.regex_scripts) || ext.regex_scripts === undefined ? stForm(script) : undefined;
       if (form) forms.push(form);
       else down.noPlace(pointer("data", "scripts", i), script, `Script ${i + 1}, which SillyTavern's form can't carry exactly,`);
@@ -610,19 +755,18 @@ function card(doc: JsonObject, down: Down): JsonObject {
       down.rec.add({ step: "down.scripts", kind: "info", path: "/data/scripts", before: undefined, after: undefined, specRef: "App. F.3",
         message: `${forms.length} script${forms.length === 1 ? " was" : "s were"} written in SillyTavern's form (extensions.regex_scripts).` });
     }
-    delete data.scripts;
-  } else if (data.scripts !== undefined) {
-    down.noPlace("/data/scripts", data.scripts, Array.isArray(data.scripts) ? "An empty scripts list" : "scripts");
-    delete data.scripts;
+  } else if (scripts !== undefined) {
+    down.noPlace("/data/scripts", scripts, Array.isArray(scripts) ? "An empty scripts list" : "scripts");
   }
+}
 
-  if (isObject(data.variables) && !Object.keys(data.variables).length) {
-    down.noPlace("/data/variables", data.variables, "An empty variables object");
+/** Extras on: the card's variables as RisuAI's defaultVariables (Appendix F.2). */
+function writeVariables(vars: Json | undefined, ext: JsonObject, derived: string[], down: Down): void {
+  if (isObject(vars) && !Object.keys(vars).length) {
+    down.noPlace("/data/variables", vars, "An empty variables object");
     // No variables left: an earlier defaultVariables (kept by the lift) must not bring them back.
     if (typeof dictOf(ext.risuai).defaultVariables === "string") setDefaultVariables(down, ext, dictOf(ext.risuai).defaultVariables, "", {});
-    delete data.variables;
-  } else if (data.variables !== undefined) {
-    const vars = data.variables;
+  } else if (vars !== undefined) {
     const risu = ext.risuai;
     const had = dictOf(risu).defaultVariables;
     // An existing defaultVariables string (kept by the lift, or the file's own) is rewritten from the current variables;
@@ -641,7 +785,6 @@ function card(doc: JsonObject, down: Down): JsonObject {
         : "extensions.risuai.defaultVariables is taken";
       down.noPlace("/data/variables", vars, `variables (${why})`);
     }
-    delete data.variables;
   } else if (derived.includes("variables") && typeof dictOf(ext.risuai).defaultVariables === "string") {
     // The lift built the variables from defaultVariables and they were deleted since: it must not bring them back.
     const { defaultVariables: had, ...rest } = dictOf(ext.risuai);
@@ -650,16 +793,6 @@ function card(doc: JsonObject, down: Down): JsonObject {
     down.rec.add({ step: "down.variables", kind: "info", path: "/data/variables", before: had!, after: undefined, specRef: "App. F.2",
       message: "variables removed in V4; RisuAI's defaultVariables not written" });
   }
-
-  for (const k of CARD_V4_ONLY) {
-    if (!Object.hasOwn(data, k)) continue;
-    down.noPlace(pointer("data", k), data[k]!, k);
-    delete data[k];
-  }
-  down.place(data);
-  const v31 = lang || V31_KEYS.some((k) => Object.hasOwn(ext, k))
-    || listed(dictOf(data.character_book).entries).some((e) => isObject(e) && Object.hasOwn(dictOf(e.extensions), "localizations"));
-  return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data: inOrder(data, src) };
 }
 
 /**
@@ -686,7 +819,7 @@ function setDefaultVariables(down: Down, ext: JsonObject, had: Json | undefined,
 function lorebook(doc: JsonObject, down: Down): JsonObject {
   const data = clone(dictOf(doc.data));
   down.priorKept((data.extensions = dictOf(data.extensions)));
-  down.book(data, "/data");
+  down.plainBook(data, "/data");
   down.place(data);
   return { spec: "lorebook_v3", data };
 }
@@ -698,7 +831,7 @@ function lorebook(doc: JsonObject, down: Down): JsonObject {
  * originals) rides along unchanged. The document passed in is not changed.
  *
  * A card follows the reference export (references/v3-export.md), step by step, with its loss report as `specLosses`;
- * steps 1 to 7 today (phase 12 Task 1), the later steps as before. A card that Step 1 refuses (not a V4 card, or
+ * all 15 steps (phase 12 Tasks 1 to 3; a standalone lorebook is not a card and keeps its own path). A card that Step 1 refuses (not a V4 card, or
  * nested deeper than 1000 levels) throws WriteError ("not-v4", "too-deep") with the reference's reason in its
  * message, as the reference's writers throw CardError; nothing is recorded. `extras` (default on) keeps ccedit's
  * Appendix F forms of scripts and variables.

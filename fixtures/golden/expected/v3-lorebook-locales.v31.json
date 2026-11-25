@@ -18,8 +18,7 @@
                 "keys": [
                   "clé"
                 ]
-              },
-              "de": "bad"
+              }
             }
           },
           "use_regex": false,

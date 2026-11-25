@@ -1,5 +1,5 @@
-// V3X steps 1 to 10 (references/v3-export.md): ccedit's export with extras off gives the reference's card and loss
-// report, the expected values taken from the vendored exportV3. The inputs reach no later step's differences.
+// V3X steps 1 to 15 (references/v3-export.md): ccedit's export with extras off gives the reference's card and loss
+// report, the expected values taken from the vendored exportV3. Step 14 is also tested with extras on, where scripts and variables are ccedit extras.
 import { describe, expect, test } from "vitest";
 import { liftJson, v4AsV3, WriteError, type Json, type JsonObject } from "../src/index.ts";
 import { exportV3 } from "./helpers/reference.ts";
@@ -222,5 +222,143 @@ describe("V3 export steps 8 to 10, as the reference writes them", () => {
       const inp = filled({ talkativeness, depth_prompt: { prompt: "p", depth, role: "system" } });
       expect(liftJson(v4AsV3(inp, "card", { v4Only: "keep" }).doc).doc).toStrictEqual(inp);
     }
+  });
+});
+
+const entry = (extra: JsonObject = {}): JsonObject => ({ keys: ["k"], content: "c", use_regex: false, enabled: true, insertion_order: 0, extensions: {}, ...extra });
+const book = (entries: Json[], extra: JsonObject = {}): JsonObject => ({ entries, extensions: {}, ...extra });
+
+describe("V3 export steps 11 to 15, as the reference writes them", () => {
+  test("V3X step 11: the book's fields are read by type; localizations and other keys are dropped; entries are checked", () => {
+    same(card({ character_book: book([entry()], { name: "n", description: "d", scan_depth: 3, token_budget: 100, recursive_scanning: true }) }));
+    same(card({ character_book: { name: 1, description: [], scan_depth: "3", token_budget: null, recursive_scanning: "yes", extensions: "x", entries: [] } }));
+    same(card({ character_book: { localizations: { fr: { name: "x" } }, x_other: 1, later: null, entries: [entry()] } }));
+    same(card({ character_book: { entries: "nope" } }));
+    same(card({ character_book: { entries: [entry(), 1, null, "s", [], entry({ keys: ["b"] })] } }));
+    same(card({ character_book: {} }));
+    same(card({ character_book: "a string" }));
+    same(card({ character_book: [] }));
+    same(card({ character_book: null }));
+  });
+
+  test("V3X step 12: an entry is rebuilt with V4's defaults; keys with no place and wrong types are dropped", () => {
+    same(card({ character_book: book([{}]) }));
+    same(card({ character_book: book([{ keys: ["a", 1, null, "b"], content: 5, use_regex: "no", enabled: 0, insertion_order: "1" }]) }));
+    same(card({ character_book: book([entry({ id: 7, name: "n", comment: "c", case_sensitive: true, constant: false, priority: 3 })]) }));
+    same(card({ character_book: book([entry({ id: "x" }), entry({ id: [1] }), entry({ id: true, name: 1, comment: 2, case_sensitive: "y", constant: 1, priority: "p" })]) }));
+    same(card({ character_book: book([entry({ position: "before_char", secondary_keys: ["s"], selective: true, x_app: 1, gone: null })]) }));
+    same(card({ character_book: book([entry({ extensions: "not an object" }), entry({ extensions: null })]) }));
+    same(card({ character_book: book([entry({ extensions: { a: 1, localizations: { fr: { content: "x" } } } })]) }));
+    // Decorators stay in the content as they are.
+    same(card({ character_book: book([entry({ content: "@@position before_char\n@@depth 2\n@@unknown x\n\ntext" })]) }));
+  });
+
+  test("V3X step 13: an entry's translations are rebuilt from keys, content, name and comment; the rest is dropped", () => {
+    same(card({ character_book: book([entry({ localizations: {
+      fr: { keys: ["a", 2, null], content: "c", name: "n", comment: "m", additional_keys: ["z"], base_hash: "0123456789abcdef", other: 1 },
+      de: "not an object", es: null, it: {}, pt: { keys: "k", content: 5, name: [], comment: {} },
+    } })]) }));
+    same(card({ character_book: book([entry({ localizations: "x" }), entry({ localizations: [] }), entry({ localizations: {} }), entry({ localizations: null })]) }));
+  });
+
+  test("V3X step 13: base_hash is a fingerprint (info, never kept); additional_keys is kept in keep mode", () => {
+    const input = card({ character_book: book([entry({ localizations: { fr: { content: "c", additional_keys: ["z"], base_hash: "0123456789abcdef" } } })]) });
+    const kept = v4AsV3(input, "card", { extras: false, v4Only: "keep" });
+    const ext = (kept.doc.data as JsonObject).extensions as JsonObject;
+    expect((ext.ccedit as JsonObject).v4).toStrictEqual({ "/data/character_book/entries/0/localizations/fr/additional_keys": ["z"] });
+    expect(kept.changes.filter((c) => c.step === "down.fingerprints")).toHaveLength(1);
+    expect(v4AsV3(input, "card", { extras: false, v4Only: "drop" }).changes.some((c) => c.kind === "loss" && c.path.endsWith("/additional_keys"))).toBe(true);
+  });
+
+  test("V3X step 14: the fields with no place are dropped whole, whatever their type", () => {
+    same(card({ content_warnings: ["w"], characters_adult: true, appearance: "tall", picture_prompt: "p", voice: { engines: {} } }));
+    same(card({ content_warnings: 5, characters_adult: "yes", appearance: [], picture_prompt: {}, voice: "v", scripts: "s", variables: [] }));
+    same(card({ content_warnings: null, appearance: null, scripts: null, variables: null }));
+  });
+
+  const scripts = [{ find: "/a/g", replace: "b", targets: ["ai_output"], mode: "display" }];
+
+  test("V3X step 14, extras off: scripts and variables are dropped and reported, kept under ccedit.v4 in keep mode", () => {
+    same(card({ scripts, variables: { mood: "calm" } }));
+    same(card({ scripts: [], variables: {} }));
+    const input = card({ scripts, variables: { mood: "calm" } });
+    const kept = v4AsV3(input, "card", { extras: false, v4Only: "keep" });
+    const ext = (kept.doc.data as JsonObject).extensions as JsonObject;
+    expect(ext.regex_scripts).toBeUndefined();
+    expect(ext.risuai).toBeUndefined();
+    expect((ext.ccedit as JsonObject).v4).toStrictEqual({ "/data/scripts": scripts, "/data/variables": { mood: "calm" } });
+    expect(kept.specLosses).toStrictEqual([
+      { pointer: "/data/scripts", kind: "dropped", rule: "V3X step 14" },
+      { pointer: "/data/variables", kind: "dropped", rule: "V3X step 14" },
+    ]);
+  });
+
+  test("V3X step 14, extras on: scripts and variables are written in the applications' forms, with no spec loss", () => {
+    const input = card({ scripts, variables: { mood: "calm", n: "2" }, appearance: "tall" });
+    const before = structuredClone(input);
+    for (const v4Only of ["keep", "drop"] as const) {
+      const on = v4AsV3(input, "card", { v4Only });
+      const off = v4AsV3(input, "card", { extras: false, v4Only });
+      const ext = (on.doc.data as JsonObject).extensions as JsonObject;
+      expect(ext.regex_scripts).toHaveLength(1);
+      expect((ext.risuai as JsonObject).defaultVariables).toBe("mood=calm\nn=2");
+      // The rest of the card is the reference's, and the report has only what stays a loss.
+      const strip = (r: typeof on): unknown => {
+        const d = (withoutOwn(r.doc) as JsonObject).data as JsonObject;
+        const { regex_scripts: _s, risuai: _r, ...rest } = d.extensions as JsonObject;
+        return { ...d, extensions: rest };
+      };
+      expect(strip(on)).toStrictEqual(strip(off));
+      expect(on.specLosses).toStrictEqual([{ pointer: "/data/appearance", kind: "dropped", rule: "V3X step 14" }]);
+      expect(off.specLosses).toStrictEqual([
+        { pointer: "/data/appearance", kind: "dropped", rule: "V3X step 14" },
+        { pointer: "/data/scripts", kind: "dropped", rule: "V3X step 14" },
+        { pointer: "/data/variables", kind: "dropped", rule: "V3X step 14" },
+      ]);
+    }
+    expect(input).toStrictEqual(before);
+    // A script SillyTavern's form can't carry is still a ccedit loss, with no spec loss either way.
+    const odd = v4AsV3(card({ scripts: [{ nonsense: true }] }), "card");
+    expect(odd.specLosses).toStrictEqual([]);
+    expect(odd.changes.some((c) => c.path === "/data/scripts/0")).toBe(true);
+  });
+
+  const lang = (data: JsonObject): unknown => v4AsV3(card(data), "card", { extras: false }).doc.spec_version;
+
+  test("V3X step 15: {{lang}} in any ASCII case, in a macro text of the card as written, makes it 3.1; else 3.0", () => {
+    expect(lang({})).toBe("3.0");
+    for (const k of ["description", "personality", "scenario", "mes_example", "system_prompt", "post_history_instructions", "first_mes"]) {
+      expect(lang({ [k]: "a {{Lang}} b" }), k).toBe("3.1");
+      same(card({ [k]: "a {{LANG}} b" }));
+    }
+    expect(lang({ alternate_greetings: ["x", "{{lang}}"] })).toBe("3.1");
+    expect(lang({ group_only_greetings: ["{{ lang }}"] })).toBe("3.0");
+    expect(lang({ group_only_greetings: ["{{upper::{{lang}}}}"] })).toBe("3.1");
+    expect(lang({ depth_prompt: { prompt: "{{lang}}" } })).toBe("3.1");
+    expect(lang({ character_book: book([entry({ content: "{{lang}}" })]) })).toBe("3.1");
+    expect(lang({ language: "en", localizations: { fr: { description: "{{lang}}" } } })).toBe("3.1");
+    same(card({ language: "en", localizations: { fr: { first_mes: "{{lang}}", alternate_greetings: ["{{lang}}"], depth_prompt: { prompt: "{{lang}}" } } } }));
+    same(card({ character_book: book([entry({ content: "{{lang}}", localizations: { fr: { content: "{{lang}}" } } })]) }));
+    // The macro is not changed.
+    expect((v4AsV3(card({ description: "{{Lang}}" }), "card", { extras: false }).doc.data as JsonObject).description).toBe("{{Lang}}");
+  });
+
+  test("V3X step 15: a text that is not a macro text, or not written, doesn't count", () => {
+    expect(lang({ name: "{{lang}}", nickname: "{{lang}}", creator: "{{lang}}", creator_notes: "{{lang}}", tags: ["{{lang}}"] })).toBe("3.0");
+    expect(lang({ character_book: book([entry({ name: "{{lang}}", comment: "{{lang}}", keys: ["{{lang}}"] })]) })).toBe("3.0");
+    expect(lang({ appearance: "{{lang}}", voice: { x: "{{lang}}" }, extensions: { x: "{{lang}}" } })).toBe("3.0");
+    // Scripts and variables are left out with extras off, and are not macro texts with extras on.
+    expect(lang({ scripts: [{ find: "{{lang}}", replace: "{{lang}}", targets: ["ai_output"], mode: "display" }], variables: { a: "{{lang}}" } })).toBe("3.0");
+    expect(v4AsV3(card({ scripts: [{ find: "{{lang}}", replace: "x", targets: ["ai_output"], mode: "display" }] }), "card").doc.spec_version).toBe("3.0");
+    // A text of the wrong type is not written, so it doesn't count.
+    expect(lang({ description: ["{{lang}}"] })).toBe("3.0");
+    same(card({ appearance: "{{lang}}", character_book: book([entry({ name: "{{lang}}" })]) }));
+  });
+
+  test("V3X step 15: a 3.1 key, or a locale on an entry, makes it 3.1", () => {
+    expect(lang({ narration: { person: "second" } })).toBe("3.1");
+    expect(lang({ talkativeness: 0.5, depth_prompt: { prompt: "p" } })).toBe("3.0");
+    expect(lang({ character_book: book([entry({ localizations: { fr: {} } })]) })).toBe("3.1");
+    expect(lang({ character_book: book([entry({ extensions: { localizations: {} } })]) })).toBe("3.0");
   });
 });
