@@ -1,4 +1,4 @@
-import { inflateSync } from "fflate";
+import { Inflate } from "fflate";
 import { ReadError } from "../errors.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
@@ -25,7 +25,8 @@ const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b
 const u64 = (b: Uint8Array, i: number): number => u32(b, i) + u32(b, i + 4) * 0x100000000;
 const END = 0x06054b50, END64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
 const MAX32 = 0xffffffff;
-const utf8 = new TextDecoder("utf-8");
+// ignoreBOM: a name that starts with U+FEFF keeps it, so "\uFEFFcard.json" is not card.json.
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 const latin1 = (b: Uint8Array): string => {
   let s = "";
   for (const x of b) s += String.fromCharCode(x);
@@ -53,7 +54,9 @@ const refuseRepeat: OnRepeat = (name) => {
  * read too. ZIP64 records are read. Entries are held in a Map, so `__proto__` is an ordinary path. Directory entries
  * are left out. A path given twice keeps its first place and the last bytes, and `onRepeat` hears of it (by default
  * the archive is refused). An archive whose members expand beyond `maxExpanded` (§4.4) is ReadError("too-large"),
- * checked against the declared sizes before anything is inflated; inflating never writes past a declared size.
+ * checked against the declared sizes before anything is inflated. Inflating stops as soon as a member passes its
+ * declared size, which makes the archive unreadable (`onError`), as do central records whose local entries overlap
+ * (each entry is read at most once) and a ZIP64 size or offset read from past the end of the file.
  */
 export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
@@ -75,8 +78,10 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     }
     const prefix = cdEnd - cdSize - cdOffset;
     if (prefix < 0) throw onError();
+    if (![count, cdSize, cdOffset].every(Number.isFinite)) throw onError();
     let expanded = 0;
     let p = prefix + cdOffset;
+    const records: Member[] = [];
     // Each central record takes at least 46 bytes, so the count read can't make this loop run past the file.
     for (let i = 0; i < count; i++) {
       if (p + 46 > bytes.length || u32(bytes, p) !== CENTRAL) throw onError();
@@ -102,6 +107,8 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
           break;
         }
       }
+      // A value read from past the end of the file is NaN, which would pass every comparison below.
+      if (![size, packed, offset].every(Number.isFinite)) throw onError();
       p += 46 + nameLength + extraLength + commentLength;
       const local = prefix + offset;
       if (local + 30 > bytes.length || u32(bytes, local) !== LOCAL) throw onError();
@@ -110,8 +117,15 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       if (method !== 0 && method !== 8) throw onError();
       expanded += method === 0 ? packed : size;
       if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");
-      const data = bytes.subarray(start, start + packed);
-      const content = method === 0 ? data.slice() : inflateSync(data, { out: new Uint8Array(size) });
+      records.push({ name, method, size, local, start, end: start + packed });
+    }
+    // Each local entry is read at most once: records whose entries overlap (several pointing at one stream, which
+    // would be inflated again for each) make the archive unreadable.
+    const byPlace = records.toSorted((a, b) => a.local - b.local);
+    for (let i = 1; i < byPlace.length; i++) if (byPlace[i]!.local < byPlace[i - 1]!.end) throw onError();
+    for (const { name, method, size, start, end } of records) {
+      const data = bytes.subarray(start, end);
+      const content = method === 0 ? data.slice() : inflateBounded(data, size, onError);
       if (name.endsWith("/")) continue;
       const had = files.get(name);
       if (had !== undefined) onRepeat(name, sameBytes(had, content));
@@ -122,6 +136,29 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     throw onError();
   }
   return files;
+}
+
+/** A central record, read before anything is inflated: `local` is where its local header starts, `start` and `end`
+ * where its data does. */
+interface Member { name: string; method: number; size: number; local: number; start: number; end: number }
+
+/** Input fed to the inflater at a time. Deflate expands at most about 1,032 times, so one push gives at most about
+ * 16 MB past the declared size before the stream is stopped. */
+const INFLATE_STEP = 16384;
+
+/** A deflate stream inflated into at most `size` bytes: one that expands past its declared size is refused (onError)
+ * as soon as it does, without decoding the rest. One that ends short gives the bytes it holds. */
+function inflateBounded(data: Uint8Array, size: number, onError: () => ReadError): Uint8Array {
+  const out = new Uint8Array(size);
+  let written = 0;
+  const inflater = new Inflate((chunk) => {
+    if (written + chunk.length > size) throw onError();
+    out.set(chunk, written);
+    written += chunk.length;
+  });
+  if (data.length === 0) inflater.push(data, true);
+  for (let at = 0; at < data.length; at += INFLATE_STEP) inflater.push(data.subarray(at, at + INFLATE_STEP), at + INFLATE_STEP >= data.length);
+  return written === size ? out : out.slice(0, written);
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);

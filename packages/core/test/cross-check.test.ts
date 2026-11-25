@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { liftFile, liftJson, readsDirectly, unpack, unpackItems, validate, writeV4, type Json, type PayloadLocation } from "../src/index.ts";
+import { liftFile, liftJson, readsDirectly, unpack, unpackItems, validate, writeV4, type Json, type JsonObject, type PayloadLocation } from "../src/index.ts";
 import { accepts, apps, detect, read, toV4 } from "./helpers/reference.ts";
 import { makePng } from "./helpers/png.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
@@ -240,11 +240,43 @@ const show = (v: unknown): string => {
 
 /** The pointer a both-refused pair reports, in a failure and in a known entry. */
 const BOTH_REFUSED = "(both refused)";
+/** A read value without its invalid-UTF-8 report, which utf8Difference checks on its own. */
+const withoutUtf8 = (v: Json): Json => {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || !Object.hasOwn(v, "utf8Replaced")) return v;
+  const { utf8Replaced: _, ...rest } = v;
+  return rest;
+};
 function differenceOf(p: Pair): { pointer: string; ccedit: unknown; reference: unknown } | null {
   if (p.bothRefused) return p.refusalExpected ? null : { pointer: BOTH_REFUSED, ccedit: p.ccedit, reference: p.reference };
-  return firstDiff(p.ccedit, p.reference);
+  return p.aspect === "read" ? firstDiff(withoutUtf8(p.ccedit), withoutUtf8(p.reference)) : firstDiff(p.ccedit, p.reference);
+}
+const utf8Of = (v: Json): boolean | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.utf8Replaced === "boolean" ? v.utf8Replaced : undefined;
+/** The read aspect's invalid-UTF-8 check (packages/CHOICES.md, "Warnings"), apart from the card: when both sides
+ * read a card, ccedit's info change is there exactly when the reference warns. No known entry excuses it, so a listed
+ * `/card` difference can't hide a mismatch here. */
+function utf8Difference(p: Pair): string | null {
+  if (p.aspect !== "read") return null;
+  const c = utf8Of(p.ccedit);
+  const r = utf8Of(p.reference);
+  if (c === undefined || r === undefined || c === r) return null;
+  return `${p.input} [read] differs from the reference in its invalid-UTF-8 report: ccedit ${c}, reference ${r}`;
 }
 const pointersOf = (k: Known): string[] => (Array.isArray(k.pointer) ? k.pointer : [k.pointer]);
+/** Why the pair fails the cross-check, or null when it passes. */
+function problemOf(p: Pair): string | null {
+  const utf8 = utf8Difference(p);
+  if (utf8) return utf8;
+  const diff = differenceOf(p);
+  const known = knownFor(p);
+  if (known && !diff) return `${p.input} [${p.aspect}] is listed as a known difference (${known.row}: ${known.reason}) but no longer differs; remove the entry`;
+  const found = diff ? `${diff.pointer}: ccedit ${show(diff.ccedit)}, reference ${show(diff.reference)}` : "";
+  if (diff && !known) return `${p.input} [${p.aspect}] differs from the reference at ${found}`;
+  if (diff && known && !pointersOf(known).includes(diff.pointer)) {
+    return `${p.input} [${p.aspect}] is listed (${known.row}) at ${pointersOf(known).join(", ")} but first differs at ${found}`;
+  }
+  return null;
+}
 
 describe("cross-check against the character-card-specs reference library", () => {
   // The test's name carries the count of pairs where both sides refused, per aspect (shown with --reporter=verbose).
@@ -255,20 +287,19 @@ describe("cross-check against the character-card-specs reference library", () =>
     if (!p.refusalExpected) c.unexpected++;
   }
   test(`both sides refused, per aspect: ${JSON.stringify(refusals)}`, () => {
-    for (const c of Object.values(refusals)) expect(c.unexpected).toBeLessThanOrEqual(c.both);
+    // A refusal on both sides that the fixture doesn't expect passes only as a known entry at "(both refused)": per
+    // aspect, the unexpected count is the number of pairs such an entry covers.
+    for (const [aspect, c] of Object.entries(refusals)) {
+      const listed = pairs.filter((p) => p.aspect === aspect && p.bothRefused && pointersOf(knownFor(p) ?? { pointer: [] } as unknown as Known).includes(BOTH_REFUSED));
+      expect(c.unexpected, aspect).toBe(listed.filter((p) => !p.refusalExpected).length);
+    }
   });
   test("every aspect is checked on some input", () => {
     for (const aspect of ASPECTS) expect(pairs.some((p) => p.aspect === aspect), aspect).toBe(true);
   });
   test.each(pairs.map((p) => [`${p.input} [${p.aspect}]`, p] as const))("%s", (_, p) => {
-    const diff = differenceOf(p);
-    const known = knownFor(p);
-    if (known && !diff) throw new Error(`${p.input} [${p.aspect}] is listed as a known difference (${known.row}: ${known.reason}) but no longer differs; remove the entry`);
-    const found = diff ? `${diff.pointer}: ccedit ${show(diff.ccedit)}, reference ${show(diff.reference)}` : "";
-    if (diff && !known) throw new Error(`${p.input} [${p.aspect}] differs from the reference at ${found}`);
-    if (diff && known && !pointersOf(known).includes(diff.pointer)) {
-      throw new Error(`${p.input} [${p.aspect}] is listed (${known.row}) at ${pointersOf(known).join(", ")} but first differs at ${found}`);
-    }
+    const problem = problemOf(p);
+    if (problem) throw new Error(problem);
   });
   test("the read aspect compares the invalid-UTF-8 report, and that comparison can fail", () => {
     const damaged = "fixtures/spec/containers/json-invalid-utf8.json";
@@ -288,8 +319,19 @@ describe("cross-check against the character-card-specs reference library", () =>
       const r = liftFile(b, n, o);
       return { ...r, report: { ...r.report, changes: [...r.report.changes, { ...r.report.changes[0]!, kind: "info", message: "Some bytes were not valid UTF-8 and were replaced with U+FFFD (invalid UTF-8 replaced in json)." }] } };
     };
-    expect(firstDiff(cceditRead(bytesOf(damaged), "d.json", dropping), referenceRead(bytesOf(damaged)))?.pointer).toBe("/utf8Replaced");
-    expect(firstDiff(cceditRead(bytesOf(clean), "c.json", adding), referenceRead(bytesOf(clean)))?.pointer).toBe("/utf8Replaced");
+    const pair = (input: string, ccedit: Json, reference: Json): Pair => ({ input, aspect: "read", ccedit, reference, bothRefused: false, refusalExpected: false });
+    expect(problemOf(pair(damaged, cceditRead(bytesOf(damaged), "d.json", dropping), referenceRead(bytesOf(damaged))))).toMatch(/invalid-UTF-8 report: ccedit false, reference true/);
+    expect(problemOf(pair(clean, cceditRead(bytesOf(clean), "c.json", adding), referenceRead(bytesOf(clean))))).toMatch(/invalid-UTF-8 report: ccedit true, reference false/);
+    expect(problemOf(pair(damaged, cceditRead(bytesOf(damaged), "d.json"), referenceRead(bytesOf(damaged))))).toBeNull();
+  });
+  test("a listed /card difference doesn't hide an invalid-UTF-8 mismatch", () => {
+    // fixtures/apps/agnai/textgen.json [read] is a known difference at /card.
+    const input = "fixtures/apps/agnai/textgen.json";
+    expect(knownFor({ input, aspect: "read" } as Pair)?.pointer).toBe("/card");
+    const p: Pair = { input, aspect: "read", bothRefused: false, refusalExpected: false,
+      ccedit: { source: "json", card: ["A"], utf8Replaced: true }, reference: { source: "json", card: { name: "B" }, utf8Replaced: false } };
+    expect(problemOf(p)).toMatch(/invalid-UTF-8 report: ccedit true, reference false/);
+    expect(problemOf({ ...p, reference: { ...(p.reference as JsonObject), utf8Replaced: true } })).toBeNull();
   });
   test("every known difference names an input and aspect that exist", () => {
     const unmatched = matchers.filter((m) => !pairs.some((p) => p.aspect === m.known.aspect && m.re.test(p.input))).map((m) => `${m.known.input} [${m.known.aspect}]`);

@@ -90,7 +90,9 @@ export function argProblem(d: KnownDecorator, args: readonly string[]): string |
     case "number":
       return one !== undefined && one !== "" && Number.isFinite(Number(one)) ? undefined : `@@${d.name} takes a number.`;
     case "list":
-      return args.length > 0 && args.every((a) => a.trim() !== "") ? undefined : `@@${d.name} takes a list of keys.`;
+      // Empty items are kept (packages/CHOICES.md, "Lists"), so a list is wrong only when no item has text; empty
+      // items beside others are the decorator-empty-list-item warning.
+      return args.some((a) => a.trim() !== "") ? undefined : `@@${d.name} takes a list of keys.`;
     case "text":
       return one ? undefined : `@@${d.name} takes a value.`;
     case "enum": {

@@ -79,7 +79,8 @@ describe("every form detected before phase 7 detects as before", () => {
   test("still not a card", () => {
     expect(() => detect({ char_name: "A" })).toThrow(/not a character card/);
     expect(() => detect({ kind: "memory" })).toThrow(/not a character card/);
-    expect(() => detect({ type: "risu", data: {} })).toThrow(/not a character card/); // phase 11: no name, no spec
+    // phase 11: no name, no spec; a data object is named in the message (final review).
+    expect(() => detect({ type: "risu", data: {} })).toThrow(/a card's data with no spec and no top-level name/);
     expect(() => detect({ $type: "package" })).toThrow(/not a character card/);
   });
 });

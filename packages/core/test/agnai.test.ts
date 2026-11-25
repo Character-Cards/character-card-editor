@@ -285,12 +285,16 @@ describe("native character: other cases", () => {
     expect(keptOf(data)).toEqual({ "/name": 7, "/greeting": ["x"], "/tags/1": 1, "/characterBook": "b" });
     expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.specRef.replace(/.*step /, ""))).toEqual(["2", "4", "6", "7"]);
   });
-  test("a falsy characterBook is no book, and not reported", () => {
-    for (const characterBook of [false, 0, "", null]) {
+  test("a falsy characterBook is no book; false, 0 and \"\" are kept with a loss (phase 11 final review), null is not reported", () => {
+    for (const characterBook of [false, 0, ""]) {
       const { doc, report } = liftJson({ kind: "character", name: "A", characterBook });
       expect(dataOf(doc).character_book).toBeUndefined();
-      expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
+      expect(keptOf(dataOf(doc))["/characterBook"]).toBe(characterBook);
+      expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.before)).toStrictEqual([characterBook]);
     }
+    const { doc, report } = liftJson({ kind: "character", name: "A", characterBook: null });
+    expect(dataOf(doc).character_book).toBeUndefined();
+    expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
   });
   test("a character book whose entries aren't a list has none; they are kept", () => {
     const { doc } = liftJson({ kind: "character", name: "A", characterBook: { name: "B", entries: "x" } });

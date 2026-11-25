@@ -209,14 +209,15 @@ describe("PNG chunks", () => {
     expect(i?.message).toContain("an iTXt ccv3 chunk was skipped");
     expect(refRead(makePng([compressed("chara", card("Z"))])).card).toBeNull();
   });
-  test("when another card is read, an info change names the skipped chunk", () => {
+  test("when another card is read, a loss names the skipped chunk (PNG export drops it)", () => {
     const bytes = makePng([compressed("ccv4", card("Z")), cardChunk("chara", card("T"))]);
     expect(ours(bytes)).toStrictEqual(card("T"));
     expect(refRead(bytes).card).toStrictEqual(card("T"));
-    expect(infos(bytes, "t.png").filter((m) => m.includes("skipped"))).toStrictEqual([
-      "A zTXt ccv4 chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2).",
+    const skipped = (b: Uint8Array) => liftFile(b, "t.png").report.changes.filter((c) => c.message.includes("skipped")).map((c) => [c.kind, c.message]);
+    expect(skipped(bytes)).toStrictEqual([
+      ["loss", "A zTXt ccv4 chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2). It isn't kept when the card is written as PNG."],
     ]);
-    expect(infos(makePng([cardChunk("chara", card("T"))]), "t.png").filter((m) => m.includes("skipped"))).toStrictEqual([]);
+    expect(skipped(makePng([cardChunk("chara", card("T"))]))).toStrictEqual([]);
   });
 });
 

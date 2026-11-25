@@ -167,7 +167,7 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 }
 
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
-function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Record<string, Uint8Array>; inlined?: Inlined[] } {
+function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
   const doc = clone(source);
   if (options.provenance) withProvenance(doc, options.provenance);
   if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
@@ -186,10 +186,11 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
     return { doc, image, inlined };
   }
 
-  const files: Record<string, Uint8Array> = {};
+  // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
+  const files = new Map<string, Uint8Array>();
   for (const [uri, file] of Object.entries(binaries.assets)) {
     if (!uri.startsWith(EMBEDDED)) continue;
-    files[archivePath(uri)] = file;
+    files.set(archivePath(uri), file);
     carried.add(uri);
   }
   for (const { asset, index } of assetsOf(doc)) {
@@ -203,8 +204,8 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
     rec.add({ step: "write.image", kind: "loss", path: `/data/assets/${found.index}/uri`, before: "ccdefault:", after: "ccdefault:", specRef: "§4.3",
       message: "The default icon has no picture to take from, so its URI points at nothing." });
   }
-  if (icon && binaries.image && !files[ICON_PATH]) {
-    files[ICON_PATH] = binaries.image;
+  if (icon && binaries.image && !files.has(ICON_PATH)) {
+    files.set(ICON_PATH, binaries.image);
     carried.add(IMAGE);
     icon.uri = `${EMBEDDED}${ICON_PATH}`;
     rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: "ccdefault:", after: icon.uri, specRef: "§4.3",
@@ -221,7 +222,8 @@ export interface CardPlan {
   /** The V3.1 document and its changes, for the targets that have one. */
   down?: ReturnType<typeof v4AsV3>;
   image?: Uint8Array;
-  files?: Record<string, Uint8Array>;
+  /** The CHARX's files other than the card's, by archive path, in the order they are written. */
+  files?: Map<string, Uint8Array>;
   /** A V3.1-only PNG (target v31): the `chara-ext-asset_:{path}` chunks its `__asset:{path}` URIs name. */
   assetChunks?: PngChunk[];
   /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
@@ -309,7 +311,7 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
   const archive: [string, Uint8Array][] = [
     ...(v4 ? [["card_v4.json", pretty(doc)] as [string, Uint8Array]] : []),
     ...(down ? [["card.json", pretty(down.doc)] as [string, Uint8Array]] : []),
-    ...Object.entries(files!),
+    ...files!,
   ];
   return { bytes: storedZip(archive), doc, changes };
 }

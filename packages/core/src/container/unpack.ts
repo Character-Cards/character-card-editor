@@ -165,8 +165,9 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     throw new ReadError("no-card", `The picture holds no card${named.length ? ` (${named.join("; ")}: a reader reads a card only from a tEXt chunk, §4.2)` : ""}.`);
   }
   const chosen = chosenWithNote(payloads, notes, named);
+  // The chunk stays in the picture, but writing a PNG removes every card chunk (§4.2), so it is lost on export.
   for (const s of skipped) {
-    notes.push({ kind: "info", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2).` });
+    notes.push({ kind: "loss", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2). It isn't kept when the card is written as PNG.` });
   }
   return {
     container: chunks.some((c) => c.type === "acTL") ? "apng" : "png",

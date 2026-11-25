@@ -240,7 +240,7 @@ export function agnaiCharacterAsV3(c: JsonObject, rec: Recorder, extras = true):
   if (truthy(b)) {
     if (isObject(b)) data.character_book = memoryBook(b, rec, "/data/character_book", step, extras);
     else drop(7, "/characterBook", b!, "characterBook (not an object)");
-  }
+  } else if (present(b)) drop(7, "/characterBook", b, "characterBook (not an object)");
   // Step 9.
   if (!isObject(c.extensions) && present(c.extensions)) drop(9, "/extensions", c.extensions, "extensions (not an object)");
   const ownDepth = { had: Object.hasOwn(ext, "depth_prompt"), old: ext.depth_prompt };

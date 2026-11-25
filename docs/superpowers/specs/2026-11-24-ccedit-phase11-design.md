@@ -178,3 +178,17 @@ Execution rulings:
   no card on both sides, so no other input differs.
 - Task 5: `invalid/v4/asset-type-legacy` [validity] cites the legacy `x-risu-asset` exception: ccedit's `validate` is a
   writer-side check, while its reader accepts the type and rewrites it.
+
+Final review rulings:
+
+- The 105 extras-on schema-invalid items that predate phase 11 are out of its scope; a follow-up pass is offered.
+- "A JSON file with two byte order marks no longer opens" is added to the user-visible changes.
+- The Agnai `kind` marker is a format marker and stays unkept; a falsy `characterBook` (`false`, `""`, `0`) is kept in
+  `extensions.ccedit.original` with a loss.
+- A list decorator is a `decorator-bad-value` error only when no item has text; empty items beside others (CHOICES
+  "Lists" keeps them, so a trailing comma and ccedit's own step 5 merge give them) are the warning
+  `decorator-empty-list-item`, whose quick fix removes them.
+- Zip reading: central records whose local entries overlap are refused (`bad-zip`); a deflate stream is inflated in
+  steps and refused (`bad-zip`) once it passes its declared size; a ZIP64 size or offset read from past the end of the
+  file is refused. A member name keeps a leading U+FEFF (the reference library drops it).
+- A zTXt or iTXt card chunk that is skipped is a loss, not info: it stays in the picture, but a PNG export drops it.

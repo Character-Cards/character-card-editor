@@ -68,6 +68,9 @@ export function detect(json: unknown): Detected {
       // step 1; the lift drops the values that aren't entries).
       if (isObject(json.entries)) return { kind: "lorebook", form: "st-world-info", specVersion: null };
       if (named) return { kind: "card", form: "v1", specVersion: null };
+      if (isObject(json.data)) {
+        throw new ReadError("no-card", "This looks like a card's data with no spec and no top-level name, so its version can't be told.");
+      }
       throw notCard();
     }
     default:

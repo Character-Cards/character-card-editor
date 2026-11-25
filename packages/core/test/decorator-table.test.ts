@@ -25,7 +25,7 @@ const SAMPLES: Record<string, { ok: string[][]; bad: string[][] }> = {
   is_greeting: { ok: [["0"], ["3"]], bad: [[], ["first"]] },
   is_user_icon: { ok: [["happy face"]], bad: [[], [" "]] },
   additional_keys: { ok: [["castle"], ["castle", "old, tower"]], bad: [[]] },
-  exclude_keys: { ok: [["dream"]], bad: [[]] },
+  exclude_keys: { ok: [["dream"], ["a", "b", ""], ["", "k"]], bad: [[], [""], ["", " "]] },
   scan_depth: { ok: [["3"]], bad: [["deep"]] },
   instruct_scan_depth: { ok: [["200"]], bad: [[]] },
   exclude_keys_all: { ok: [["a", "b"]], bad: [[]] },

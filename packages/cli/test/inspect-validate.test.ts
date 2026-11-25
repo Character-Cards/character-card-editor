@@ -92,6 +92,23 @@ describe("validate", () => {
     expect(u.out).not.toContain("not a V4 file");
     expect(u.out).toMatch(/bad\.json: .*JSON/i);
   });
+  test("a list decorator with a trailing or doubled comma is a warning (exit 0); only commas is still an error", async () => {
+    const w = await workspace();
+    const four = join(w.inDir, "four.json");
+    const book = (content: string) => (d: Record<string, unknown>) => void (d.character_book = {
+      extensions: {}, entries: [{ id: 1, keys: ["a"], content, enabled: true, insertion_order: 0, use_regex: false, extensions: {} }],
+    });
+    for (const content of ["@@exclude_keys a, b,\nbody", "@@exclude_keys a,,k\nbody"]) {
+      await v4File(four, book(content));
+      const r = await cliKeeping([four], "validate", four);
+      expect(r.code, content).toBe(0);
+      expect(r.out).toMatch(/\/data\/character_book\/entries\/0\/content .*\[decorator-empty-list-item\]/);
+    }
+    await v4File(four, book("@@exclude_keys ,\nbody"));
+    const r = await cliKeeping([four], "validate", four);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/takes a list of keys.*\[decorator-bad-value\]/);
+  });
 });
 
 describe("failures and options", () => {

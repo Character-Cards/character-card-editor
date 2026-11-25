@@ -5,6 +5,7 @@ import type { LintRule } from "./rule.ts";
 import { assetRatingExceedsCard } from "./rules/asset-rating-exceeds-card.ts";
 import { decoratorAfterBody } from "./rules/decorator-after-body.ts";
 import { decoratorBadValue } from "./rules/decorator-bad-value.ts";
+import { decoratorEmptyListItem } from "./rules/decorator-empty-list-item.ts";
 import { decoratorInTranslation } from "./rules/decorator-in-translation.ts";
 import { decoratorUnescapedComma } from "./rules/decorator-unescaped-comma.ts";
 import { decoratorUnknownNoFallback } from "./rules/decorator-unknown-no-fallback.ts";
@@ -36,6 +37,7 @@ export const RULES: readonly LintRule[] = [
   decoratorUnescapedComma,
   decoratorUnknownNoFallback,
   decoratorBadValue,
+  decoratorEmptyListItem,
   decoratorInTranslation,
   staleTranslation,
   legacyPlaceholder,

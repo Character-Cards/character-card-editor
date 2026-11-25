@@ -17,6 +17,12 @@ reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps);
 deleted through V4 → V3.1 → V4 (no variable or entry decorator you removed comes back, except in an entry whose own
 decorator lines conflict with its SillyTavern settings, which keeps the old behaviour), makes autosave count errors
 only (the Problems panel still shows everything), and tightens the command line's folder checks (see Card folders).
+Phase 11 makes the choices of character-card-specs' reference libraries where the spec is silent. What you may
+notice: a file with no `spec`, a `data` object and no top-level name is refused, saying so; a JSON file with two byte
+order marks no longer opens; World Info entries are read in key order and the book is named from the file name; an
+Agnai persona with no kind gives "[Character not fully loaded]"; CHARX output is byte-identical across writes; the
+CHARX inside a JPEG is found from the zip's end record; invalid UTF-8 gives a note; a zTXt or iTXt card chunk that
+isn't read is reported as a loss, since a PNG export drops it.
 
 ## Install
 
@@ -388,14 +394,15 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   one undo step. It then says, for example, "Applied 12 of 40 decisions to 3 cards; 28 didn't match." A file that
   isn't a decisions file, or has another version, is refused with the reason and nothing changes. The summary also
   names any card that couldn't be changed.
-- **Problems** runs the full lint set (decorators, stale translations, legacy placeholders, duplicate extensions,
-  icon count, asset ratings, missing alt text, invalid script patterns and regex keys, unresolved judgements, the same
-  sentence in two places (`repeated-text`), pictures loaded from the web (`remote-image-link`, which also catches
-  `//host` links and doesn't report lazy-loading `data-src`), greetings that read like a character sheet or run past
-  6,000 characters (`greeting-holds-definitions`, advice only), misspelt or oddly written macros (`macro-spelling`),
-  lorebook entries that never fire (`entry-never-triggers`) or fire on nearly every message (`entry-key-too-common`),
-  example dialogue without `<START>` (`examples-without-start`), cards with no greeting (`greeting-empty`) and empty
-  entries (`entry-empty`)) in a background Worker, a moment after you stop
+- **Problems** runs the full lint set (decorators, including a trailing or doubled comma in a list decorator
+  (`decorator-empty-list-item`, a warning whose fix removes the empty items), stale translations, legacy placeholders,
+  duplicate extensions, icon count, asset ratings, missing alt text, invalid script patterns and regex keys,
+  unresolved judgements, the same sentence in two places (`repeated-text`), pictures loaded from the web
+  (`remote-image-link`, which also catches `//host` links and doesn't report lazy-loading `data-src`), greetings that
+  read like a character sheet or run past 6,000 characters (`greeting-holds-definitions`, advice only), misspelt or
+  oddly written macros (`macro-spelling`), lorebook entries that never fire (`entry-never-triggers`) or fire on nearly
+  every message (`entry-key-too-common`), example dialogue without `<START>` (`examples-without-start`), cards with no
+  greeting (`greeting-empty`) and empty entries (`entry-empty`)) in a background Worker, a moment after you stop
   typing.
   Many problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;

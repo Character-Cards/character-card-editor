@@ -343,7 +343,8 @@ Validation runs on the V4 card after every change (debounced 300 ms in the web a
 | `decorator-after-body`: an `@@` line after body text | warning | 9.1 | move it into the leading run |
 | `decorator-unescaped-comma`: an item contains a literal comma that the author clearly meant as one key | warning | 9.1 | escape it |
 | `decorator-unknown-no-fallback` | info | 9.2 | none |
-| `decorator-bad-value`: wrong argument shape for a known decorator | error | 9.3 | none |
+| `decorator-bad-value`: wrong argument shape for a known decorator (a list with no item that has text) | error | 9.3 | none |
+| `decorator-empty-list-item`: a list decorator with an empty item beside others (a trailing or doubled comma) | warning | 9.1 | remove the empty items |
 | `decorator-in-translation` | warning | 8.6 | remove from the translated content |
 | `stale-translation` | warning | 6.5, 8.6 | none ("mark up to date" is a separate action) |
 | `legacy-placeholder`: `<BOT>`, `<CHAR>`, `<USER>` | warning | 13.2 | rewrite |
@@ -586,9 +587,11 @@ design.*
    `docs/BEYOND-SPEC.md`. The built TypeScript libraries are vendored in `vendor/character-card-specs/` and
    `cross-check.test.ts` compares ccedit with them on every input, with the differences listed in
    `cross-check-known.ts`. User-visible changes: a file with no `spec`, a `data` object and no top-level name is
-   refused; World Info entries are read in key order and the book is named from the file name; an Agnai persona with no
-   kind gives "[Character not fully loaded]"; CHARX output is byte-identical across writes; the CHARX inside a JPEG is
-   found from the zip's end record; invalid UTF-8 gives a note. Detailed in `2026-11-24-ccedit-phase11-design.md`.
+   refused, with a message naming the missing name; a JSON file with two byte order marks no longer opens; World Info
+   entries are read in key order and the book is named from the file name; an Agnai persona with no kind gives
+   "[Character not fully loaded]"; CHARX output is byte-identical across writes; the CHARX inside a JPEG is found from
+   the zip's end record; invalid UTF-8 gives a note; a list decorator's empty items are a warning
+   (`decorator-empty-list-item`), not an error. Detailed in `2026-11-24-ccedit-phase11-design.md`.
 
 Each phase gets its own implementation plan.
 
