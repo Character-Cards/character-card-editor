@@ -5,9 +5,9 @@
 // the value under extensions.ccedit.original. The rows whose output differs with extras on check that output too:
 // valid V4, the original kept.
 import { describe, expect, test } from "vitest";
-import { liftJson, validate, type Json, type JsonObject, type SpecLoss } from "../src/index.ts";
+import { appendixD, liftJson, validate, type Json, type JsonObject, type SpecLoss } from "../src/index.ts";
 import { Recorder } from "../src/recorder.ts";
-import { toV4 } from "./helpers/reference.ts";
+import { toV3, toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 
 const v3 = (data: JsonObject = {}, top: JsonObject = {}): JsonObject =>
@@ -77,6 +77,15 @@ describe("CHOICES rows: losses (phase 11 Task 3)", () => {
     expect(originalOf(ours.doc.data as Json)["/kind"]).toBe("x");
     same(v2({}, { name: "other" }), [loss("/name", "§13.2 step 1")]);
   });
+  test("V2: Appendix D alone copies a V2 card's other top-level keys, unreported (as toV3 does)", () => {
+    for (const input of [v2({}, { kind: "x", name: "n" }), v2({}, { name: "other", extra: { a: 1 } })]) {
+      const ours = appendixD(structuredClone(input));
+      const ref = toV3(structuredClone(input));
+      expect(ours.report.specLosses).toStrictEqual([]);
+      expect(ours.report.specLosses).toStrictEqual(ref.losses);
+      expect(withoutOwn(ours.doc)).toStrictEqual(ref.card);
+    }
+  });
   test("Top-level keys: a lorebook_v3 file", () => {
     const { ours } = same({ spec: "lorebook_v3", kind: "x", data: { entries: [] } }, [loss("/kind", "§13.4")]);
     expect(originalOf(ours.doc.data as Json)["/kind"]).toBe("x");
@@ -141,8 +150,12 @@ describe("CHOICES rows: losses (phase 11 Task 3)", () => {
 
   test("`asset_info`: one that is not an array is reported dropped, rule §13.3", () => {
     const { ours } = same(v31({ asset_info: { a: 1 } }), [loss("/data/extensions/asset_info", "§13.3")]);
-    expect(originalOf(ours.doc.data as Json)["/data/extensions/asset_info"]).toStrictEqual([{ a: 1 }]);
+    // The raw value is kept, not wrapped in a list.
+    expect(originalOf(ours.doc.data as Json)["/data/extensions/asset_info"]).toStrictEqual({ a: 1 });
     same(v31({ asset_info: "x" }), [loss("/data/extensions/asset_info", "§13.3")]);
+    // A null is absent (§2.3): nothing is reported or kept.
+    const nulled = same(v31({ asset_info: null }), []);
+    expect(originalOf(nulled.ours.doc.data as Json)["/data/extensions/asset_info"]).toBeUndefined();
     // A null item is skipped and counted: the item after it keeps its index.
     same(v31({ asset_info: [null, { type: "x", name: "n" }] }), [loss("/data/extensions/asset_info/1", "§13.3")]);
   });

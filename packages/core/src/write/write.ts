@@ -130,11 +130,14 @@ function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: C
   return file;
 }
 
+/** A-Z folded to a-z, and nothing else (packages/CHOICES.md, "CHARX, asset paths"; fixtures/spec/write/charx-paths.json). */
+const foldAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+
 /** Asset URIs from a lifted card are untrusted: refuse any name a zip extractor could take outside its folder. */
 function archivePath(uri: string): string {
   const path = uri.slice(EMBEDDED.length);
   const segments = path.split("/");
-  if (path.includes("\\") || RESERVED.has(path.toLowerCase()) || segments.some((s) => s === "" || s === "." || s === "..")) {
+  if (path.includes("\\") || RESERVED.has(foldAscii(path)) || segments.some((s) => s === "" || s === "." || s === "..")) {
     throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} has a path that is absolute or leaves the archive, so the CHARX can't hold it.`);
   }
   return path;

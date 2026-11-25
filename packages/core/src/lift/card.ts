@@ -118,7 +118,13 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   // each top-level value that differs from data's.
   const labelled = card.spec !== undefined && card.spec !== null;
   if (labelled && inLift) keepTopLevel(card, data, rec, "§13.2 step 1", true);
-  else keepTopLevel(card, data, rec, "Appendix D");
+  else if (labelled) {
+    // Appendix D alone (as the reference's toV3): "what isn't mentioned is copied as it is", with no report.
+    const out: JsonObject = { spec: "chara_card_v3", spec_version: "3.0" };
+    for (const [k, v] of Object.entries(card)) if (!WRAPPER_KEYS.includes(k)) own(out, k, clone(v));
+    out.data = data;
+    return out;
+  } else keepTopLevel(card, data, rec, "Appendix D");
   return { spec: "chara_card_v3", spec_version: "3.0", data };
 }
 
@@ -351,7 +357,8 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
       message: "An asset_info item became lang and variant_of on its asset." });
   }
   if (unplaced.length) {
-    keep(data, "/extensions/asset_info", unplaced);
+    // One that is not an array is kept as it was; of an array, the items that were left out.
+    keep(data, "/extensions/asset_info", Array.isArray(info) ? unplaced : info);
     rec.add({ step: "v31-keys", kind: "loss", path: "/data/assets", before: unplaced, after: undefined, specRef: "§13.3",
       message: "asset_info items that name no asset of the card were dropped." });
   }
@@ -546,7 +553,10 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   const ext: JsonObject = {};
   for (const [k, v] of Object.entries(extIn)) {
     if (!STANDARD_EXT.has(k) || k === "localizations") own(ext, k, v);
-    else if (k === "asset_info") own(ext, k, v); // its null items keep their places (placeAssetInfo)
+    else if (k === "asset_info") {
+      // A null one is absent (§2.3); an array's null items keep their places (placeAssetInfo).
+      if (v !== null) own(ext, k, v);
+    }
     else if (v !== null) own(ext, k, withoutNulls(v));
   }
   data.extensions = ext;
