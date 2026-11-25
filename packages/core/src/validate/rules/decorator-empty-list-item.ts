@@ -49,7 +49,7 @@ export const decoratorEmptyListItem: LintRule = {
       if (typeof entry.content !== "string") continue;
       for (const line of allLines(parseRun(entry.content).lines).filter(hasEmptyItems)) {
         out.push({ rule: ID, severity: "warning", path: `${path}/content`, specRef: "§9.1",
-          message: `@@${line.name} has an empty item (a trailing or doubled comma); it matches nothing.` });
+          message: `@@${line.name} has an empty item (a trailing or doubled comma).` });
       }
     }
     return out;

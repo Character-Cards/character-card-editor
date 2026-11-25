@@ -591,7 +591,9 @@ design.*
    entries are read in key order and the book is named from the file name; an Agnai persona with no kind gives
    "[Character not fully loaded]"; CHARX output is byte-identical across writes; the CHARX inside a JPEG is found from
    the zip's end record; invalid UTF-8 gives a note; a list decorator's empty items are a warning
-   (`decorator-empty-list-item`), not an error. Detailed in `2026-11-24-ccedit-phase11-design.md`.
+   (`decorator-empty-list-item`), not an error; a zip member whose compressed data runs past its declared size, or
+   whose local entry overlaps another's, is refused (it used to open cut short). Detailed in
+   `2026-11-24-ccedit-phase11-design.md`.
 
 Each phase gets its own implementation plan.
 
