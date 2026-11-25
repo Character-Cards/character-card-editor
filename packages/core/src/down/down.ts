@@ -2,7 +2,8 @@ import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
-import { V4_STANDARD } from "../lift/card.ts";
+import { WriteError } from "../errors.ts";
+import { MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { povTags } from "../lift/pov.ts";
 import { splitV4 } from "../decorators.ts";
@@ -11,23 +12,47 @@ import { risuVariableFits, stForm, writeStSettings } from "./appendix-f.ts";
 export interface DownOptions {
   /** What happens to a value V3.1 has no place for: kept under extensions.ccedit.v4 (info), or dropped (loss). */
   v4Only?: "keep" | "drop";
+  /** ccedit's extras (default on): scripts and variables written in SillyTavern's and RisuAI's forms (Appendix F).
+   * Off, the card is the reference export's (references/v3-export.md). */
+  extras?: boolean;
 }
 
 export interface DownResult {
   doc: JsonObject;
   /** Kinds "info" and "loss" only. Paths are V4 pointers. */
   changes: Change[];
-  /** The reference export's loss report (references/v3-export.md): pointers into the V4 input. Always [] for now;
-   * phase 12 Task 1 fills it. */
+  /** The reference export's loss report (references/v3-export.md, "Losses"): pointers into the V4 input, rules
+   * `V3X step N`, sorted and de-duplicated. Steps 1 to 7 report today (phase 12 Task 1). */
   specLosses: SpecLoss[];
 }
 
-/** 3.1's keys in extensions: a V4 card's own data under one of these names would be read as the field. */
-const STANDARD_EXT = [...V4_STANDARD, "localizations", "asset_info"];
+const rule = (n: number): string => `V3X step ${n}`;
+/** A `null` is absent and never reported (Convention 1). */
+const present = (v: Json | undefined): v is Json => v !== undefined && v !== null;
+/** A finite number; a boolean is never one (Convention 2). */
+const isNum = (v: Json | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+/** An own key's value, so a name on Object.prototype is never read. */
+const get = (o: JsonObject, k: string): Json | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** Step 3's required texts, written `""` when absent. */
+const COPIED_TEXT = ["name", "creator", "character_version", "description", "personality", "scenario", "mes_example",
+  "system_prompt", "post_history_instructions", "first_mes", "creator_notes"];
+/** Step 5: the texts of 3.1's Localization. */
+const LOCALE_TEXT = ["name", "nickname", "description", "personality", "scenario", "first_mes", "mes_example",
+  "system_prompt", "post_history_instructions", "creator_notes"];
+/** The greeting lists: an item that is not a string becomes "", so the locales' greetings stay aligned. */
+const GREETINGS = ["alternate_greetings", "group_only_greetings"];
+/** Step 4: 3.1's keys in extensions. On a V4 card they are an application's own data, which a V3 reader would take
+ * for the field, so they are removed (and reported) whether or not the card has the field. */
+const RESERVED_EXT = ["localizations", "asset_info", "narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"];
 /** The keys whose presence makes a card 3.1 (CHANGES_V4 §12; depth_prompt and talkativeness don't count). */
 const V31_KEYS = ["localizations", "asset_info", "narration", "user_pov", "rating", "license"];
 const CARD_V4_ONLY = ["content_warnings", "characters_adult", "appearance", "picture_prompt", "voice"];
 const ASSET_V4_ONLY = ["alt", "rating", "credit", "license", "localizations"];
+/** The keys of `data` that steps 3 to 14 read; any other key is copied (Step 2). */
+const READ_KEYS = new Set([...COPIED_TEXT, ...GREETINGS, ...CARD_V4_ONLY, "scripts", "variables", "tags", "nickname", "source",
+  "creation_date", "modification_date", "extensions", "language", "localizations", "narration", "user_pov", "license",
+  "talkativeness", "depth_prompt", "rating", "assets", "character_book", "creator_notes_multilingual"]);
 const SPEC_REF = "CHANGES_V4 §12";
 
 /** Whether a text outside extensions (and outside scripts and variables, the applications' own forms) holds {{lang}}. */
@@ -55,12 +80,66 @@ function put(obj: JsonObject, key: string, value: Json): void {
   Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/** A rebuilt object with its keys in the order its input had them, then the others in the order written. Key order
+ * has no meaning (Convention 4); keeping the input's keeps the written bytes stable. */
+function inOrder(out: JsonObject, src: JsonObject): JsonObject {
+  const sorted: JsonObject = {};
+  for (const k of Object.keys(src)) if (Object.hasOwn(out, k)) put(sorted, k, out[k]!);
+  for (const k of Object.keys(out)) if (!Object.hasOwn(sorted, k)) put(sorted, k, out[k]!);
+  return sorted;
+}
+
 class Down {
   readonly rec = new Recorder();
   readonly kept: JsonObject = {};
   readonly mode: "keep" | "drop";
-  constructor(mode: "keep" | "drop") {
+  readonly extras: boolean;
+  constructor(mode: "keep" | "drop", extras: boolean) {
     this.mode = mode;
+    this.extras = extras;
+  }
+
+  /** A value the reference export leaves out (references/v3-export.md, "Losses"): its spec loss under `step`, and
+   * kept or dropped as any value V3 has no place for. */
+  drop(at: string, value: Json, step: number, what: string): void {
+    this.rec.specLoss(at, "dropped", rule(step));
+    this.noPlace(at, value, what);
+  }
+
+  /** Convention 1: a value of the wrong type is read as absent and dropped at its own pointer. */
+  str(v: Json | undefined, at: string, step: number): string | undefined {
+    if (typeof v === "string") return v;
+    if (present(v)) this.drop(at, v, step, `${at}, which is not a string,`);
+    return undefined;
+  }
+  num(v: Json | undefined, at: string, step: number): number | undefined {
+    if (isNum(v)) return v;
+    if (present(v)) this.drop(at, v, step, `${at}, which is not a number,`);
+    return undefined;
+  }
+  obj(v: Json | undefined, at: string, step: number): JsonObject | undefined {
+    if (isObject(v)) return v;
+    if (present(v)) this.drop(at, v, step, `${at}, which is not an object,`);
+    return undefined;
+  }
+  /** A list of strings: an item of another kind is skipped and dropped at `…/<i>` (a `null` silently), or, in `blank`
+   * mode (the greeting lists), written as "". A value that is not a list is dropped and absent. */
+  strList(v: Json | undefined, at: string, step: number, blank = false): string[] | undefined {
+    if (!Array.isArray(v)) {
+      if (present(v)) this.drop(at, v, step, `${at}, which is not a list,`);
+      return undefined;
+    }
+    const out: string[] = [];
+    v.forEach((x, i) => {
+      if (typeof x === "string") return void out.push(x);
+      if (present(x)) this.drop(`${at}/${i}`, x, step, `${at}/${i}, which is not a string,`);
+      if (blank) out.push("");
+    });
+    return out;
+  }
+  /** Each key of `src` outside `known`, with a value other than `null`, dropped at `at/<key>`. */
+  others(src: JsonObject, known: readonly string[], at: string, step: number): void {
+    for (const k of Object.keys(src)) if (!known.includes(k) && present(src[k])) this.drop(`${at}${pointer(k)}`, src[k]!, step, `The key ${at}${pointer(k)}`);
   }
 
   /** A value V3.1 has no place for, at its V4 pointer: kept (info) or dropped (loss). */
@@ -135,18 +214,43 @@ class Down {
       message: removed ? "decorators removed in V4; SillyTavern settings not written" : `decorators changed in V4; SillyTavern settings ${parts.join("; ")}` });
   }
 
-  /** Card locales for extensions.localizations.locales, their fingerprints left out. */
-  locales(locales: JsonObject): JsonObject {
+  /** V3X step 5: a card locale rebuilt from 3.1's Localization fields, each read by Convention 1; `at` points at it.
+   * Its fingerprints (`meta.base_hashes`) are left out (an info change; the spec loss of Step 5), and so is every
+   * other key, `appearance` and `voice` among them. */
+  locale(src: JsonObject, at: string): JsonObject {
     const out: JsonObject = {};
-    for (const [tag, found] of Object.entries(locales)) {
-      if (isObject(found) && isObject(found.meta) && Object.hasOwn(found.meta, "base_hashes")) {
-        const { base_hashes: hashes, ...meta } = found.meta;
-        this.fingerprint(pointer("data", "localizations", tag, "meta", "base_hashes"), hashes!);
-        const { meta: _m, ...rest } = found;
-        put(out, tag, Object.keys(meta).length ? { ...rest, meta } : rest);
-      } else put(out, tag, found);
+    for (const k of LOCALE_TEXT) {
+      const s = this.str(get(src, k), `${at}/${k}`, 5);
+      if (s !== undefined) out[k] = s;
     }
-    return out;
+    for (const k of GREETINGS) {
+      const l = this.strList(get(src, k), `${at}/${k}`, 5, true);
+      if (l !== undefined) out[k] = l;
+    }
+    const nested = (key: string, strings: string[], numbers: string[] = []): void => {
+      const o = this.obj(get(src, key), `${at}/${key}`, 5);
+      if (o === undefined) return;
+      const w: JsonObject = {};
+      for (const k of strings) {
+        const s = this.str(get(o, k), `${at}/${key}/${k}`, 5);
+        if (s !== undefined) w[k] = s;
+      }
+      for (const k of numbers) {
+        const n = this.num(get(o, k), `${at}/${key}/${k}`, 5);
+        if (n !== undefined) w[k] = n;
+      }
+      if (key === "meta" && present(get(o, "base_hashes"))) {
+        this.rec.specLoss(`${at}/meta/base_hashes`, "dropped", rule(5));
+        this.fingerprint(`${at}/meta/base_hashes`, o.base_hashes!);
+      }
+      this.others(o, [...strings, ...numbers, ...(key === "meta" ? ["base_hashes"] : [])], `${at}/${key}`, 5);
+      out[key] = inOrder(w, o);
+    };
+    nested("user_pov", ["role"]);
+    nested("depth_prompt", ["prompt"]);
+    nested("meta", ["origin", "translator"], ["based_on"]);
+    this.others(src, [...LOCALE_TEXT, ...GREETINGS, "user_pov", "depth_prompt", "meta"], at, 5);
+    return inOrder(out, src);
   }
 
   /** An extensions.ccedit.v4 already on the input is not this conversion's: it is kept like any value V3 can't hold. */
@@ -163,42 +267,177 @@ class Down {
   }
 }
 
-function card(doc: JsonObject, down: Down): JsonObject {
-  const data = clone(dictOf(doc.data));
-  const ext: JsonObject = (data.extensions = dictOf(data.extensions));
-  const lang = hasLangMacro(data);
+/** V3X step 2: the frame's other top-level keys and `creator_notes_multilingual` dropped; a key of `data` that no
+ * step reads copied as it is. */
+function frame(doc: JsonObject, src: JsonObject, data: JsonObject, down: Down): void {
+  for (const k of Object.keys(doc)) {
+    if (k !== "spec" && k !== "spec_version" && k !== "data") down.drop(pointer(k), doc[k]!, 2, `The top-level key ${JSON.stringify(k)}`);
+  }
+  if (Object.hasOwn(src, "creator_notes_multilingual")) {
+    down.drop("/data/creator_notes_multilingual", src.creator_notes_multilingual!, 2, "creator_notes_multilingual (removed by V4; its languages are the locales)");
+  }
+  for (const k of Object.keys(src)) if (!READ_KEYS.has(k)) put(data, k, clone(src[k]!));
+}
+
+/** V3X step 3: the fields V3 has with the same name, type and meaning, with V4's defaults. Returns the tags. */
+function copied(src: JsonObject, data: JsonObject, down: Down): string[] {
+  for (const k of COPIED_TEXT) data[k] = down.str(get(src, k), `/data/${k}`, 3) ?? "";
+  const tags = down.strList(get(src, "tags"), "/data/tags", 3) ?? [];
+  for (const k of GREETINGS) data[k] = down.strList(get(src, k), `/data/${k}`, 3, true) ?? [];
+  const nickname = down.str(get(src, "nickname"), "/data/nickname", 3);
+  if (nickname !== undefined) data.nickname = nickname;
+  const source = down.strList(get(src, "source"), "/data/source", 3);
+  if (source !== undefined) data.source = source;
+  for (const k of ["creation_date", "modification_date"]) {
+    const n = down.num(get(src, k), `/data/${k}`, 3);
+    if (n !== undefined) data[k] = n;
+  }
+  return tags;
+}
+
+/** V3X step 4: the card's extensions copied, 3.1's eight names removed from the copy. Also takes out ccedit's own
+ * records (an earlier ccedit.v4, the derived list), which are never written. */
+function extensionsOf(src: JsonObject, down: Down): { ext: JsonObject; derived: string[] } {
+  const found = get(src, "extensions");
+  const ext = isObject(found) ? clone(found) : {};
+  if (!isObject(found) && present(found)) down.drop("/data/extensions", found, 4, "extensions, which is not an object,");
   down.priorKept(ext);
   const derived = takeDerived(ext);
-
-  // card_v4.py:366-369: on a V4 card these are an application's own data, not the fields of that name.
-  for (const k of STANDARD_EXT) {
+  for (const k of RESERVED_EXT) {
     if (!Object.hasOwn(ext, k)) continue;
-    down.noPlace(pointer("data", "extensions", k), ext[k]!, `The application data extensions.${k}`);
+    down.drop(pointer("data", "extensions", k), ext[k]!, 4, `The application data extensions.${k}`);
     delete ext[k];
   }
-  const home: JsonObject = {};
-  if (typeof data.language === "string") {
-    home.language = data.language;
-    delete data.language;
+  return { ext, derived };
+}
+
+/** V3X step 5: `language` and `localizations` as `extensions.localizations`. */
+function languages(src: JsonObject, ext: JsonObject, down: Down): void {
+  const out: JsonObject = {};
+  const language = down.str(get(src, "language"), "/data/language", 5);
+  if (language !== undefined) out.language = language;
+  const locs = down.obj(get(src, "localizations"), "/data/localizations", 5);
+  if (locs !== undefined) {
+    const locales: JsonObject = {};
+    for (const tag of Object.keys(locs)) {
+      const at = pointer("data", "localizations", tag);
+      const loc = down.obj(locs[tag], at, 5);
+      if (loc !== undefined) put(locales, tag, down.locale(loc, at));
+    }
+    out.locales = locales;
   }
-  if (isObject(data.localizations)) {
-    home.locales = down.locales(data.localizations);
-    delete data.localizations;
+  if (Object.keys(out).length) ext.localizations = out;
+}
+
+/** V3X step 6: `narration`, `user_pov`, `license` and `talkativeness` under their 3.1 names. */
+function standardKeys(src: JsonObject, ext: JsonObject, down: Down): void {
+  const narration = down.obj(get(src, "narration"), "/data/narration", 6);
+  if (narration !== undefined) {
+    const w: JsonObject = {};
+    for (const k of ["person", "tense"]) {
+      const s = down.str(get(narration, k), `/data/narration/${k}`, 6);
+      if (s !== undefined) w[k] = s;
+    }
+    down.others(narration, ["person", "tense"], "/data/narration", 6);
+    ext.narration = inOrder(w, narration);
   }
-  if (Object.keys(home).length) ext.localizations = home;
-  for (const key of V4_STANDARD) {
-    if (data[key] === undefined || data[key] === null) continue;
-    ext[key] = data[key]!;
-    delete data[key];
+
+  const pov = down.obj(get(src, "user_pov"), "/data/user_pov", 6);
+  if (pov !== undefined) {
+    const w: JsonObject = {};
+    const role = down.str(get(pov, "role"), "/data/user_pov/role", 6);
+    if (role !== undefined) w.role = role;
+    const genders = get(pov, "genders");
+    if (Array.isArray(genders)) {
+      w.genders = genders.filter((g, i) => {
+        if (g === "female" || g === "male" || g === "nonbinary") return true;
+        if (present(g)) down.drop(`/data/user_pov/genders/${i}`, g, 6, `/data/user_pov/genders/${i}, which is not female, male or nonbinary,`);
+        return false;
+      });
+    } else if (present(genders)) down.drop("/data/user_pov/genders", genders, 6, "/data/user_pov/genders, which is not a list,");
+    down.others(pov, ["role", "genders"], "/data/user_pov", 6);
+    ext.user_pov = inOrder(w, pov);
+  }
+
+  // 3.1 makes `id` required: a license with no string id states no terms and is dropped whole.
+  const license = get(src, "license");
+  if (isObject(license) && typeof license.id === "string") {
+    const w: JsonObject = { id: license.id };
+    const url = down.str(get(license, "url"), "/data/license/url", 6);
+    if (url !== undefined) w.url = url;
+    down.others(license, ["id", "url"], "/data/license", 6);
+    ext.license = inOrder(w, license);
+  } else if (present(license)) down.drop("/data/license", license, 6, isObject(license) ? "A license with no id (a string)" : "/data/license, which is not an object,");
+
+  const talk = down.num(get(src, "talkativeness"), "/data/talkativeness", 6);
+  if (talk !== undefined) {
+    const clamped = (talk < 0 ? 0 : talk > 1 ? 1 : talk) + 0; // + 0: -0 is written 0
+    if (clamped !== talk) {
+      down.rec.specLoss("/data/talkativeness", "changed", rule(6));
+      down.rec.add({ step: "down.talkativeness", kind: "info", path: "/data/talkativeness", before: talk, after: clamped, specRef: "§5.5",
+        message: `talkativeness ${talk} is outside 0 to 1; it is written ${clamped}.` });
+    }
+    ext.talkativeness = clamped;
+  }
+}
+
+/** V3X step 7: `depth_prompt` written out as `{prompt, depth, role}`, V4's defaults filled. */
+function depthPrompt(src: JsonObject, ext: JsonObject, down: Down): void {
+  const dp = down.obj(get(src, "depth_prompt"), "/data/depth_prompt", 7);
+  if (dp === undefined) return;
+  const prompt = down.str(get(dp, "prompt"), "/data/depth_prompt/prompt", 7) ?? "";
+  const found = down.num(get(dp, "depth"), "/data/depth_prompt/depth", 7);
+  const depth = found === undefined ? 4 : found < 0 ? 0 : Math.floor(found) + 0; // + 0: -0 is written 0
+  if (found !== undefined && depth !== found) {
+    down.rec.add({ step: "down.depth_prompt", kind: "info", path: "/data/depth_prompt/depth", before: found, after: depth, specRef: "§5.2",
+      message: `depth_prompt.depth ${found} is written ${depth}, as V4 reads it.` });
+  }
+  const r = get(dp, "role");
+  const role = r === "system" || r === "user" || r === "assistant" ? r : "system";
+  if (role !== r && present(r)) down.drop("/data/depth_prompt/role", r, 7, "/data/depth_prompt/role, which is not system, user or assistant,");
+  down.others(dp, ["prompt", "depth", "role"], "/data/depth_prompt", 7);
+  ext.depth_prompt = inOrder({ prompt, depth, role }, dp);
+}
+
+/** V3X step 1 (a card only; references/v3-export.md): the depth first, then the frame. Throws WriteError. */
+function check(doc: JsonObject): JsonObject {
+  if (nestedTooDeep(doc)) throw new WriteError("too-deep", `The card can't be exported to V3: nested deeper than ${MAX_JSON_DEPTH} levels.`);
+  if (!isObject(doc) || get(doc, "spec") !== "chara_card_v4" || !isObject(get(doc, "data"))) {
+    throw new WriteError("not-v4", "The card can't be exported to V3: not a V4 card.");
+  }
+  return doc.data as JsonObject;
+}
+
+function card(doc: JsonObject, down: Down): JsonObject {
+  const src = check(doc);
+  const data: JsonObject = {};
+  frame(doc, src, data, down);
+  const tags = copied(src, data, down);
+  const { ext, derived } = extensionsOf(src, down);
+  data.extensions = ext;
+  languages(src, ext, down);
+  standardKeys(src, ext, down);
+  depthPrompt(src, ext, down);
+
+  // Steps 8 to 15 as ccedit wrote them before phase 12 (Tasks 2 and 3 bring them to the reference): they read these
+  // keys from `data`, and the rating as the card has it.
+  const lang = hasLangMacro(src);
+  for (const k of ["assets", "character_book", "scripts", "variables", ...CARD_V4_ONLY]) if (Object.hasOwn(src, k)) put(data, k, clone(src[k]!));
+  if (present(get(src, "rating"))) ext.rating = clone(src.rating!);
+  // 3.1's keys after the card's own, in the order ccedit has always written them.
+  for (const k of ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"]) {
+    if (!Object.hasOwn(ext, k)) continue;
+    const v = ext[k]!;
+    delete ext[k];
+    ext[k] = v;
   }
 
   // The older forms 3.1 keeps beside its keys: the nsfw tag for an adult rating, the point-of-view tags.
-  if (Array.isArray(data.tags)) {
-    const tags = data.tags;
-    const low = new Set(tags.map((t) => (typeof t === "string" ? t.trim().toLowerCase() : "")));
+  {
+    const low = new Set(tags.map((t) => t.trim().toLowerCase()));
     const added = [...(ext.rating === "adult" ? ["nsfw"] : []), ...povTags(ext.user_pov)].filter((t) => !low.has(t));
+    data.tags = added.length ? [...tags, ...added] : tags;
     if (added.length) {
-      data.tags = [...tags, ...added];
       down.rec.add({ step: "down.tags", kind: "info", path: "/data/tags", before: tags, after: data.tags, specRef: SPEC_REF,
         message: `Tags were added so a 3.1 reader sees the rating and who the card is written for: ${added.join(", ")}.` });
     }
@@ -293,7 +532,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
   down.place(data);
   const v31 = lang || V31_KEYS.some((k) => Object.hasOwn(ext, k))
     || listed(dictOf(data.character_book).entries).some((e) => isObject(e) && Object.hasOwn(dictOf(e.extensions), "localizations"));
-  return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data };
+  return { spec: "chara_card_v3", spec_version: v31 ? "3.1" : "3.0", data: inOrder(data, src) };
 }
 
 /**
@@ -329,10 +568,16 @@ function lorebook(doc: JsonObject, down: Down): JsonObject {
  * A V4 card or lorebook as V3 with 3.1's keys (CHANGES_V4 §12; card_v4.py v4_as_v3 at line 360, extended as phase 3
  * §2 says). What V3 has no place for is kept under extensions.ccedit.v4, keyed by its V4 pointer (info), or left out
  * (loss) with `v4Only: "drop"`. Fingerprints are always left out (info). extensions.ccedit (provenance, kept
- * originals) rides along unchanged. The document passed in is not changed. Never throws.
+ * originals) rides along unchanged. The document passed in is not changed.
+ *
+ * A card follows the reference export (references/v3-export.md), step by step, with its loss report as `specLosses`;
+ * steps 1 to 7 today (phase 12 Task 1), the later steps as before. A card that Step 1 refuses (not a V4 card, or
+ * nested deeper than 1000 levels) throws WriteError ("not-v4", "too-deep") with the reference's reason in its
+ * message, as the reference's writers throw CardError; nothing is recorded. `extras` (default on) keeps ccedit's
+ * Appendix F forms of scripts and variables.
  */
 export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
-  const down = new Down(options.v4Only ?? "keep");
+  const down = new Down(options.v4Only ?? "keep", options.extras ?? true);
   const out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
-  return { doc: out, changes: down.rec.changes, specLosses: [] };
+  return { doc: out, changes: down.rec.changes, specLosses: kind === "card" ? down.rec.sortedSpecLosses() : [] };
 }

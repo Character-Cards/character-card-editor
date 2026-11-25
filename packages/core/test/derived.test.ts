@@ -180,9 +180,10 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
   // for each file with a lorebook entry whose §13.4 conversion changed: no blank line after the decorator run
   // (step 8), new ids as whole numbers (step 2), and the steps 3-6 and 9 lines and order of the spec. Re-recorded in
   // phase 11 (task 1) for the three files whose conversion now follows packages/CHOICES.md: decorators, locales, notes;
-  // and in phase 11 (task 4) for the World Info and Agnai character files, now read as the reference app readers read them.
+  // and in phase 11 (task 4) for the World Info and Agnai character files, now read as the reference app readers read them;
+  // and in phase 12 (task 1) for the four files whose depth_prompt has no role: V3X step 7 writes `role: "system"`.
   const MASTER: Record<string, string> = {
-    "golden/inputs/v2-card.json": "1ca9e9758ca50025",
+    "golden/inputs/v2-card.json": "e2208b5863b0253c",
     "golden/inputs/v2-labelled-31.json": "ed352d1de66959ea",
     "golden/inputs/v3-assets.json": "0cc5d98b86e43b70",
     "golden/inputs/v3-book-fields.json": "18f07503e2fff317",
@@ -195,18 +196,18 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
     "golden/inputs/v3-notes-multilingual.json": "2468f32d62274172",
     "golden/inputs/v3-notes-with-locales.json": "89bdaab5ecd238db",
     "golden/inputs/v3-nulls-and-types.json": "ccb0fa9cc874a576",
-    "golden/inputs/v3-placeholders.json": "8a82c0794aefd623",
+    "golden/inputs/v3-placeholders.json": "4054236c9e2b88da",
     "golden/inputs/v3-st-risu-extensions.json": "1189b0dd601cb3ba",
     "golden/inputs/v3-tags-no-key.json": "6680fab01b190ad2",
     "golden/inputs/v3-tags.json": "1802ab738406b5d3",
     "golden/inputs/v3-talkativeness-bad.json": "be6e92e92a7b9e79",
-    "golden/inputs/v31-keys.json": "a5f6863c80deb198",
+    "golden/inputs/v31-keys.json": "b68c5d7d829fbd1a",
     "world-info/saltmarsh.json": "23987b5cb08ec4c6",
     "apps/agnai/character-attributes.json": "04975a9a8217816f",
     "apps/agnai/character-boostyle.json": "427ae74cbcab9cb8",
     "apps/agnai/character-sbf.json": "e21c429a0b5faeab",
     "apps/agnai/character-text.json": "896cec572f7042c9",
-    "apps/agnai/character-wpp.json": "688de3c56d22f1f9",
+    "apps/agnai/character-wpp.json": "3943b9824412cfbd",
     "apps/agnai/memory-book.json": "024680914b4d7eb4",
     "apps/agnai/textgen.json": "5c5b1724da6aab69",
     "apps/risu/harbour-rules.json": "5d4e880ade0add66",

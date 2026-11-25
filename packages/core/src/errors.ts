@@ -10,7 +10,8 @@ export class ReadError extends Error {
   }
 }
 
-export type WriteErrorCode = "no-image" | "bad-format" | "bad-path";
+/** "not-v4" and "too-deep" are the V3 export's refusals (references/v3-export.md, Step 1). */
+export type WriteErrorCode = "no-image" | "bad-format" | "bad-path" | "not-v4" | "too-deep";
 
 export class WriteError extends Error {
   readonly code: WriteErrorCode;

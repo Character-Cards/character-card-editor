@@ -85,6 +85,10 @@ function comparable(doc: JsonObject): JsonObject {
   const { regex_scripts: _r, risuai: _x, ccedit: _c, ...ext } = data.extensions as JsonObject;
   data.extensions = ext;
   data.tags = (data.tags as string[]).filter((t) => !POV.has(t));
+  // V3X step 7 writes depth_prompt's defaults out, so a depth or role the card lacked comes back as 4 or system
+  // (references/v3-export.md, "Documented differences" 3).
+  const dp = data.depth_prompt;
+  if (typeof dp === "object" && dp !== null && !Array.isArray(dp)) data.depth_prompt = { prompt: "", depth: 4, role: "system", ...dp };
   const book = data.character_book as JsonObject | undefined;
   if (book && Array.isArray(book.entries)) {
     data.character_book = { ...book, entries: book.entries.map((e) => {

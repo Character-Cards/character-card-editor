@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import fc from "fast-check";
-import { v4AsV3, type JsonObject } from "../src/index.ts";
+import { isObject, v4AsV3, WriteError, type JsonObject } from "../src/index.ts";
 import { stForm } from "../src/down/appendix-f.ts";
 import { stScript } from "../src/lift/appendix-f-card.ts";
 
@@ -18,7 +18,7 @@ describe("v4AsV3: fields with a 3.1 key", () => {
     expect(doc.spec).toBe("chara_card_v3");
     expect(doc.spec_version).toBe("3.1");
     expect(extOf(doc)).toEqual({
-      rating: "mature", license: { id: "CC-BY-4.0" }, narration: { person: "second" }, depth_prompt: { prompt: "p", depth: 4 },
+      rating: "mature", license: { id: "CC-BY-4.0" }, narration: { person: "second" }, depth_prompt: { prompt: "p", depth: 4, role: "system" },
       talkativeness: 0.5, localizations: { language: "en-GB", locales: { fr: { description: "d" } } },
     });
     expect(changes).toEqual([]);
@@ -95,12 +95,12 @@ describe("v4AsV3: fields with no place in V3", () => {
     expect(rich).toEqual(before);
   });
 
-  test("locale fingerprints are left out, and an emptied meta with them", () => {
+  test("locale fingerprints are left out; a meta left empty is written {} (V3X step 5)", () => {
     const { doc, changes } = v4AsV3(card({ localizations: {
       fr: { description: "d", meta: { base_hashes: { description: "0123456789abcdef" } } },
       de: { description: "e", meta: { origin: "author", base_hashes: {} } },
     } }), "card");
-    expect((extOf(doc).localizations as JsonObject).locales).toEqual({ fr: { description: "d" }, de: { description: "e", meta: { origin: "author" } } });
+    expect((extOf(doc).localizations as JsonObject).locales).toEqual({ fr: { description: "d", meta: {} }, de: { description: "e", meta: { origin: "author" } } });
     expect(changes.map((c) => [c.step, c.path])).toEqual([
       ["down.fingerprints", "/data/localizations/fr/meta/base_hashes"], ["down.fingerprints", "/data/localizations/de/meta/base_hashes"],
     ]);
@@ -208,9 +208,13 @@ describe("v4AsV3: label, provenance, lorebooks", () => {
     expect(bare.changes.map((c) => [c.kind, c.path])).toEqual([["loss", "/data/extensions/ccedit/v4"]]);
   });
 
-  test("never throws, whatever the document holds", () => {
+  test("never throws, whatever the document holds, except a card's refusal (V3X step 1: data not an object)", () => {
     fc.assert(fc.property(fc.jsonValue(), fc.jsonValue(), fc.constantFrom("card" as const, "lorebook" as const), (data, extra, kind) => {
       const doc = { spec: "chara_card_v4", data, extra } as JsonObject;
+      if (kind === "card" && !isObject(data)) {
+        expect(() => v4AsV3(doc, kind)).toThrow(WriteError);
+        return;
+      }
       const { changes } = v4AsV3(doc, kind);
       expect(changes.every((c) => c.kind === "info" || c.kind === "loss")).toBe(true);
     }));

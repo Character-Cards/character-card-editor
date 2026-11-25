@@ -85,9 +85,10 @@ export function observeCharx(bytes: Uint8Array): Json {
   };
 }
 
-/** A writer's result as a value: what a reader finds, or `{ error }` with the name of what it threw. */
+/** A writer's result as a value: what a reader finds, or `{ error, message }` with the name of what it threw and its
+ * message. */
 export function observeWrite(kind: "png" | "charx", write: () => Uint8Array): Json {
   let bytes: Uint8Array;
-  try { bytes = write(); } catch (e) { return { error: e instanceof Error ? e.name : String(e) }; }
+  try { bytes = write(); } catch (e) { return e instanceof Error ? { error: e.name, message: e.message } : { error: String(e), message: String(e) }; }
   return kind === "png" ? observePng(bytes) : observeCharx(bytes);
 }

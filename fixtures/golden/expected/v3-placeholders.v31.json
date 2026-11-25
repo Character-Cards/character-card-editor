@@ -15,7 +15,8 @@
     "extensions": {
       "depth_prompt": {
         "prompt": "{{char}} depth",
-        "depth": 2
+        "depth": 2,
+        "role": "system"
       }
     },
     "creator": "",

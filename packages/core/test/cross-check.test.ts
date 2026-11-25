@@ -222,11 +222,10 @@ for (const input of INPUTS) {
     const paths = embeddedPaths(doc);
     const files = Object.fromEntries(paths.map((path) => [`embeded://${path}`, assetBytes(path)]));
     add(input, "export", () => {
-      // Phase 12 Task 1 adds the extras option: this becomes v4AsV3(doc, "card", { extras: false }).
       let card: Json = REFUSED;
       let losses: Json = REFUSED;
       try {
-        const r = v4AsV3(doc, "card");
+        const r = v4AsV3(doc, "card", { extras: false });
         card = clean(r.doc);
         losses = r.specLosses as unknown as Json;
       } catch { /* refused: REFUSED on both */ }

@@ -4,16 +4,22 @@ import { ReadError } from "../errors.ts";
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
 export const MAX_JSON_DEPTH = 1000;
 
-/** Throws ReadError("bad-json") when `value` is nested deeper than MAX_JSON_DEPTH levels. Iterative, so a very deep
- * value can't overflow the stack here. */
-export function checkDepth<T>(value: T): T {
+/** Whether `value` nests arrays and objects deeper than MAX_JSON_DEPTH levels (the value itself is level 1).
+ * Iterative, so a very deep value can't overflow the stack here. */
+export function nestedTooDeep(value: unknown): boolean {
   const stack: [unknown, number][] = [[value, 1]];
   while (stack.length) {
     const [v, depth] = stack.pop()!;
     if (typeof v !== "object" || v === null) continue;
-    if (depth > MAX_JSON_DEPTH) throw new ReadError("bad-json", `The file's JSON is nested deeper than ${MAX_JSON_DEPTH} levels.`);
+    if (depth > MAX_JSON_DEPTH) return true;
     for (const child of Object.values(v)) if (typeof child === "object" && child !== null) stack.push([child, depth + 1]);
   }
+  return false;
+}
+
+/** Throws ReadError("bad-json") when `value` is nested deeper than MAX_JSON_DEPTH levels. */
+export function checkDepth<T>(value: T): T {
+  if (nestedTooDeep(value)) throw new ReadError("bad-json", `The file's JSON is nested deeper than ${MAX_JSON_DEPTH} levels.`);
   return value;
 }
 

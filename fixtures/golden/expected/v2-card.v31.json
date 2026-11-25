@@ -24,7 +24,8 @@
     "extensions": {
       "depth_prompt": {
         "prompt": "",
-        "depth": 4
+        "depth": 4,
+        "role": "system"
       },
       "talkativeness": 0.5
     },
