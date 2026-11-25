@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { detect, liftJson, readsDirectly, ReadError, unpack, type Json } from "../src/index.ts";
+import { detect, liftJson, readsDirectly, ReadError, unpack, validate, type Json } from "../src/index.ts";
 import { toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 
@@ -16,21 +16,32 @@ const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"
 /** The form ccedit's importer for each reader gives (detect.ts). */
 const FORM = { "st-world-info": "st-world-info", agnai: "agnai-character" } as const;
 
-/** ccedit's import of an app case: the card, or how it refused (a ReadError, or the core's reader took it). */
-function importCase(reader: keyof typeof FORM, dir: string): { card: Json } | { refused: string } {
+/** A refused case that another of ccedit's importers reads: an Agnai memory book, a format the reference does not read
+ * (phase 11 §1.2, ruling (b); cross-check-known.ts lists it as "ccedit-only format"). */
+const OTHER_IMPORTER: Readonly<Record<string, string>> = { "agnai/refuse-other-kind": "agnai-memory" };
+
+/** ccedit's lift of an app case's input, with the case's file name. */
+function liftCase(dir: string, extras: boolean): ReturnType<typeof liftJson> {
   const bytes = new Uint8Array(readFileSync(join(dir, "input.json")));
   let options: { name?: unknown } = {};
   try { options = readJson(join(dir, "options.json")) as { name?: unknown }; } catch { /* no options */ }
+  const fileName = typeof options.name === "string" ? `${options.name}.json` : undefined;
+  return liftJson(unpack(bytes).chosen.json, { extras, ...(fileName === undefined ? {} : { fileName }) });
+}
+
+/**
+ * ccedit's import of an app case: the card, or how it refused. Refused is a ReadError, or the file read by ccedit's
+ * core reader as a card or lorebook of the spec's own (as the reference's detectApp hands such a file to the core), or
+ * the one named exception in OTHER_IMPORTER.
+ */
+function importCase(reader: keyof typeof FORM, name: string): { card: Json } | { refused: string } | { otherForm: string } {
   try {
-    const json = unpack(bytes).chosen.json;
-    const fileName = typeof options.name === "string" ? `${options.name}.json` : undefined;
-    const lifted = liftJson(json, { extras: false, ...(fileName === undefined ? {} : { fileName }) });
-    // Not this application's file: this importer does not take it. ccedit's core reader may (as the reference's
-    // detectApp hands such a file to the core), or another of ccedit's importers (an Agnai memory book).
-    if (lifted.report.form !== FORM[reader]) {
-      return { refused: `${readsDirectly(lifted.report.form) ? "read by the core" : "another importer"}: ${lifted.report.form}` };
-    }
-    return { card: withoutOwn(lifted.doc) };
+    const lifted = liftCase(join(APPS, reader, name), false);
+    const form = lifted.report.form;
+    if (form === FORM[reader]) return { card: withoutOwn(lifted.doc) };
+    if (readsDirectly(form)) return { refused: `read by the core: ${form}` };
+    if (OTHER_IMPORTER[`${reader}/${name}`] === form) return { refused: `ccedit-only format: ${form}` };
+    return { otherForm: form };
   } catch (e) {
     if (e instanceof ReadError) return { refused: e.message };
     throw e;
@@ -40,9 +51,8 @@ function importCase(reader: keyof typeof FORM, dir: string): { card: Json } | { 
 for (const reader of ["st-world-info", "agnai"] as const) {
   describe(`app reader cases: ${reader}`, () => {
     test.each(casesOf(reader))("%s", (name) => {
-      const dir = join(APPS, reader, name);
-      const expected = readJson(join(dir, "expected.json")) as Record<string, unknown>;
-      const got = importCase(reader, dir);
+      const expected = readJson(join(APPS, reader, name, "expected.json")) as Record<string, unknown>;
+      const got = importCase(reader, name);
       if (Object.hasOwn(expected, "error")) {
         expect(got).toHaveProperty("refused");
         return;
@@ -53,8 +63,20 @@ for (const reader of ["st-world-info", "agnai"] as const) {
       const asJson = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
       expect(asJson(got)).toStrictEqual({ card: asJson(v4.card) });
     });
+    // With ccedit's extras on (the default), the output still passes the V4 schema.
+    const read = casesOf(reader).filter((name) => !Object.hasOwn(readJson(join(APPS, reader, name, "expected.json")) as object, "error"));
+    test.each(read)("%s, extras on: no schema error", (name) => {
+      const lifted = liftCase(join(APPS, reader, name), true);
+      expect(validate(lifted.doc, lifted.kind).filter((d) => d.rule === "schema" && d.severity === "error")).toEqual([]);
+    });
   });
 }
+
+test("the named exception is a refused case", () => {
+  for (const key of Object.keys(OTHER_IMPORTER)) {
+    expect(Object.hasOwn(readJson(join(APPS, key, "expected.json")) as object, "error"), key).toBe(true);
+  }
+});
 
 /** The Backyard cases at the vendored commit: ccedit has no Backyard importer (phase 11 user decision). */
 const BYAF_CASES = [

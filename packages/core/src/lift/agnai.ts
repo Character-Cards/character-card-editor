@@ -77,7 +77,7 @@ export function personaText(name: string, persona: Json | undefined): string {
 }
 
 /** AGNAI step 7: a memory book as nativeToCharacterBook writes it. `at` is the book's V4 pointer. */
-function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string): JsonObject {
+function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string, extras: boolean): JsonObject {
   const holder: JsonObject = tidyHolder({ extensions: isObject(m.extensions) ? clone(m.extensions) : {} }, at, "", rec, false, false);
   const drop = dropper(holder, at, rec, step, "The memory book's");
   const book: JsonObject = {};
@@ -93,7 +93,7 @@ function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string): Jso
     m.entries.forEach((e, i) => {
       if (e === null) return;
       if (!isObject(e)) drop(8, pointer("entries", i), e, `entry ${i} (not an object)`);
-      else entries.push(memoryEntry(e, rec, `${at}/entries/${entries.length}`, step));
+      else entries.push(memoryEntry(e, rec, `${at}/entries/${entries.length}`, step, extras));
     });
     book.entries = entries;
   } else {
@@ -114,7 +114,7 @@ function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string): Jso
 }
 
 /** AGNAI step 8: one memory entry as nativeToMemoryEntry writes it. `at` is the entry's V4 pointer. */
-function memoryEntry(I: JsonObject, rec: Recorder, at: string, step: string): JsonObject {
+function memoryEntry(I: JsonObject, rec: Recorder, at: string, step: string, extras: boolean): JsonObject {
   const e: JsonObject = { extensions: {} };
   const drop = dropper(e, at, rec, step, "This memory entry's");
   const strings = (field: string): string[] | undefined => {
@@ -153,6 +153,13 @@ function memoryEntry(I: JsonObject, rec: Recorder, at: string, step: string): Js
   opt("position", (v) => v === "before_char" || v === "after_char");
   for (const k of Object.keys(I)) {
     if (!ENTRY_READ.has(k) && present(I[k])) drop(8, pointer(k), I[k]!, `field ${k}`);
+  }
+  // ccedit extra: the SillyTavern settings Agnai keeps on an entry also go to its extensions, under the names the
+  // Appendix F entry step reads, so the entry reads as it does in a memory book file. The originals and losses above
+  // stay, so with extras off the entry is the reference's.
+  if (extras) {
+    const ext = e.extensions as JsonObject;
+    for (const [k, name] of Object.entries(ENTRY_EXTENSION_NAMES)) if (Object.hasOwn(I, k)) own(ext, name, clone(I[k]!));
   }
   return e;
 }
@@ -231,7 +238,7 @@ export function agnaiCharacterAsV3(c: JsonObject, rec: Recorder, extras = true):
   // Steps 7 and 8.
   const b = c.characterBook;
   if (truthy(b)) {
-    if (isObject(b)) data.character_book = memoryBook(b, rec, "/data/character_book", step);
+    if (isObject(b)) data.character_book = memoryBook(b, rec, "/data/character_book", step, extras);
     else drop(7, "/characterBook", b!, "characterBook (not an object)");
   }
   // Step 9.

@@ -112,7 +112,7 @@ describe("native character, field by field", () => {
     expect(["appearance", "language", "assets"].filter((k) => k in data)).toEqual([]);
     expect(keptOf(data)).toMatchObject({ "/avatar": fixture("character-wpp.json").avatar!, "/culture": "en-us" });
   });
-  test("the character book (steps 7 and 8): nativeToCharacterBook's mapping, other fields kept", () => {
+  test("the character book (steps 7 and 8): nativeToCharacterBook's mapping, other fields kept; with extras, SillyTavern's settings in extensions", () => {
     const book = dataOf(agnaiCharacterAsV3(fixture("character-wpp.json"), new Recorder())).character_book as JsonObject;
     expect(book).toEqual({
       name: "Lantern Shrine", description: "Places around the shrine.", scan_depth: 50, token_budget: 500, recursive_scanning: false,
@@ -120,7 +120,10 @@ describe("native character, field by field", () => {
       entries: [
         { extensions: {}, name: "The Shrine", content: "The shrine sits above the village. <BOT> tends its lantern.", keys: ["shrine", "lantern"], priority: 10, insertion_order: 5, enabled: true, use_regex: false },
         {
-          extensions: { ccedit: { original: { "/selectiveLogic": 2, "/probability": 40, "/useProbability": true, "/excludeRecursion": true } } },
+          extensions: {
+            selectiveLogic: 2, probability: 40, useProbability: true, exclude_recursion: true,
+            ccedit: { original: { "/selectiveLogic": 2, "/probability": 40, "/useProbability": true, "/excludeRecursion": true } },
+          },
           name: "Village", comment: "The village below", content: "The village trades in lamp oil.", keys: ["village"], priority: 0, insertion_order: 3,
           enabled: true, id: 7, secondary_keys: ["market"], selective: true, constant: false, position: "after_char", use_regex: false,
         },
@@ -195,6 +198,28 @@ describe("pictures: never fetched", () => {
     const empty = liftJson({ kind: "character", name: "A", avatar: "" });
     expect(keptOf(dataOf(empty.doc))["/avatar"]).toBe("");
     expect(empty.report.changes.some((c) => c.path.includes("avatar"))).toBe(false);
+  });
+});
+
+describe("the character book's SillyTavern settings (extras)", () => {
+  const village = (doc: JsonObject, book: (d: JsonObject) => JsonObject) => (book(dataOf(doc)).entries as JsonObject[])[1]!;
+  const inCard = (d: JsonObject) => d.character_book as JsonObject;
+  test("extras on: they reach the entry's extensions, so Appendix F reads them as in a memory book file", () => {
+    const { doc, report } = liftJson(fixture("character-wpp.json"));
+    const fromFile = liftJson(fixture("memory-book.json")).doc;
+    const e = village(doc, inCard);
+    expect(e.content).toBe("@@position after_char\n@@exclude_keys market\n@@probability 40\n@@no_recursive_search\nThe village trades in lamp oil.");
+    expect(e.content).toBe(village(fromFile, (d) => d).content);
+    expect(report.changes.filter((c) => c.kind === "judgement").map((c) => [c.step, c.path])).toEqual([["appendix-f.sillytavern-entry", "/data/character_book/entries/1"]]);
+    // The originals and losses stay as the reference reports them.
+    expect(keptOf(e)).toMatchObject({ "/selectiveLogic": 2, "/probability": 40, "/useProbability": true, "/excludeRecursion": true });
+    expect(report.changes.filter((c) => c.kind === "loss" && c.path.startsWith("/data/character_book/entries/1/"))).toHaveLength(4);
+  });
+  test("extras off: the reference's entry, with no settings in extensions", () => {
+    const { doc } = liftJson(fixture("character-wpp.json"), { extras: false });
+    const e = village(doc, inCard);
+    expect(e.content).toBe("@@position after_char\n@@additional_keys market\nThe village trades in lamp oil.");
+    expect(Object.keys(extOf(e)).filter((k) => k !== "ccedit")).toEqual([]);
   });
 });
 

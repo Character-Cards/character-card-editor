@@ -193,8 +193,10 @@ converter version), unless you pass `--no-provenance`.
 `inspect`, `upgrade` and the web editor also read the native files of three more apps. Each is read as
 the V2 or V3 card (or lorebook) the app itself would export and then upgraded as any card is: every change is
 recorded, the first one naming what the file was read as ("Read as an Agnai character", "Read as a RisuAI module",
-…). Fields that have no place on a V4 card are kept under `extensions.agnai`, `extensions.risuai` or
-`extensions.voxta`, so nothing is lost. Chats are not imported.
+…). Fields that have no place on a V4 card are kept, so nothing is lost: an Agnai character's in
+`extensions.ccedit.original` (and the persona, voice and appearance in `extensions.agnai`, as Agnai's export writes
+them); an Agnai textgen file's or memory book's under `extensions.agnai`, and RisuAI's and Voxta's under
+`extensions.risuai` or `extensions.voxta`. Chats are not imported.
 
 - **Agnai:** a native character JSON, read as the character-card-specs reference app reader reads it
   (`references/app-readers.md`, AGNAI steps): the V3 card Agnai's Tavern export makes. The description is the persona
