@@ -2,7 +2,7 @@ import type { Json } from "./json.ts";
 import type { PatchOp } from "./patch.ts";
 
 export type SourceForm = "v1" | "v2" | "v3" | "v3+3.1" | "v2-labelled+3.1" | "v4" | "lorebook-v2" | "lorebook-v3" | "lorebook-v4" | "st-world-info"
-  | "agnai-character" | "agnai-textgen" | "agnai-memory" | "risu-lorebook" | "risu-module" | "voxta-character" | "voxta-book";
+  | "agnai-character" | "agnai-textgen" | "agnai-memory" | "risu-lorebook" | "risu-module" | "voxta-character" | "voxta-book" | "aicc-card";
 export type ChangeKind = "mechanical" | "judgement" | "loss" | "info";
 
 /** Another value a judgement can take. `alternatives[0]` is what "reject" applies. */

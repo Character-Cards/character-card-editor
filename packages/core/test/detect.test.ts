@@ -15,6 +15,8 @@ test.each([
   [{ spec: "lorebook_v3", data: { entries: [] } }, "lorebook", "lorebook-v3", null],
   [{ entries: [] }, "lorebook", "lorebook-v2", null],
   [{ entries: [], name: "Book" }, "lorebook", "lorebook-v2", null],
+  [{ spec: "aicc_card", spec_version: "1.0", data: {} }, "card", "aicc-card", [1, 0]],
+  [{ spec: "aicc_card", data: { name: "A" } }, "card", "aicc-card", null],
 ])("%j", (json, kind, form, version) => {
   expect(detect(json)).toEqual({ kind, form, specVersion: version });
 });
@@ -22,4 +24,10 @@ test.each([
 test("not a card", () => {
   expect(() => detect([1])).toThrow(/not a character card/);
   expect(() => detect({ spec: "something_else" })).toThrow(/not a character card/);
+});
+
+test("an AICC file without card data", () => {
+  for (const data of [undefined, null, "x", [1]]) {
+    expect(() => detect({ spec: "aicc_card", spec_version: "1.0", data })).toThrow("This AICC file has no card data.");
+  }
 });

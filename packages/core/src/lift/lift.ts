@@ -13,6 +13,7 @@ import { worldInfoAsV3 } from "./world-info.ts";
 import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
 import { risuLorebookAsV2 } from "./risu-lorebook.ts";
 import { risuModuleAsV2 } from "./risu-module.ts";
+import { aiccCardAsV3 } from "./aicc.ts";
 import { voxtaBookAsV3, voxtaCharacterAsV3 } from "./voxta.ts";
 
 export interface LiftOptions {
@@ -49,6 +50,8 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   // A Voxta character or memory book is first read as a V3 card or lorebook (phase 7 §5).
   "voxta-character": (json, rec) => ({ read: voxtaCharacterAsV3(json, rec), form: "v3" }),
   "voxta-book": (json, rec) => ({ read: voxtaBookAsV3(json, rec), form: "lorebook-v3" }),
+  // An AICC card is first read as the V3 card it describes (phase 13 §3–§4).
+  "aicc-card": (json, rec) => ({ read: aiccCardAsV3(json, rec), form: "v3" }),
 };
 
 const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);

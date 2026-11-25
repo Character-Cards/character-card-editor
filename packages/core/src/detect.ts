@@ -73,6 +73,10 @@ export function detect(json: unknown): Detected {
       }
       throw notCard();
     }
+    case "aicc_card":
+      // Phase 13 §5: aicharactercards.com's own format. Its data is required: there is nothing else to read.
+      if (!isObject(json.data)) throw new ReadError("no-card", "This AICC file has no card data.");
+      return { kind: "card", form: "aicc-card", specVersion: version };
     default:
       throw notCard();
   }
