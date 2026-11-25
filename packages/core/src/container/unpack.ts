@@ -1,9 +1,9 @@
 import { ReadError } from "../errors.ts";
 import type { Binaries } from "../model.ts";
-import { isPng, readPng, readText, writeChunks, type PngChunk } from "./png.ts";
+import { decodeBase64, isPng, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkDepth, unzipMembers } from "./safe.ts";
+import { checkDepth, endRecordOffset, unzipMembers, type OnRepeat } from "./safe.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -18,6 +18,9 @@ export interface Payload {
   /** The parsed JSON, or undefined when it couldn't be parsed (then `error` says why). */
   json: unknown;
   error?: string;
+  /** Its text had invalid UTF-8, each maximal invalid sequence replaced with U+FFFD (packages/CHOICES.md, "JSON
+   * bytes"). */
+  replaced?: true;
 }
 
 /** Something the container held that the lift won't carry (loss), or a harmless repeat (info). */
@@ -40,34 +43,72 @@ export interface UnpackOptions {
 }
 
 const CARD_KEYWORDS = ["ccv4", "ccv3", "chara"] as const;
-const ASSET_PREFIX = "chara-ext-asset_:";
-const decoder = new TextDecoder("utf-8");
+const ASSET_PREFIX = "chara-ext-asset_";
+/** Both keep a byte order mark, so that parseJsonText removes exactly one and a second stays text (packages/CHOICES.md,
+ * "Byte order mark"). */
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const lenient = new TextDecoder("utf-8", { ignoreBOM: true });
 
-/** JSON text → value; a value nested past the depth limit is ReadError("bad-json"), which callers pass on. */
+/** UTF-8 bytes → text. Invalid UTF-8 is not refused: each maximal invalid sequence becomes one U+FFFD, and `replaced`
+ * says so (packages/CHOICES.md, "JSON bytes"). */
+function decodeUtf8(bytes: Uint8Array): { text: string; replaced: boolean } {
+  try {
+    return { text: strict.decode(bytes), replaced: false };
+  } catch {
+    return { text: lenient.decode(bytes), replaced: true };
+  }
+}
+
+/** JSON text → value, after exactly one byte order mark is removed; a value nested past the depth limit is
+ * ReadError("bad-json"), which callers pass on. */
 function parseJsonText(text: string): unknown {
   return checkDepth(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
 }
 
-function decodeChunkPayload(text: string): { json: unknown; error?: string } {
-  try {
-    return { json: parseJsonText(decoder.decode(Uint8Array.fromBase64(text.trim()))) };
-  } catch (e) {
-    if (e instanceof ReadError) throw e;
-    try {
-      if (text.trimStart().startsWith("{")) return { json: parseJsonText(text) };
-    } catch (e2) {
-      if (e2 instanceof ReadError) throw e2;
-    }
-    return { json: undefined, error: "not base64 JSON" };
-  }
+/** JSON bytes → the value, and whether invalid UTF-8 was replaced. Throws what JSON.parse throws. */
+function parseJsonBytes(bytes: Uint8Array): { json: unknown; replaced?: true } {
+  const { text, replaced } = decodeUtf8(bytes);
+  const json = parseJsonText(text);
+  return replaced ? { json, replaced } : { json };
 }
 
-function choose(payloads: Payload[]): Payload {
+/** The note for a chosen payload whose text had invalid UTF-8; `source` as the reference names it ("json", a chunk
+ * keyword, "card.json" or "card_v4.json"). */
+const replacedNote = (source: string): UnpackNote => ({ kind: "info",
+  message: `Some bytes were not valid UTF-8 and were replaced with U+FFFD (invalid UTF-8 replaced in ${source}).` });
+
+function decodeChunkPayload(text: string): { json: unknown; error?: string; replaced?: true } {
+  const bytes = decodeBase64(text);
+  try {
+    if (bytes) return parseJsonBytes(bytes);
+  } catch (e) {
+    if (e instanceof ReadError) throw e;
+  }
+  try {
+    if (text.trimStart().startsWith("{")) return { json: parseJsonText(text) };
+  } catch (e2) {
+    if (e2 instanceof ReadError) throw e2;
+  }
+  return { json: undefined, error: "not base64 JSON" };
+}
+
+function choose(payloads: Payload[], skipped: readonly string[] = []): Payload {
   const chosen = payloads.find((p) => p.json !== undefined);
   if (!chosen) {
-    const why = payloads.length ? payloads.map((p) => p.error).join("; ") : "no card data found";
+    const why = [...(payloads.length ? payloads.map((p) => p.error) : ["no card data found"]), ...skipped].join("; ");
     throw new ReadError(payloads.length ? "bad-json" : "no-card", `The file holds no readable card (${why}).`);
   }
+  return chosen;
+}
+
+/** The chosen payload's location as the reference names its source. */
+const sourceName = (location: PayloadLocation): string =>
+  location.kind === "json-file" ? "json" : location.kind === "png-chunk" ? location.keyword : location.kind === "charx-file" ? location.path : "";
+
+/** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). */
+function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: readonly string[] = []): Payload {
+  const chosen = choose(payloads, skipped);
+  if (chosen.replaced) notes.push(replacedNote(sourceName(chosen.location)));
   return chosen;
 }
 
@@ -82,7 +123,11 @@ function unpackPng(bytes: Uint8Array): Unpacked {
   if (trailing > 0) {
     notes.push({ kind: "loss", message: `The picture has ${trailing} bytes after its end chunk (IEND); they belong to no chunk and are not carried.` });
   }
+  /** Card chunks in a text form other than tEXt: never read (packages/CHOICES.md, "PNG chunks"), but named. */
+  const skipped: { type: string; keyword: string }[] = [];
   for (const chunk of chunks) {
+    const keyword = chunk.type === "tEXt" ? null : textKeyword(chunk);
+    if (keyword !== null && (CARD_KEYWORDS as readonly string[]).includes(keyword)) skipped.push({ type: chunk.type, keyword });
     const t = readText(chunk);
     if (t && (CARD_KEYWORDS as readonly string[]).includes(t.keyword)) {
       const first = found.get(t.keyword);
@@ -92,11 +137,11 @@ function unpackPng(bytes: Uint8Array): Unpacked {
       continue;
     }
     if (t && t.keyword.startsWith(ASSET_PREFIX)) {
-      const key = `__asset:${t.keyword.slice(ASSET_PREFIX.length)}`;
-      let data: Uint8Array;
-      try {
-        data = Uint8Array.fromBase64(t.text.trim());
-      } catch {
+      // `chara-ext-asset_:{path}` and `chara-ext-asset_{path}` both give `{path}` (packages/CHOICES.md, "Assets in PNG").
+      const suffix = t.keyword.slice(ASSET_PREFIX.length);
+      const key = `__asset:${suffix.startsWith(":") ? suffix.slice(1) : suffix}`;
+      const data = decodeBase64(t.text);
+      if (data === null) {
         notes.push({ kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} is damaged (not base64) and was left out.` });
         continue;
       }
@@ -115,11 +160,18 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     location: { kind: "png-chunk", keyword },
     ...decodeChunkPayload(found.get(keyword)!),
   }));
-  if (!payloads.length) throw new ReadError("no-card", "The picture holds no card.");
+  const named = skipped.map((s) => `${s.type === "iTXt" ? "an" : "a"} ${s.type} ${s.keyword} chunk was skipped`);
+  if (!payloads.length) {
+    throw new ReadError("no-card", `The picture holds no card${named.length ? ` (${named.join("; ")}: a reader reads a card only from a tEXt chunk, §4.2)` : ""}.`);
+  }
+  const chosen = chosenWithNote(payloads, notes, named);
+  for (const s of skipped) {
+    notes.push({ kind: "info", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2).` });
+  }
   return {
     container: chunks.some((c) => c.type === "acTL") ? "apng" : "png",
     payloads,
-    chosen: choose(payloads),
+    chosen,
     binaries: { image: writeChunks(image), assets },
     notes,
   };
@@ -127,35 +179,54 @@ function unpackPng(bytes: Uint8Array): Unpacked {
 
 const isZip = (bytes: Uint8Array): boolean => bytes[0] === 0x50 && bytes[1] === 0x4b;
 
-const isJpeg = (bytes: Uint8Array): boolean => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+/** The first byte after an optional UTF-8 byte order mark and spaces, tabs or line ends; -1 when there is none. */
+function firstNonSpace(bytes: Uint8Array): number {
+  let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  while (i < bytes.length && (bytes[i] === 32 || bytes[i] === 9 || bytes[i] === 10 || bytes[i] === 13)) i++;
+  return bytes[i] ?? -1;
+}
 
-/** Convention (formats/cards/charx.md; not in V4 §4): a JPEG followed by a CHARX archive. The archive starts at the
- * first zip local-file signature (PK 03 04) after the JPEG's start. One linear pass over the bytes; the zip limits in
- * safe.ts then apply to the slice. Returns the slice, or undefined when the file is no JPEG or holds no signature. */
-function jpegZipTail(bytes: Uint8Array): Uint8Array | undefined {
-  if (!isJpeg(bytes)) return undefined;
-  for (let i = 3; i + 3 < bytes.length; i++) {
-    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 3 && bytes[i + 3] === 4) return bytes.subarray(i);
-  }
-  return undefined;
+/** Whether the file is read as a zip archive (packages/CHOICES.md, "CHARX, locating"): it starts with a zip
+ * signature, or it is no PNG, no .risum and no JSON (bytes whose first character is `{`) and an end of central
+ * directory record is found in its last bytes, so the archive may follow other bytes (a JPEG). The search is bounded
+ * (END_RECORD_WINDOW in safe.ts), and the zip limits in safe.ts apply to what is found. */
+function isArchive(bytes: Uint8Array): boolean {
+  if (isZip(bytes)) return true;
+  if (isPng(bytes) || bytes[0] === 111 || firstNonSpace(bytes) === 0x7b) return false;
+  return endRecordOffset(bytes) >= 0;
 }
 
 const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
 
 export { unzipMembers };
 
-function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
-  return charxOf(unzipMembers(bytes, maxExpanded));
+/** A CHARX's members, a path given twice keeping its first place and the last bytes (packages/CHOICES.md, "CHARX,
+ * entries"); each repeat is reported in `notes`. */
+function charxMembers(bytes: Uint8Array, maxExpanded: number): { members: Map<string, Uint8Array>; repeats: { name: string; same: boolean }[] } {
+  const repeats: { name: string; same: boolean }[] = [];
+  const onRepeat: OnRepeat = (name, same) => {
+    repeats.push({ name, same });
+  };
+  return { members: unzipMembers(bytes, maxExpanded, undefined, onRepeat), repeats };
 }
 
-function charxOf(members: ReadonlyMap<string, Uint8Array>): Unpacked {
+const repeatNote = ({ name, same }: { name: string; same: boolean }): UnpackNote => same
+  ? { kind: "info", message: `The archive holds the file ${JSON.stringify(name)} more than once with the same bytes; one copy is kept.` }
+  : { kind: "loss", message: `The archive holds more than one file named ${JSON.stringify(name)}; a reader uses the last, so the earlier one was left out.` };
+
+function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
+  const { members, repeats } = charxMembers(bytes, maxExpanded);
+  return charxOf(members, repeats.map(repeatNote));
+}
+
+function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] = []): Unpacked {
   const files = Object.fromEntries(members);
   const payloads: Payload[] = [];
   for (const path of ["card_v4.json", "card.json"] as const) {
-    const data = files[path];
+    const data = members.get(path);
     if (!data) continue;
     try {
-      payloads.push({ location: { kind: "charx-file", path }, json: parseJsonText(decoder.decode(data)) });
+      payloads.push({ location: { kind: "charx-file", path }, ...parseJsonBytes(data) });
     } catch (e) {
       if (e instanceof ReadError) throw e;
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
@@ -164,43 +235,42 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>): Unpacked {
   const member = moduleMember(files);
   if (!payloads.length && member !== undefined) {
     // A module CHARX (§2.2): its module.risum is the file; a lorebook has no place for the archive's other files.
-    const payload: Payload = { location: { kind: "risum", path: member }, json: parseRisum(files[member]!) };
-    const others = Object.keys(files).filter((p) => p !== member && !p.endsWith("/"));
-    const notes: UnpackNote[] = others.length
-      ? [{ kind: "loss", message: `The module CHARX also holds ${others.join(", ")}; a lorebook has no place for files, so ${others.length === 1 ? "it was" : "they were"} left out.` }]
-      : [];
+    const payload: Payload = { location: { kind: "risum", path: member }, json: parseRisum(members.get(member)!) };
+    const others = [...members.keys()].filter((p) => p !== member && !p.endsWith("/"));
+    if (others.length) {
+      notes.push({ kind: "loss", message: `The module CHARX also holds ${others.join(", ")}; a lorebook has no place for files, so ${others.length === 1 ? "it was" : "they were"} left out.` });
+    }
     return { container: "charx", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes };
   }
   if (!payloads.length) throw new ReadError("no-card", "The CHARX archive has no card_v4.json or card.json.");
-  const notes: UnpackNote[] = member === undefined ? []
-    : [{ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." }];
+  if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
   const assets: Record<string, Uint8Array> = {};
-  for (const [path, data] of Object.entries(files)) {
+  for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
   }
-  return { container: "charx", payloads, chosen: choose(payloads), binaries: { assets }, notes };
+  const chosen = chosenWithNote(payloads, notes);
+  return { container: "charx", payloads, chosen, binaries: { assets }, notes };
 }
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
   if (isPng(bytes)) return unpackPng(bytes);
-  if (isZip(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
-  const tail = jpegZipTail(bytes);
-  if (tail) return unpackCharx(tail, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+  if (isArchive(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {
     const payload: Payload = { location: { kind: "risum" }, json: readRisum(bytes) };
     return { container: "risum", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
   }
-  let json: unknown;
+  let read: { json: unknown; replaced?: true };
   try {
-    json = parseJsonText(decoder.decode(bytes));
+    read = parseJsonBytes(bytes);
   } catch (e) {
     if (e instanceof ReadError) throw e;
     throw new ReadError("bad-json", "The file is not JSON, a PNG picture or a CHARX archive.");
   }
-  const payload: Payload = { location: { kind: "json-file" }, json };
-  return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
+  const payload: Payload = { location: { kind: "json-file" }, ...read };
+  const notes: UnpackNote[] = [];
+  return { container: "json", payloads: [payload], chosen: chosenWithNote([payload], notes), binaries: { assets: {} }, notes };
 }
 
 /** One item of a file (phase 7 §2.4): a character's or book's id and name inside a file that holds several. */
@@ -216,11 +286,15 @@ export interface UnpackedItem extends Unpacked {
 
 /** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
 export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
-  const zip = isZip(bytes) ? bytes : jpegZipTail(bytes);
-  if (zip) {
-    const members = unzipMembers(zip, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
-    if (isVoxtaPackage(members)) return voxtaUnpacked(members);
-    return [{ ...charxOf(members), item: null }];
+  if (isArchive(bytes)) {
+    const { members, repeats } = charxMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+    if (isVoxtaPackage(members)) {
+      // A Voxta package is ccedit's own reading, not a CHARX: a repeated member name is refused there, as before.
+      const repeat = repeats[0];
+      if (repeat) throw new ReadError("bad-zip", `The archive has more than one member named "${repeat.name}", which can't be read without losing a file.`);
+      return voxtaUnpacked(members);
+    }
+    return [{ ...charxOf(members, repeats.map(repeatNote)), item: null }];
   }
   return [{ ...unpack(bytes, options), item: null }];
 }

@@ -39,7 +39,8 @@ function otherApp(json: JsonObject): Omit<Detected, "specVersion"> | undefined {
 export function detect(json: unknown): Detected {
   const notCard = () => new ReadError("no-card", "The file's JSON is not a character card or a lorebook.");
   if (!isObject(json)) throw notCard();
-  const spec = json.spec;
+  // A spec of null is read as absent (§2.3; packages/CHOICES.md, "Versions").
+  const spec = json.spec === null ? undefined : json.spec;
   const version = parseVersion(json.spec_version);
   const has31 = () => V31_KEYS.some((k) => k in dictOf(dictOf(json.data).extensions));
   switch (spec) {
@@ -54,8 +55,10 @@ export function detect(json: unknown): Detected {
     case "chara_card_v2":
       return { kind: "card", form: has31() ? "v2-labelled+3.1" : "v2", specVersion: version };
     case undefined: {
+      // packages/CHOICES.md, "Versions": a card with no spec is V1 by its top-level name key, whatever its value.
+      const named = Object.hasOwn(json, "name");
       // Appendix D: V1 fields at the top level and a data object as well: a reader uses data.
-      if (isObject(json.data)) return { kind: "card", form: "v2", specVersion: null };
+      if (named && isObject(json.data)) return { kind: "card", form: "v2", specVersion: null };
       // Another application's own file (phase 7 §2.1): each needs its own marker, so no earlier form is taken.
       const other = otherApp(json);
       if (other) return { ...other, specVersion: null };
@@ -67,7 +70,7 @@ export function detect(json: unknown): Detected {
         const values = Object.values(json.entries);
         if (!values.length || values.some(isObject)) return { kind: "lorebook", form: "st-world-info", specVersion: null };
       }
-      if (typeof json.name === "string") return { kind: "card", form: "v1", specVersion: null };
+      if (named) return { kind: "card", form: "v1", specVersion: null };
       throw notCard();
     }
     default:

@@ -41,14 +41,26 @@ describe("zip members that would be lost", () => {
     ["module CHARX read directly", { "module.risum": risum, "aaa.txt": strToU8("1"), "bbb.txt": strToU8("2") }, (b) => readRisum(b)],
     ["voxpkg", { "Characters/c/character.json": character, "aaa.txt": strToU8("1"), "bbb.txt": strToU8("2") }, (b) => liftFileItems(b, "p.voxpkg")],
   ];
+  // Phase 11 (packages/CHOICES.md, "CHARX, entries"): entries are held in a Map, so __proto__ is an ordinary path in
+  // every archive. A CHARX given a path twice keeps its first place and the last bytes, and says so; ccedit's own
+  // archive readings (a .risum's zip read directly, a Voxta package) still refuse a repeated name.
   for (const [name, files, read] of cases) {
-    test(`${name}: a member named __proto__ is refused by name`, () => {
-      expect(code(() => read(withProto(files)))).toMatch(/^bad-zip: .*__proto__/);
+    test(`${name}: a member named __proto__ is an ordinary path`, () => {
+      expect(code(() => read(withProto(files)))).toBe("none");
     });
-    test(`${name}: a repeated member name is refused by name`, () => {
-      expect(code(() => read(renamed(files, "bbb.", "aaa.")))).toMatch(/^bad-zip: .*aaa\./);
+    const refuses = name === "module CHARX read directly" || name === "voxpkg";
+    test(`${name}: a repeated member name is ${refuses ? "refused by name" : "read, the last bytes kept and reported"}`, () => {
+      const bytes = renamed(files, "bbb.", "aaa.");
+      if (refuses) expect(code(() => read(bytes))).toMatch(/^bad-zip: .*aaa\./);
+      else expect((read(bytes) as ReturnType<typeof unpack>).notes.map((n) => n.message).join(" ")).toMatch(/"aaa\.(png|txt)" more than once|more than one file named "aaa\./);
     });
   }
+  test("a __proto__ member of a CHARX is an asset, of a module CHARX a reported file", () => {
+    expect(Object.hasOwn(unpack(withProto(cases[0]![1])).binaries.assets, "embeded://__proto__")).toBe(true);
+    expect(unpack(withProto(cases[1]![1])).notes.map((n) => n.message).join(" ")).toContain("__proto__");
+    const items = liftFileItems(withProto(cases[3]![1]), "p.voxpkg");
+    expect(items.flatMap((i) => Object.keys(i.binaries.assets)).some((k) => k.endsWith("__proto__"))).toBe(true);
+  });
   test("the same zip without the clash reads", () => {
     expect(code(() => unpack(zipSync({ "card.json": card, "aaa.png": makePng() })))).toBe("none");
   });

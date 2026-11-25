@@ -30,9 +30,11 @@ describe("detect", () => {
     expect(() => detect({ entries: { 0: "a", 1: [1] } })).toThrow(/not a character card/);
     expect(detect({ name: "Old", entries: { 0: 1 } }).form).toBe("v1");
   });
-  test("a spec or a data object wins", () => {
+  test("a spec, or a data object beside a top-level name, wins", () => {
     expect(detect({ spec: "lorebook_v3", data: { entries: [] }, entries: { 0: {} } }).form).toBe("lorebook-v3");
-    expect(detect({ data: { name: "C" }, entries: { 0: {} } }).form).toBe("v2");
+    expect(detect({ name: "C", data: { name: "C" }, entries: { 0: {} } }).form).toBe("v2");
+    // Phase 11 (packages/CHOICES.md, "Versions"): a data object with no top-level name and no spec is no card.
+    expect(detect({ data: { name: "C" }, entries: { 0: {} } }).form).toBe("st-world-info");
   });
 });
 

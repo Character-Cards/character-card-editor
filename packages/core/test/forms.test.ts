@@ -43,13 +43,16 @@ describe("every form detected before phase 7 detects as before", () => {
     expect(detect(read("world-info/saltmarsh.json"))).toEqual({ kind: "lorebook", form: "st-world-info", specVersion: null });
   });
   test.each([
-    // A spec or a data object decides first, whatever else the file carries.
+    // A spec decides first, whatever else the file carries; so does a data object beside a top-level name (a V1 card
+    // with data, Appendix D). Phase 11 (packages/CHOICES.md, "Versions"): a data object with no name and no spec
+    // makes no card, so another application's marker decides.
     [{ spec: "chara_card_v2", data: {}, kind: "character" }, "v2"],
     [{ spec: "chara_card_v3", data: {}, char_name: "A", char_greeting: "" }, "v3"],
     [{ spec: "lorebook_v3", data: { entries: [] }, kind: "memory", entries: [] }, "lorebook-v3"],
-    [{ data: { name: "A" }, kind: "character" }, "v2"],
-    [{ data: { name: "A" }, type: "risuModule" }, "v2"],
-    [{ data: { name: "A" }, $type: "character" }, "v2"],
+    [{ name: "A", data: { name: "A" }, kind: "character" }, "v2"],
+    [{ data: { name: "A" }, kind: "character" }, "agnai-character"],
+    [{ data: { name: "A" }, type: "risuModule" }, "risu-module"],
+    [{ data: { name: "A" }, $type: "character" }, "voxta-character"],
     // The new rules need their own markers; near misses keep today's form.
     [{ name: "Old", description: "d" }, "v1"],
     [{ name: "Old", kind: "memory" }, "v1"],
@@ -76,7 +79,7 @@ describe("every form detected before phase 7 detects as before", () => {
   test("still not a card", () => {
     expect(() => detect({ char_name: "A" })).toThrow(/not a character card/);
     expect(() => detect({ kind: "memory" })).toThrow(/not a character card/);
-    expect(() => detect({ type: "risu", data: {} })).not.toThrow(); // a data object: v2, as today
+    expect(() => detect({ type: "risu", data: {} })).toThrow(/not a character card/); // phase 11: no name, no spec
     expect(() => detect({ $type: "package" })).toThrow(/not a character card/);
   });
 });

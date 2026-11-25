@@ -1,4 +1,4 @@
-import { unzipSync } from "fflate";
+import { inflateSync } from "fflate";
 import { ReadError } from "../errors.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
@@ -17,29 +17,113 @@ export function checkDepth<T>(value: T): T {
   return value;
 }
 
-/** A zip's members by path, in archive order, refusing an archive that expands beyond `maxExpanded` (§4.4), one
- * that repeats a member name, and one with a member named `__proto__` (fflate would drop either silently). */
-export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip): Map<string, Uint8Array> {
-  let files: Record<string, Uint8Array>;
-  let expanded = 0;
-  const names = new Set<string>();
+/** The end of central directory record is at most this far from the end: 22 bytes and a comment of up to 65,535. */
+export const END_RECORD_WINDOW = 22 + 0xffff;
+
+const u16 = (b: Uint8Array, i: number): number => b[i]! | (b[i + 1]! << 8);
+const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000;
+const u64 = (b: Uint8Array, i: number): number => u32(b, i) + u32(b, i + 4) * 0x100000000;
+const END = 0x06054b50, END64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
+const MAX32 = 0xffffffff;
+const utf8 = new TextDecoder("utf-8");
+const latin1 = (b: Uint8Array): string => {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return s;
+};
+
+/** Where the end of central directory record starts, searched for backwards over at most the last
+ * END_RECORD_WINDOW bytes; -1 when there is none. */
+export function endRecordOffset(bytes: Uint8Array): number {
+  for (let e = bytes.length - 22; e >= 0 && bytes.length - e <= END_RECORD_WINDOW; e--) if (u32(bytes, e) === END) return e;
+  return -1;
+}
+
+/** Called for a path the archive gives more than once; `same` when its bytes equal the earlier ones. */
+export type OnRepeat = (name: string, same: boolean) => void;
+
+const refuseRepeat: OnRepeat = (name) => {
+  throw new ReadError("bad-zip", `The archive has more than one member named "${name}", which can't be read without losing a file.`);
+};
+
+/**
+ * A zip's members by path, in archive order (packages/CHOICES.md, "CHARX, locating" and "CHARX, entries"). The
+ * archive is found from its end of central directory record, so it may follow other bytes (a JPEG): the bytes before
+ * it are its size less where the central directory says it starts, so offsets adjusted for the prefix (`zip -A`)
+ * read too. ZIP64 records are read. Entries are held in a Map, so `__proto__` is an ordinary path. Directory entries
+ * are left out. A path given twice keeps its first place and the last bytes, and `onRepeat` hears of it (by default
+ * the archive is refused). An archive whose members expand beyond `maxExpanded` (§4.4) is ReadError("too-large"),
+ * checked against the declared sizes before anything is inflated; inflating never writes past a declared size.
+ */
+export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
   try {
-    files = unzipSync(bytes, {
-      filter: (f) => {
-        expanded += f.originalSize;
-        if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");
-        if (f.name === "__proto__" || names.has(f.name)) {
-          throw new ReadError("bad-zip", `The archive has ${f.name === "__proto__" ? "a member named" : "more than one member named"} "${f.name}", which can't be read without losing a file.`);
+    const e = endRecordOffset(bytes);
+    if (e < 0) throw onError();
+    let count = u16(bytes, e + 10);
+    let cdSize = u32(bytes, e + 12);
+    let cdOffset = u32(bytes, e + 16);
+    let cdEnd = e;
+    let zip64 = false;
+    const z = e - 20 - 56;
+    if (e >= 20 && u32(bytes, e - 20) === LOCATOR64 && z >= 0 && u32(bytes, z) === END64) {
+      zip64 = true;
+      count = u64(bytes, z + 32);
+      cdSize = u64(bytes, z + 40);
+      cdOffset = u64(bytes, z + 48);
+      cdEnd = z;
+    }
+    const prefix = cdEnd - cdSize - cdOffset;
+    if (prefix < 0) throw onError();
+    let expanded = 0;
+    let p = prefix + cdOffset;
+    // Each central record takes at least 46 bytes, so the count read can't make this loop run past the file.
+    for (let i = 0; i < count; i++) {
+      if (p + 46 > bytes.length || u32(bytes, p) !== CENTRAL) throw onError();
+      const flags = u16(bytes, p + 8);
+      const method = u16(bytes, p + 10);
+      let packed = u32(bytes, p + 20);
+      let size = u32(bytes, p + 24);
+      let offset = u32(bytes, p + 42);
+      const nameLength = u16(bytes, p + 28);
+      const extraLength = u16(bytes, p + 30);
+      const commentLength = u16(bytes, p + 32);
+      if (p + 46 + nameLength + extraLength > bytes.length) throw onError();
+      const nameBytes = bytes.subarray(p + 46, p + 46 + nameLength);
+      const name = flags & 0x800 ? utf8.decode(nameBytes) : latin1(nameBytes);
+      if (zip64 && (packed === MAX32 || size === MAX32 || offset === MAX32)) {
+        // The ZIP64 extra field (id 1) holds, in this order, each of these three that is 0xFFFFFFFF above.
+        for (let x = p + 46 + nameLength, end = x + extraLength; x + 4 <= end; x += 4 + u16(bytes, x + 2)) {
+          if (u16(bytes, x) !== 1) continue;
+          let at = x + 4;
+          if (size === MAX32) (size = u64(bytes, at), (at += 8));
+          if (packed === MAX32) (packed = u64(bytes, at), (at += 8));
+          if (offset === MAX32) offset = u64(bytes, at);
+          break;
         }
-        names.add(f.name);
-        return true;
-      },
-    });
-  } catch (e) {
-    if (e instanceof ReadError) throw e;
+      }
+      p += 46 + nameLength + extraLength + commentLength;
+      const local = prefix + offset;
+      if (local + 30 > bytes.length || u32(bytes, local) !== LOCAL) throw onError();
+      const start = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28);
+      if (start + packed > bytes.length) throw onError();
+      if (method !== 0 && method !== 8) throw onError();
+      expanded += method === 0 ? packed : size;
+      if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");
+      const data = bytes.subarray(start, start + packed);
+      const content = method === 0 ? data.slice() : inflateSync(data, { out: new Uint8Array(size) });
+      if (name.endsWith("/")) continue;
+      const had = files.get(name);
+      if (had !== undefined) onRepeat(name, sameBytes(had, content));
+      files.set(name, content);
+    }
+  } catch (err) {
+    if (err instanceof ReadError) throw err;
     throw onError();
   }
-  return new Map(Object.entries(files));
+  return files;
 }
+
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const badZip = (): ReadError => new ReadError("bad-zip", "The file is not a readable CHARX (zip) archive.");

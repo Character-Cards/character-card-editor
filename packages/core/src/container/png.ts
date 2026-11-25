@@ -31,6 +31,33 @@ const fromLatin1 = (b: Uint8Array): string => {
   return s;
 };
 
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64_VALUE = new Int16Array(256).fill(-1);
+for (let i = 0; i < 64; i++) BASE64_VALUE[BASE64.charCodeAt(i)] = i;
+
+/** A chunk's base64 text as bytes (packages/CHOICES.md, "Base64"): whitespace is ignored, and so is `=` padding at
+ * the end; any other character outside the alphabet gives null. A length that is not a multiple of four is read for
+ * the bits that make whole bytes. */
+export function decodeBase64(text: string): Uint8Array | null {
+  const clean = text.replace(/\s/g, "").replace(/=+$/, "");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let bits = 0;
+  let value = 0;
+  let at = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const code = clean.charCodeAt(i);
+    const v = code < 256 ? BASE64_VALUE[code]! : -1;
+    if (v < 0) return null;
+    value = ((value << 6) | v) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[at++] = (value >> bits) & 0xff;
+    }
+  }
+  return out.subarray(0, at);
+}
+
 export function isPng(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
 }

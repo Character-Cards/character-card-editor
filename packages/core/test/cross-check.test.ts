@@ -98,6 +98,25 @@ const isCard = (v: Json): boolean => !(typeof v === "object" && v !== null && !A
 
 const clean = (v: unknown): Json => withoutOwn(v as Json);
 
+/** ccedit's info change for a chosen payload whose invalid UTF-8 was replaced (packages/CHOICES.md, "Warnings"). */
+const isUtf8Info = (c: { kind: string; message: string }): boolean => c.kind === "info" && c.message.includes("not valid UTF-8");
+
+/** The read aspect, ccedit's side. `lift` is liftFile, or a stand-in in the test that shows the comparison can fail. */
+function cceditRead(bytes: Uint8Array, name: string, lift: typeof liftFile = liftFile): Json {
+  const items = unpackItems(bytes);
+  if (items.length !== 1) return { items: items.length };
+  const lifted = lift(bytes, name, { extras: false });
+  if (lifted.kind !== "card") return { card: null };
+  const chosen = items[0]!.chosen;
+  return { source: sourceOf(chosen.location), card: chosen.json as Json, utf8Replaced: lifted.report.changes.some(isUtf8Info) };
+}
+
+/** The read aspect, the reference's side: its `warnings` are the invalid-UTF-8 ones, present only with a card. */
+function referenceRead(bytes: Uint8Array): Json {
+  const r = read(bytes);
+  return r.card === null ? { card: null } : { source: r.source, card: r.card as Json, utf8Replaced: (r.warnings ?? []).length > 0 };
+}
+
 for (const input of INPUTS) {
   const bytes = new Uint8Array(readFileSync(join(ROOT, input)));
   const name = basename(input);
@@ -106,19 +125,10 @@ for (const input of INPUTS) {
     try { parsed = JSON.parse(decoder.decode(bytes)); } catch { parsed = undefined; }
   }
 
-  // read: both find a card or neither; the same source and the same card (as the file holds it, before lifting). A
-  // file ccedit refuses (ReadError) is one with no card.
-  add(input, "read", () => {
-    const items = unpackItems(bytes);
-    if (items.length !== 1) return { items: items.length };
-    const lifted = liftFile(bytes, name, { extras: false });
-    if (lifted.kind !== "card") return { card: null };
-    const chosen = items[0]!.chosen;
-    return { source: sourceOf(chosen.location), card: chosen.json as Json };
-  }, () => {
-    const r = read(bytes);
-    return r.card === null ? { card: null } : { source: r.source, card: r.card as Json };
-  }, { card: null });
+  // read: both find a card or neither; the same source and the same card (as the file holds it, before lifting); and
+  // ccedit's invalid-UTF-8 info change exactly when the reference's read warns. A file ccedit refuses (ReadError) is
+  // one with no card.
+  add(input, "read", () => cceditRead(bytes, name), () => referenceRead(bytes), { card: null });
 
   const app = /(^|\/)(st-world-info|world-info)\//.test(input) ? "st-world-info" : /\/agnai\//.test(input) ? "agnai" : null;
   if (app !== null) {
@@ -254,6 +264,27 @@ describe("cross-check against the character-card-specs reference library", () =>
     if (diff && known && !pointersOf(known).includes(diff.pointer)) {
       throw new Error(`${p.input} [${p.aspect}] is listed (${known.row}) at ${pointersOf(known).join(", ")} but first differs at ${found}`);
     }
+  });
+  test("the read aspect compares the invalid-UTF-8 report, and that comparison can fail", () => {
+    const damaged = "fixtures/spec/containers/json-invalid-utf8.json";
+    const clean = "fixtures/spec/containers/json-bom-one.json";
+    const bytesOf = (f: string) => new Uint8Array(readFileSync(join(ROOT, f)));
+    // Both sides report the damaged file and neither the clean one, so the comparison is not vacuous.
+    expect(cceditRead(bytesOf(damaged), "d.json")).toMatchObject({ utf8Replaced: true });
+    expect(referenceRead(bytesOf(damaged))).toMatchObject({ utf8Replaced: true });
+    expect(firstDiff(cceditRead(bytesOf(clean), "c.json"), referenceRead(bytesOf(clean)))).toBeNull();
+    expect(referenceRead(bytesOf(clean))).toMatchObject({ utf8Replaced: false });
+    // A ccedit that dropped the info change, or reported one for a clean file, differs at /utf8Replaced.
+    const dropping: typeof liftFile = (b, n, o) => {
+      const r = liftFile(b, n, o);
+      return { ...r, report: { ...r.report, changes: r.report.changes.filter((c) => !isUtf8Info(c)) } };
+    };
+    const adding: typeof liftFile = (b, n, o) => {
+      const r = liftFile(b, n, o);
+      return { ...r, report: { ...r.report, changes: [...r.report.changes, { ...r.report.changes[0]!, kind: "info", message: "Some bytes were not valid UTF-8 and were replaced with U+FFFD (invalid UTF-8 replaced in json)." }] } };
+    };
+    expect(firstDiff(cceditRead(bytesOf(damaged), "d.json", dropping), referenceRead(bytesOf(damaged)))?.pointer).toBe("/utf8Replaced");
+    expect(firstDiff(cceditRead(bytesOf(clean), "c.json", adding), referenceRead(bytesOf(clean)))?.pointer).toBe("/utf8Replaced");
   });
   test("every known difference names an input and aspect that exist", () => {
     const unmatched = matchers.filter((m) => !pairs.some((p) => p.aspect === m.known.aspect && m.re.test(p.input))).map((m) => `${m.known.input} [${m.known.aspect}]`);

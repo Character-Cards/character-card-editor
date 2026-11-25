@@ -106,10 +106,26 @@ describe("a JPEG followed by a zip (formats/cards/charx.md)", () => {
     expect(codeOf(() => unpack(after(JPEG, big), { maxExpanded: 1000 }))).toBe("too-large");
     expect(codeOf(() => unpackItems(after(JPEG, big), { maxExpanded: 1000 }))).toBe("too-large");
   });
-  test("a JPEG then a false PK\\3\\4 is bad-zip", () => {
+  // Phase 11 (packages/CHOICES.md, "CHARX, locating"): the archive is found from its end record, not from the first
+  // PK\3\4, so a stray local-header signature is no archive.
+  test("a JPEG then a false PK\\3\\4 and no end record is no archive", () => {
     const fake = after(JPEG, new Uint8Array([0x50, 0x4b, 3, 4, 0, 0, 1, 2, 3]));
-    expect(codeOf(() => unpack(fake))).toBe("bad-zip");
-    expect(codeOf(() => unpackItems(fake))).toBe("bad-zip");
+    expect(codeOf(() => unpack(fake))).toBe("bad-json");
+    expect(codeOf(() => unpackItems(fake))).toBe("bad-json");
+  });
+  test("a JPEG then an end record whose central directory is damaged is bad-zip", () => {
+    const charx = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", data: {} }) });
+    const end = charx.length - 22;
+    const damaged = charx.slice();
+    damaged.set([0, 0, 0, 0], new DataView(charx.buffer).getUint32(end + 16, true)); // the central record's signature
+    expect(codeOf(() => unpack(after(JPEG, damaged)))).toBe("bad-zip");
+    expect(codeOf(() => unpackItems(after(JPEG, damaged)))).toBe("bad-zip");
+  });
+  test("a JPEG then a CHARX after a stray PK\\3\\4 reads; the old first-signature search would have failed", () => {
+    const charx = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Jay" } }) });
+    const u = unpack(after(JPEG, new Uint8Array([0x50, 0x4b, 3, 4, 1, 2]), charx));
+    expect(u.container).toBe("charx");
+    expect((u.chosen.json as JsonObject).data).toEqual({ name: "Jay" });
   });
   test("unpackItems: a CHARX after JPEG data is one item, read through liftFileItems", () => {
     const charx = zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "Jay" } }) });

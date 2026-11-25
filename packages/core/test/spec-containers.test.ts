@@ -21,9 +21,8 @@ function check(c: ContainerCase): void {
 /** Cases that came with the re-vendor to character-card-specs 7344f8e (its E2a round) and that ccedit does not pass
  * yet. Each is also a known difference in cross-check-known.ts; the task that fixes one removes it from both lists.
  * `test.fails` keeps the list strict: an entry that starts to pass fails. */
-const KNOWN_FAILURES = new Set([
-  // Byte order mark: exactly one is removed; a second is text, so the card file is JSON that doesn't parse.
-  "charx-bom-two", "json-bom-two", "png-bom-two",
+const KNOWN_FAILURES = new Set<string>([
+  // None: phase 11 Task 2 removed the byte order mark cases (charx-bom-two, json-bom-two, png-bom-two).
 ]);
 
 describe("spec container fixtures (fixtures/spec/containers)", () => {
