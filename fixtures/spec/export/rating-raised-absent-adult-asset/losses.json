@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/assets/0/rating",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/rating",
+    "kind": "changed",
+    "rule": "V3X step 8"
+  }
+]

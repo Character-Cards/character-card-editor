@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/appearance",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/scripts",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  }
+]

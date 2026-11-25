@@ -1,0 +1,80 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {},
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png",
+        "lang": "en"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/hall.png",
+        "name": "hall",
+        "ext": "png",
+        "lang": "en"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/hall-fr.png",
+        "name": "hall",
+        "ext": "png",
+        "lang": "fr",
+        "variant_of": "hall"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/main-fr.png",
+        "name": "main-fr",
+        "ext": "png",
+        "lang": "fr",
+        "variant_of": "main"
+      },
+      {
+        "type": "inline",
+        "uri": "data:text/plain;base64,aGk=",
+        "name": "n",
+        "ext": "txt",
+        "lang": "ko"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/bg.png",
+        "name": "bg",
+        "ext": "png",
+        "variant_of": "hall"
+      },
+      {
+        "type": "sound",
+        "uri": "embeded://assets/sound/images/s.mp3",
+        "name": "s",
+        "ext": "mp3",
+        "lang": "ja"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/plain.png",
+        "name": "plain",
+        "ext": "png"
+      }
+    ]
+  }
+}

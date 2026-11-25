@@ -36,6 +36,49 @@ export function validityCases(): ValidityCase[] {
   return out;
 }
 
+/** A V4 to V3 export case (fixtures/README.md, "Export cases"). `expected` is the V3 card or `{ error }`. */
+export interface ExportCase { name: string; input: unknown; expected: unknown; losses: unknown; roundtrip?: unknown; tolerated: boolean }
+export function exportCases(): ExportCase[] {
+  const root = join(SPEC, "export");
+  return dirs(root).filter((name) => name !== "files").map((name) => {
+    const dir = join(root, name);
+    const roundtrip = join(dir, "roundtrip.json");
+    return {
+      name,
+      input: readJson(join(dir, "input.json")),
+      expected: readJson(join(dir, "expected.json")),
+      losses: readJson(join(dir, "losses.json")),
+      ...(existsSync(roundtrip) ? { roundtrip: readJson(roundtrip) } : {}),
+      tolerated: existsSync(join(dir, "input-tolerated.md")),
+    };
+  });
+}
+
+/** A chunk of a PNG export case's picture, or of what it keeps: `{type, keyword?}`. */
+export interface ChunkShape { type: string; keyword?: string }
+/** What a reader finds in an export container case's file (fixtures/README.md, "Container cases" under "Export cases"). */
+export interface ExportFileExpect {
+  kind: "png" | "charx";
+  /** The export case whose expected.json is the V3 card in the file. */
+  exported?: string;
+  /** The asset paths handed to the CHARX writer, in order. */
+  assets?: string[];
+  files?: { name: string; card?: "input" | "exported" }[];
+  chunks?: { keyword: string; card: "input" | "exported" }[];
+  picture?: ChunkShape[];
+  kept?: ChunkShape[];
+  error?: string;
+}
+export interface ExportFileCase { name: string; input: unknown; expect: ExportFileExpect }
+export function exportFileCases(): ExportFileCase[] {
+  const root = join(SPEC, "export", "files");
+  return dirs(root).map((name) => ({
+    name,
+    input: readJson(join(root, name, "input.json")),
+    expect: readJson(join(root, name, "expect.json")) as ExportFileExpect,
+  }));
+}
+
 export interface ContainerCase { name: string; bytes: Uint8Array; file: string; reads: string | null; via: string | null; cards: Record<string, unknown>; basis: string }
 export function containerCases(): ContainerCase[] {
   const root = join(SPEC, "containers");

@@ -1,0 +1,22 @@
+[
+  {
+    "pointer": "/data/alternate_greetings/1",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/group_only_greetings/0",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/source/0",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/tags/1",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  }
+]

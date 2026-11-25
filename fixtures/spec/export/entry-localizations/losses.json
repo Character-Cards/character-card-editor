@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0/localizations/es/additional_keys",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/localizations/es/base_hash",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  }
+]

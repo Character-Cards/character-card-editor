@@ -1,0 +1,62 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0/case_sensitive",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/comment",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/constant",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/content",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/enabled",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/extensions",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/id",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/insertion_order",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/keys/1",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/name",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/priority",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/use_regex",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  }
+]

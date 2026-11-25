@@ -1,0 +1,22 @@
+[
+  {
+    "pointer": "/data/user_pov/genders/1",
+    "kind": "dropped",
+    "rule": "V3X step 6"
+  },
+  {
+    "pointer": "/data/user_pov/genders/2",
+    "kind": "dropped",
+    "rule": "V3X step 6"
+  },
+  {
+    "pointer": "/data/user_pov/role",
+    "kind": "dropped",
+    "rule": "V3X step 6"
+  },
+  {
+    "pointer": "/data/user_pov/x",
+    "kind": "dropped",
+    "rule": "V3X step 6"
+  }
+]

@@ -1,0 +1,1 @@
+assets is an object.

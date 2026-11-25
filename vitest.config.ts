@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 const core = fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url));
 const workspace = fileURLToPath(new URL("./packages/workspace/src/index.ts", import.meta.url));
+// The vendored v3-export build imports the reference core by its package name (packages/core/test/helpers/reference.ts).
+const referenceCore = fileURLToPath(new URL("./vendor/character-card-specs/core/dist/index.js", import.meta.url));
 
 // Each project sets its own alias (`extends: false`), so nothing leaks between the node and jsdom runs.
 export default defineConfig({
@@ -12,7 +14,7 @@ export default defineConfig({
     projects: [
       {
         extends: false,
-        resolve: { alias: { "@ccedit/core": core } },
+        resolve: { alias: { "@ccedit/core": core, "character-card-specs": referenceCore } },
         test: { name: "node", environment: "node", include: ["packages/core/test/**/*.test.ts", "packages/cli/test/**/*.test.ts"] },
       },
       {

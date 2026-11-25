@@ -1,0 +1,22 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0/position",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/secondary_keys",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/selective",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/zzz",
+    "kind": "dropped",
+    "rule": "V3X step 12"
+  }
+]

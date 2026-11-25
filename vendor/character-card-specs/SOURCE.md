@@ -1,6 +1,6 @@
 # Source
 
-`core/` and `app-readers/` hold the `dist/` of `packages/ts/core/` and `packages/ts/app-readers/` built from commit `7344f8e` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
+`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `6cabd10` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
 
 ## Files
 
@@ -69,3 +69,23 @@
 | `app-readers/dist/worldinfo.d.ts` | `2bb5ca1c8bde45e829726ffec60a7240df42eef18140822f0357dad0b09fbc3a` |
 | `app-readers/dist/worldinfo.js` | `81ecfee3d3a16148f31a03afeaa8c24c797591ca9429c71b634453e8db00b800` |
 | `app-readers/package.json` | `8e0f0fc2c6457ecb95e6dcdaf87b70ea4da33c519ddd474d27b0d2b310100aae` |
+| `v3-export/LICENSE` | `3e410525d8fd18ddc3bfaa0c8f7cc5bc3ac63edb8a4c5edc7aa0857063991344` |
+| `v3-export/dist/base64.d.ts` | `fd7a7eaa3f394cdadd9639e80d2c07b534fdfe114d2969f21e566d5681a3d8a8` |
+| `v3-export/dist/base64.js` | `fa776abd340a63b7b583e9cd8e96e1dda5f409897989c785103d8f68852ce307` |
+| `v3-export/dist/charx.d.ts` | `6ddbfa3c3c58bdff759cceda8634a90ffacfb903b34f51c088799e7e5a03f80a` |
+| `v3-export/dist/charx.js` | `8a5a9245686442d308b4291de381597ac4181505d8cbf11a8026a379dae3d5fe` |
+| `v3-export/dist/export.d.ts` | `2c0ea7179bd902ea855c4bcb0e7fdbbf10093131c590850d7cbe76370d0815e2` |
+| `v3-export/dist/export.js` | `df76e5b14f37afc19053e2ea03dea35fbebbafbccad2c8621eec97a739ad23a5` |
+| `v3-export/dist/files.d.ts` | `2341bda3c30b54fc3992215cb4db68ec46fa25665eb36e46ff59c375402dcaeb` |
+| `v3-export/dist/files.js` | `32003f723d4209125a83739af9113cbde5db13eb8175958ab298d7a1f3ed5333` |
+| `v3-export/dist/index.d.ts` | `420594887b98ba2a7ec56fd1c260be7a0aec8aa2499c9dc32c56fb4ac8c85aa5` |
+| `v3-export/dist/index.js` | `72e627daaebb4c8e1c9fa6c6a39ea3361fa72179d749cd4de505c79b500f8e8c` |
+| `v3-export/dist/json.d.ts` | `4b4c481e66ab3905320f05127c26f9f328718f29cc7660af9295c89b40fd58ca` |
+| `v3-export/dist/json.js` | `7c6fa8399b69a60160617fff2014c2fffb25f34b42350aab30a183b47ec59c4c` |
+| `v3-export/dist/losses.d.ts` | `c988d0e6805885de338e41f7e06d0b60678887ab7e48f4a6d09aa28662d055d1` |
+| `v3-export/dist/losses.js` | `6a255eebf1522b34df25c12cbeb548d0188eb53faf9d9213d5194e9897546672` |
+| `v3-export/dist/paths.d.ts` | `da4e2ead48727ab988f078d50013edae6d46cd4bff8d6d604aeeb65680ed428d` |
+| `v3-export/dist/paths.js` | `6f79370a164e249b997fbc8ac70399d0251b1cf45174a21b582d9c09b3759148` |
+| `v3-export/dist/png.d.ts` | `a2a7ac6ee42c469fca3f30d7853b86ade3e013b4c7cdd0b9d539b68fa9693d7c` |
+| `v3-export/dist/png.js` | `321d50df169bac817be881539e57cd4295149eb3bf36309475ac89eb62335a95` |
+| `v3-export/package.json` | `9754734cd07eaecb1a156d667326daff615db2ec2ff0bcc4187d78cf05a7dcdf` |

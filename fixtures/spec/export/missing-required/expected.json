@@ -1,0 +1,21 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "Only",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {}
+  }
+}

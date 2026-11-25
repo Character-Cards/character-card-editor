@@ -1,0 +1,105 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {
+      "asset_info": [
+        {
+          "type": "icon",
+          "name": "main",
+          "lang": "en"
+        },
+        {
+          "type": "background",
+          "name": "hall",
+          "lang": "en"
+        },
+        {
+          "type": "icon",
+          "name": "main-fr",
+          "lang": "fr",
+          "variant_of": "main"
+        },
+        {
+          "type": "x-risu-asset",
+          "name": "n",
+          "lang": "ko"
+        },
+        {
+          "type": "background",
+          "name": "bg",
+          "variant_of": "hall"
+        },
+        {
+          "type": "sound",
+          "name": "s",
+          "lang": "ja"
+        }
+      ]
+    },
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/hall.png",
+        "name": "hall",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/hall-fr.png",
+        "name": "hall",
+        "ext": "png"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/main-fr.png",
+        "name": "main-fr",
+        "ext": "png"
+      },
+      {
+        "type": "x-risu-asset",
+        "uri": "data:text/plain;base64,aGk=",
+        "name": "n",
+        "ext": "txt"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://assets/background/images/bg.png",
+        "name": "bg",
+        "ext": "png"
+      },
+      {
+        "type": "sound",
+        "uri": "embeded://assets/sound/images/s.mp3",
+        "name": "s",
+        "ext": "mp3"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/plain.png",
+        "name": "plain",
+        "ext": "png"
+      }
+    ]
+  }
+}

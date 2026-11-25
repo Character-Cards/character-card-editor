@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/language",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  }
+]

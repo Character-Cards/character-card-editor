@@ -1,5 +1,5 @@
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
-import type { Change } from "../model.ts";
+import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { V4_STANDARD } from "../lift/card.ts";
@@ -17,6 +17,9 @@ export interface DownResult {
   doc: JsonObject;
   /** Kinds "info" and "loss" only. Paths are V4 pointers. */
   changes: Change[];
+  /** The reference export's loss report (references/v3-export.md): pointers into the V4 input. Always [] for now;
+   * phase 12 Task 1 fills it. */
+  specLosses: SpecLoss[];
 }
 
 /** 3.1's keys in extensions: a V4 card's own data under one of these names would be read as the field. */
@@ -331,5 +334,5 @@ function lorebook(doc: JsonObject, down: Down): JsonObject {
 export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
   const down = new Down(options.v4Only ?? "keep");
   const out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
-  return { doc: out, changes: down.rec.changes };
+  return { doc: out, changes: down.rec.changes, specLosses: [] };
 }

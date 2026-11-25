@@ -1,0 +1,48 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": "e1",
+          "keys": [
+            "/a+/i",
+            "b"
+          ],
+          "use_regex": false,
+          "enabled": false,
+          "content": "text",
+          "insertion_order": 3.5,
+          "extensions": {
+            "x": null,
+            "y": [
+              1
+            ]
+          },
+          "name": "N",
+          "comment": "C",
+          "case_sensitive": true,
+          "constant": true,
+          "priority": 2
+        }
+      ]
+    }
+  }
+}

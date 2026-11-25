@@ -1,0 +1,1 @@
+extensions is a string.

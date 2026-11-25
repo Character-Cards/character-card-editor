@@ -1,0 +1,60 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {
+      "localizations": {
+        "language": "en",
+        "locales": {
+          "es": {
+            "name": "Mira",
+            "nickname": "M",
+            "description": "d",
+            "personality": "p",
+            "scenario": "s",
+            "first_mes": "Hola.",
+            "alternate_greetings": [
+              "a"
+            ],
+            "group_only_greetings": [
+              "g"
+            ],
+            "mes_example": "m",
+            "system_prompt": "sp",
+            "post_history_instructions": "ph",
+            "creator_notes": "cn",
+            "user_pov": {
+              "role": "r"
+            },
+            "depth_prompt": {
+              "prompt": "dp"
+            },
+            "meta": {
+              "origin": "author",
+              "translator": "T",
+              "based_on": 2
+            }
+          },
+          "fr-CA": {},
+          "Pt-BR": {
+            "name": "X"
+          }
+        }
+      }
+    }
+  }
+}

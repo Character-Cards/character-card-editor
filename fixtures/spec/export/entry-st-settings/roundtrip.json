@@ -1,0 +1,74 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {},
+    "character_book": {
+      "extensions": {},
+      "entries": [
+        {
+          "id": 1,
+          "keys": [
+            "abc"
+          ],
+          "use_regex": false,
+          "enabled": true,
+          "content": "T",
+          "insertion_order": 0,
+          "extensions": {}
+        },
+        {
+          "id": 2,
+          "keys": [],
+          "use_regex": false,
+          "enabled": true,
+          "content": "@@depth 2\n@@role user\nT",
+          "insertion_order": 0,
+          "extensions": {
+            "position": 4,
+            "depth": 2,
+            "role": 1
+          }
+        },
+        {
+          "id": 3,
+          "keys": [],
+          "use_regex": false,
+          "enabled": true,
+          "content": "@@probability 40\n@@match_full_word\nT",
+          "insertion_order": 0,
+          "extensions": {
+            "useProbability": true,
+            "probability": 40,
+            "match_whole_words": true
+          }
+        },
+        {
+          "id": 4,
+          "keys": [],
+          "use_regex": false,
+          "enabled": true,
+          "content": "@@match_partial_word\nT",
+          "insertion_order": 0,
+          "extensions": {
+            "match_whole_words": false
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "kind": "charx",
+  "exported": "full",
+  "assets": [
+    "assets/background/images/hall.png",
+    "assets/icon/images/main.png"
+  ],
+  "files": [
+    {
+      "name": "card_v4.json",
+      "card": "input"
+    },
+    {
+      "name": "card.json",
+      "card": "exported"
+    },
+    {
+      "name": "assets/background/images/hall.png"
+    },
+    {
+      "name": "assets/icon/images/main.png"
+    }
+  ]
+}

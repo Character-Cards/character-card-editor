@@ -1,0 +1,65 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {},
+    "language": "en",
+    "localizations": {
+      "es": {
+        "name": "Mira",
+        "nickname": "M",
+        "description": "d",
+        "personality": "p",
+        "scenario": "s",
+        "first_mes": "Hola.",
+        "alternate_greetings": [
+          "a"
+        ],
+        "group_only_greetings": [
+          "g"
+        ],
+        "mes_example": "m",
+        "system_prompt": "sp",
+        "post_history_instructions": "ph",
+        "creator_notes": "cn",
+        "appearance": "a",
+        "user_pov": {
+          "role": "r"
+        },
+        "depth_prompt": {
+          "prompt": "dp"
+        },
+        "voice": {
+          "accent": "x",
+          "description": "y"
+        },
+        "meta": {
+          "origin": "author",
+          "translator": "T",
+          "based_on": 2,
+          "base_hashes": {
+            "description": "0123456789abcdef"
+          }
+        }
+      },
+      "fr-CA": {},
+      "Pt-BR": {
+        "name": "X"
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+[
+  {
+    "pointer": "/data/appearance",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/assets/1/alt",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/1/rating",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/localizations/es/additional_keys",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/0/localizations/es/base_hash",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/localizations",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/characters_adult",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/content_warnings",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/localizations/es/meta/base_hashes",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/picture_prompt",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/scripts",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/variables",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/voice",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  }
+]

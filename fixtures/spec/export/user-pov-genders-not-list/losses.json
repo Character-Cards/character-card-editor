@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/tags/0",
+    "kind": "dropped",
+    "rule": "V3X step 9"
+  },
+  {
+    "pointer": "/data/user_pov/genders",
+    "kind": "dropped",
+    "rule": "V3X step 6"
+  }
+]

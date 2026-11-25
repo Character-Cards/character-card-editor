@@ -1,0 +1,13 @@
+# icon-two-variants-rename
+
+<!-- sections: ../../../specs/v4/SPEC.md -->
+
+
+
+Steps, in order:
+1. V3X step 1: the input is a V4 card: accepted
+2. V3X step 2: the frame
+3. V3X step 3: the copied fields
+4. V3X step 4: the card's extensions
+5. V3X step 10: two variants of one icon: the icon is renamed once, both `variant_of` follow, reported `changed`
+6. V3X step 15: a 3.1 key is written: spec_version 3.1

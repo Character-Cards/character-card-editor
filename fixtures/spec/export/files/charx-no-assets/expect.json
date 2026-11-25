@@ -1,0 +1,15 @@
+{
+  "kind": "charx",
+  "exported": "minimal",
+  "assets": [],
+  "files": [
+    {
+      "name": "card_v4.json",
+      "card": "input"
+    },
+    {
+      "name": "card.json",
+      "card": "exported"
+    }
+  ]
+}

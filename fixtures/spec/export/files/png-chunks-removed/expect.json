@@ -1,0 +1,68 @@
+{
+  "kind": "png",
+  "exported": "minimal",
+  "picture": [
+    {
+      "type": "tEXt",
+      "keyword": "chara"
+    },
+    {
+      "type": "tEXt",
+      "keyword": "Comment"
+    },
+    {
+      "type": "zTXt",
+      "keyword": "ccv3"
+    },
+    {
+      "type": "tIME"
+    },
+    {
+      "type": "iTXt",
+      "keyword": "ccv4"
+    },
+    {
+      "type": "iTXt",
+      "keyword": "Author"
+    },
+    {
+      "type": "tEXt",
+      "keyword": "chara-ext-asset_:x"
+    },
+    {
+      "type": "zTXt",
+      "keyword": "chara-ext-asset_y"
+    },
+    {
+      "type": "zTXt",
+      "keyword": "Software"
+    }
+  ],
+  "kept": [
+    {
+      "type": "tEXt",
+      "keyword": "Comment"
+    },
+    {
+      "type": "tIME"
+    },
+    {
+      "type": "iTXt",
+      "keyword": "Author"
+    },
+    {
+      "type": "zTXt",
+      "keyword": "Software"
+    }
+  ],
+  "chunks": [
+    {
+      "keyword": "ccv4",
+      "card": "input"
+    },
+    {
+      "keyword": "ccv3",
+      "card": "exported"
+    }
+  ]
+}

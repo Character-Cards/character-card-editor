@@ -1,0 +1,62 @@
+[
+  {
+    "pointer": "/data/localizations/de/appearance",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/de/meta",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/de/user_pov/genders",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/es",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/alternate_greetings/1",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/depth_prompt/depth",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/extra",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/group_only_greetings",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/meta/base_hashes",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/meta/extra",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/name",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/fr/user_pov",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  }
+]

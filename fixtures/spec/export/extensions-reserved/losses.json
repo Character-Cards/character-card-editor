@@ -1,0 +1,42 @@
+[
+  {
+    "pointer": "/data/extensions/asset_info",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/depth_prompt",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/license",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/localizations",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/narration",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/rating",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/talkativeness",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  },
+  {
+    "pointer": "/data/extensions/user_pov",
+    "kind": "dropped",
+    "rule": "V3X step 4"
+  }
+]

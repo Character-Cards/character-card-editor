@@ -46,9 +46,9 @@ for (const [dir, base] of [["schemas", "schemas/"], ["fixtures/spec", "fixtures/
   );
 }
 
-// The reference libraries (packages/ts/core, packages/ts/app-readers), as a test-only build: dist/ (which carries the
+// The reference libraries (packages/ts/core, packages/ts/app-readers, packages/ts/v3-export), as a test-only build: dist/ (which carries the
 // schemas it imports), package.json and the licence. Built in the specs checkout, never here: it is read only.
-const LIBS = ["core", "app-readers"];
+const LIBS = ["core", "app-readers", "v3-export"];
 for (const name of LIBS) {
   const src = join(specs, "packages/ts", name);
   if (!existsSync(join(src, "dist/index.js"))) throw new Error(`run \`npm run build\` in ${src} first`);
@@ -72,7 +72,7 @@ const hashes = LIBS.flatMap((name) => files(join(vendor, name)).map((f) => `${na
   .map((f) => `| \`${f}\` | \`${createHash("sha256").update(readFileSync(join(vendor, f))).digest("hex")}\` |`);
 writeFileSync(
   join(vendor, "SOURCE.md"),
-  `# Source\n\n\`core/\` and \`app-readers/\` hold the \`dist/\` of \`packages/ts/core/\` and \`packages/ts/app-readers/\` built from commit \`${commit}\` of the character-card-specs repository (\`dist/\` is built from \`src/\`, not kept in that repository), with their \`package.json\` and the repository's LICENSE, copied by \`pnpm vendor-specs\`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.\n\n` +
+  `# Source\n\n\`core/\`, \`app-readers/\` and \`v3-export/\` hold the \`dist/\` of \`packages/ts/core/\`, \`packages/ts/app-readers/\` and \`packages/ts/v3-export/\` built from commit \`${commit}\` of the character-card-specs repository (\`dist/\` is built from \`src/\`, not kept in that repository), with their \`package.json\` and the repository's LICENSE, copied by \`pnpm vendor-specs\`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.\n\n` +
     `## Files\n\n| File | sha256 |\n|---|---|\n${hashes.join("\n")}\n`,
 );
 

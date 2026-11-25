@@ -1,0 +1,17 @@
+[
+  {
+    "pointer": "/data/localizations/es/appearance",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/es/meta/base_hashes",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  },
+  {
+    "pointer": "/data/localizations/es/voice",
+    "kind": "dropped",
+    "rule": "V3X step 5"
+  }
+]

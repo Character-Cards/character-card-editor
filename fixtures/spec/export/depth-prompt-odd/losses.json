@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/depth_prompt/extra",
+    "kind": "dropped",
+    "rule": "V3X step 7"
+  },
+  {
+    "pointer": "/data/depth_prompt/role",
+    "kind": "dropped",
+    "rule": "V3X step 7"
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "kind": "charx",
+  "exported": "assets-types",
+  "assets": [
+    "assets/background/images/b.jpg"
+  ],
+  "files": [
+    {
+      "name": "card_v4.json",
+      "card": "input"
+    },
+    {
+      "name": "card.json",
+      "card": "exported"
+    },
+    {
+      "name": "assets/background/images/b.jpg"
+    }
+  ]
+}

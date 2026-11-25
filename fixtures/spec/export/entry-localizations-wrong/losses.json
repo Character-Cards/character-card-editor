@@ -1,0 +1,27 @@
+[
+  {
+    "pointer": "/data/character_book/entries/0/localizations",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/1/localizations/es",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/1/localizations/fr/content",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/1/localizations/fr/extra",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  },
+  {
+    "pointer": "/data/character_book/entries/1/localizations/fr/keys/1",
+    "kind": "dropped",
+    "rule": "V3X step 13"
+  }
+]

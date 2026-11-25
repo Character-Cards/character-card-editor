@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/data/assets/0/name",
+    "kind": "changed",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/1/variant_of",
+    "kind": "changed",
+    "rule": "V3X step 10"
+  }
+]

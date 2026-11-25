@@ -1,0 +1,588 @@
+import { clone, hasKey, isObject, setKey, tooDeep, TOO_DEEP } from "./json.js";
+import { Losses } from "./losses.js";
+// references/v3-export.md, step by step. Every function names the step it follows. Pointers are token paths into the
+// input card (`Path`), and `rule(n)` is the rule text of step n.
+const rule = (n) => `V3X step ${n}`;
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+const present = (v) => v !== undefined && v !== null;
+const get = (o, k) => (hasKey(o, k) ? o[k] : undefined);
+/** A to Z fold to a to z, and nothing else does (Convention 8). */
+const fold = (s) => s.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+const same = (a, b) => fold(a) === b;
+const COPIED_TEXT = ["name", "creator", "character_version", "description", "personality", "scenario", "mes_example",
+    "system_prompt", "post_history_instructions", "first_mes", "creator_notes"];
+const LOCALE_TEXT = ["name", "nickname", "description", "personality", "scenario", "first_mes", "mes_example",
+    "system_prompt", "post_history_instructions", "creator_notes"];
+const GREETINGS = ["alternate_greetings", "group_only_greetings"];
+const RESERVED_EXTENSIONS = ["localizations", "asset_info", "narration", "user_pov", "depth_prompt", "rating", "license",
+    "talkativeness"];
+const NO_PLACE = ["content_warnings", "characters_adult", "appearance", "picture_prompt", "voice", "scripts",
+    "variables"];
+/** The keys of `data` that steps 3 to 14 read. Any other key is copied (step 2). */
+const READ_KEYS = new Set([...COPIED_TEXT, ...GREETINGS, ...NO_PLACE, "tags", "nickname", "source",
+    "creation_date", "modification_date", "extensions", "language", "localizations", "narration", "user_pov", "license",
+    "talkativeness", "depth_prompt", "rating", "assets", "character_book", "creator_notes_multilingual"]);
+// ---------------------------------------------------------------------------------------------------------------
+// Reading (Convention 1)
+function refuse(input, error) {
+    return { card: input, losses: [], error };
+}
+/** A string, or absent. A value of another type (not `null`) is reported at `ptr`. */
+function readStr(L, v, ptr, step) {
+    if (typeof v === "string")
+        return v;
+    if (present(v))
+        L.add(ptr, "dropped", rule(step));
+    return undefined;
+}
+function readNum(L, v, ptr, step) {
+    if (isNum(v))
+        return v;
+    if (present(v))
+        L.add(ptr, "dropped", rule(step));
+    return undefined;
+}
+function readBool(L, v, ptr, step) {
+    if (typeof v === "boolean")
+        return v;
+    if (present(v))
+        L.add(ptr, "dropped", rule(step));
+    return undefined;
+}
+function readObj(L, v, ptr, step) {
+    if (isObject(v))
+        return v;
+    if (present(v))
+        L.add(ptr, "dropped", rule(step));
+    return undefined;
+}
+/**
+ * A list of strings. An item that is `null` is skipped (or `""` in `blank` mode, the greeting lists); any other item
+ * that is not a string is skipped (or `""`) and reported at `…/<i>`. A value that is not a list is reported and absent.
+ * `index` receives the input index of each kept item.
+ */
+function readStrList(L, v, ptr, step, blank = false, index) {
+    if (!Array.isArray(v)) {
+        if (present(v))
+            L.add(ptr, "dropped", rule(step));
+        return undefined;
+    }
+    const out = [];
+    v.forEach((x, i) => {
+        if (typeof x === "string") {
+            out.push(x);
+            index?.push(i);
+        }
+        else {
+            if (present(x))
+                L.add([...ptr, i], "dropped", rule(step));
+            if (blank) {
+                out.push("");
+                index?.push(i);
+            }
+        }
+    });
+    return out;
+}
+/** Reports each key of `src` that is not in `known` and has a value other than `null`, at `ptr/<key>`. */
+function reportOthers(L, src, known, ptr, step) {
+    for (const k of Object.keys(src))
+        if (!known.includes(k) && present(src[k]))
+            L.add([...ptr, k], "dropped", rule(step));
+}
+const hasLang = (s) => typeof s === "string" && fold(s).includes("{{lang}}");
+// ---------------------------------------------------------------------------------------------------------------
+/** V4 to V3 with 3.1's keys (references/v3-export.md). Never throws on a bad input. */
+export function exportV3(input) {
+    // Step 1: the depth first, without recursion, then the spec.
+    if (tooDeep(input))
+        return refuse(input, TOO_DEEP);
+    if (!isObject(input) || get(input, "spec") !== "chara_card_v4" || !isObject(get(input, "data"))) {
+        return refuse(input, "not a V4 card");
+    }
+    const L = new Losses();
+    const D = input.data;
+    const data = {};
+    // Step 2: the frame, and the keys of `data` that no step reads.
+    for (const k of Object.keys(input))
+        if (k !== "spec" && k !== "spec_version" && k !== "data")
+            L.add([k], "dropped", rule(2));
+    if (hasKey(D, "creator_notes_multilingual"))
+        L.add(["data", "creator_notes_multilingual"], "dropped", rule(2));
+    for (const k of Object.keys(D))
+        if (!READ_KEYS.has(k))
+            setKey(data, k, clone(D[k]));
+    const tags = step3(L, D, data);
+    const ext = step4(L, D);
+    step5(L, D, ext);
+    const userPov = step6(L, D, ext);
+    step7(L, D, ext);
+    const rating = step8(L, D, ext);
+    data.tags = step9(L, tags, rating, userPov);
+    step10(L, D, ext, data);
+    step11to13(L, D, data);
+    for (const k of NO_PLACE)
+        if (present(get(D, k)))
+            L.add(["data", k], "dropped", rule(14));
+    data.extensions = ext;
+    const out = { spec: "chara_card_v3", spec_version: needs31(data) ? "3.1" : "3.0", data };
+    return { card: out, losses: L.sorted() };
+}
+// Step 3 -------------------------------------------------------------------------------------------------------
+/** Fills the copied fields. Returns the tags with the input index of each (step 9 reports by it). */
+function step3(L, D, data) {
+    for (const k of COPIED_TEXT)
+        data[k] = readStr(L, get(D, k), ["data", k], 3) ?? "";
+    const idx = [];
+    const tags = readStrList(L, get(D, "tags"), ["data", "tags"], 3, false, idx) ?? [];
+    for (const k of GREETINGS)
+        data[k] = readStrList(L, get(D, k), ["data", k], 3, true) ?? [];
+    const nick = readStr(L, get(D, "nickname"), ["data", "nickname"], 3);
+    if (nick !== undefined)
+        data.nickname = nick;
+    const source = readStrList(L, get(D, "source"), ["data", "source"], 3);
+    if (source !== undefined)
+        data.source = source;
+    for (const k of ["creation_date", "modification_date"]) {
+        const n = readNum(L, get(D, k), ["data", k], 3);
+        if (n !== undefined)
+            data[k] = n;
+    }
+    return tags.map((t, k) => ({ t, i: idx[k] }));
+}
+// Step 4 -------------------------------------------------------------------------------------------------------
+function step4(L, D) {
+    const v = get(D, "extensions");
+    let ext = {};
+    if (isObject(v))
+        ext = clone(v);
+    else if (present(v))
+        L.add(["data", "extensions"], "dropped", rule(4));
+    for (const name of RESERVED_EXTENSIONS) {
+        if (hasKey(ext, name)) {
+            delete ext[name];
+            L.add(["data", "extensions", name], "dropped", rule(4));
+        }
+    }
+    return ext;
+}
+// Step 5 -------------------------------------------------------------------------------------------------------
+function step5(L, D, ext) {
+    const out = {};
+    const language = readStr(L, get(D, "language"), ["data", "language"], 5);
+    if (language !== undefined)
+        out.language = language;
+    const locs = readObj(L, get(D, "localizations"), ["data", "localizations"], 5);
+    if (locs !== undefined) {
+        const locales = {};
+        for (const tag of Object.keys(locs)) {
+            const loc = readObj(L, locs[tag], ["data", "localizations", tag], 5);
+            if (loc !== undefined)
+                setKey(locales, tag, cardLocale(L, loc, ["data", "localizations", tag]));
+        }
+        out.locales = locales;
+    }
+    if (Object.keys(out).length > 0)
+        ext.localizations = out;
+}
+function cardLocale(L, src, ptr) {
+    const out = {};
+    for (const k of LOCALE_TEXT) {
+        const s = readStr(L, get(src, k), [...ptr, k], 5);
+        if (s !== undefined)
+            out[k] = s;
+    }
+    for (const k of GREETINGS) {
+        const l = readStrList(L, get(src, k), [...ptr, k], 5, true);
+        if (l !== undefined)
+            out[k] = l;
+    }
+    const nested = (key, strings, numbers = []) => {
+        const o = readObj(L, get(src, key), [...ptr, key], 5);
+        if (o === undefined)
+            return;
+        const w = {};
+        for (const k of strings) {
+            const s = readStr(L, get(o, k), [...ptr, key, k], 5);
+            if (s !== undefined)
+                w[k] = s;
+        }
+        for (const k of numbers) {
+            const n = readNum(L, get(o, k), [...ptr, key, k], 5);
+            if (n !== undefined)
+                w[k] = n;
+        }
+        reportOthers(L, o, [...strings, ...numbers], [...ptr, key], 5);
+        out[key] = w;
+    };
+    nested("user_pov", ["role"]);
+    nested("depth_prompt", ["prompt"]);
+    nested("meta", ["origin", "translator"], ["based_on"]);
+    reportOthers(L, src, [...LOCALE_TEXT, ...GREETINGS, "user_pov", "depth_prompt", "meta"], ptr, 5);
+    return out;
+}
+// Step 6 -------------------------------------------------------------------------------------------------------
+/** Returns the `user_pov` as written (its genders as written), or undefined when none was written. */
+function step6(L, D, ext) {
+    let userPov;
+    const nar = readObj(L, get(D, "narration"), ["data", "narration"], 6);
+    if (nar !== undefined) {
+        const w = {};
+        for (const k of ["person", "tense"]) {
+            const s = readStr(L, get(nar, k), ["data", "narration", k], 6);
+            if (s !== undefined)
+                w[k] = s;
+        }
+        reportOthers(L, nar, ["person", "tense"], ["data", "narration"], 6);
+        ext.narration = w;
+    }
+    const up = readObj(L, get(D, "user_pov"), ["data", "user_pov"], 6);
+    if (up !== undefined) {
+        const w = {};
+        const role = readStr(L, get(up, "role"), ["data", "user_pov", "role"], 6);
+        if (role !== undefined)
+            w.role = role;
+        let genders;
+        const gv = get(up, "genders");
+        if (Array.isArray(gv)) {
+            const list = [];
+            gv.forEach((g, i) => {
+                if (g === "female" || g === "male" || g === "nonbinary")
+                    list.push(g);
+                else if (present(g))
+                    L.add(["data", "user_pov", "genders", i], "dropped", rule(6));
+            });
+            w.genders = genders = list;
+        }
+        else if (present(gv))
+            L.add(["data", "user_pov", "genders"], "dropped", rule(6));
+        reportOthers(L, up, ["role", "genders"], ["data", "user_pov"], 6);
+        ext.user_pov = w;
+        userPov = { genders };
+    }
+    const lic = get(D, "license");
+    if (isObject(lic)) {
+        if (typeof lic.id === "string") {
+            const w = { id: lic.id };
+            const url = readStr(L, get(lic, "url"), ["data", "license", "url"], 6);
+            if (url !== undefined)
+                w.url = url;
+            reportOthers(L, lic, ["id", "url"], ["data", "license"], 6);
+            ext.license = w;
+        }
+        else
+            L.add(["data", "license"], "dropped", rule(6));
+    }
+    else if (present(lic))
+        L.add(["data", "license"], "dropped", rule(6));
+    const t = readNum(L, get(D, "talkativeness"), ["data", "talkativeness"], 6);
+    if (t !== undefined) {
+        const c = (t < 0 ? 0 : t > 1 ? 1 : t) + 0; // + 0: -0 is written 0 (R17)
+        if (c !== t)
+            L.add(["data", "talkativeness"], "changed", rule(6));
+        ext.talkativeness = c;
+    }
+    return userPov;
+}
+// Step 7 -------------------------------------------------------------------------------------------------------
+function step7(L, D, ext) {
+    const dp = readObj(L, get(D, "depth_prompt"), ["data", "depth_prompt"], 7);
+    if (dp === undefined)
+        return;
+    const p = ["data", "depth_prompt"];
+    const prompt = readStr(L, get(dp, "prompt"), [...p, "prompt"], 7) ?? "";
+    let depth = readNum(L, get(dp, "depth"), [...p, "depth"], 7);
+    depth = depth === undefined ? 4 : depth < 0 ? 0 : Math.floor(depth) + 0; // + 0: -0 is written 0 (R17)
+    const rv = get(dp, "role");
+    let role = "system";
+    if (rv === "system" || rv === "user" || rv === "assistant")
+        role = rv;
+    else if (present(rv))
+        L.add([...p, "role"], "dropped", rule(7));
+    reportOthers(L, dp, ["prompt", "depth", "role"], p, 7);
+    ext.depth_prompt = { prompt, depth, role };
+}
+// Step 8 -------------------------------------------------------------------------------------------------------
+const RATINGS = ["general", "mature", "adult"];
+const isRating = (r) => typeof r === "string" && RATINGS.includes(r);
+/**
+ * Writes the rating a V4 reader reads (V4 §5.4, §7.8; ruling R20): the highest of the card's own rating and every
+ * asset's, those Step 10 skips included. One that differs from the card's own is reported `changed`.
+ */
+function step8(L, D, ext) {
+    const r = get(D, "rating");
+    let written;
+    if (isRating(r))
+        written = r;
+    else if (present(r))
+        L.add(["data", "rating"], "dropped", rule(8));
+    if (Array.isArray(D.assets)) {
+        for (const a of D.assets) {
+            if (isObject(a) && isRating(a.rating) && (written === undefined || RATINGS.indexOf(a.rating) > RATINGS.indexOf(written))) {
+                written = a.rating;
+            }
+        }
+    }
+    if (written === undefined)
+        return undefined;
+    if (written !== r)
+        L.add(["data", "rating"], "changed", rule(8));
+    ext.rating = written;
+    return written;
+}
+// Step 9 -------------------------------------------------------------------------------------------------------
+function step9(L, tags, rating, userPov) {
+    let items = tags;
+    const remove = (pred) => {
+        items = items.filter(x => {
+            if (!pred(x.t))
+                return true;
+            L.add(["data", "tags", x.i], "dropped", rule(9));
+            return false;
+        });
+    };
+    // a. nsfw
+    if (rating === "adult") {
+        if (!items.some(x => same(x.t, "nsfw")))
+            items = [...items, { t: "nsfw", i: -1 }];
+    }
+    else if (rating === "general" || rating === "mature") {
+        remove(t => same(t, "nsfw"));
+    }
+    // b. point of view
+    if (userPov !== undefined) {
+        const g = userPov.genders;
+        const wanted = [];
+        if (g?.includes("female"))
+            wanted.push("female pov");
+        if (g?.includes("male"))
+            wanted.push("male pov");
+        if (g !== undefined && g.length === 0)
+            wanted.push("any pov");
+        const names = ["female pov", "male pov", "any pov"];
+        remove(t => names.some(n => same(t, n)) && !wanted.some(n => same(t, n)));
+        for (const w of wanted)
+            if (!items.some(x => same(x.t, w)))
+                items = [...items, { t: w, i: -1 }];
+    }
+    return items.map(x => x.t);
+}
+function step10(L, D, ext, data) {
+    const av = get(D, "assets");
+    if (!Array.isArray(av)) {
+        if (present(av))
+            L.add(["data", "assets"], "dropped", rule(10));
+        return;
+    }
+    const list = [];
+    av.forEach((a, i) => {
+        if (!isObject(a)) {
+            if (present(a))
+                L.add(["data", "assets", i], "dropped", rule(10));
+            return;
+        }
+        const p = ["data", "assets", i];
+        const [type, uri, name, ex] = ["type", "uri", "name", "ext"].map(k => get(a, k));
+        if (typeof type !== "string" || typeof uri !== "string" || typeof name !== "string" || typeof ex !== "string") {
+            L.add(p, "dropped", rule(10));
+            return;
+        }
+        const o = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex };
+        const lang = readStr(L, get(a, "lang"), [...p, "lang"], 10);
+        if (lang !== undefined)
+            o.lang = lang;
+        const vo = readStr(L, get(a, "variant_of"), [...p, "variant_of"], 10);
+        if (vo !== undefined)
+            o.variant_of = vo;
+        reportOthers(L, a, ["type", "uri", "name", "ext", "lang", "variant_of"], p, 10);
+        list.push(o);
+    });
+    // The main icon (R10).
+    const icons = list.filter(a => a.type === "icon");
+    if (icons.length >= 2) {
+        const isVariant = (a) => a.lang !== undefined && a.variant_of !== undefined;
+        const mains = icons.filter(a => !isVariant(a));
+        const main = mains[0];
+        if (mains.length === 1 && main !== undefined && main.name !== "main" && !icons.some(a => a !== main && a.name === "main")) {
+            const old = main.name;
+            main.name = "main";
+            L.add(["data", "assets", main.i, "name"], "changed", rule(10));
+            for (const a of icons) {
+                if (isVariant(a) && a.variant_of === old) {
+                    a.variant_of = "main";
+                    L.add(["data", "assets", a.i, "variant_of"], "changed", rule(10));
+                }
+            }
+        }
+    }
+    // asset_info: the first asset of a (type, name) pair claims it.
+    const info = [];
+    const seen = new Set();
+    for (const a of list) {
+        const pair = JSON.stringify([a.type, a.name]);
+        const claims = !seen.has(pair);
+        seen.add(pair);
+        if (a.lang === undefined && a.variant_of === undefined)
+            continue;
+        if (claims) {
+            const item = { type: a.type, name: a.name };
+            if (a.lang !== undefined)
+                item.lang = a.lang;
+            if (a.variant_of !== undefined)
+                item.variant_of = a.variant_of;
+            info.push(item);
+        }
+        else {
+            if (a.lang !== undefined)
+                L.add(["data", "assets", a.i, "lang"], "dropped", rule(10));
+            if (a.variant_of !== undefined)
+                L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
+        }
+    }
+    if (info.length > 0)
+        ext.asset_info = info;
+    data.assets = list.map(a => ({ type: a.type, uri: a.uri, name: a.name, ext: a.ext }));
+}
+// Steps 11 to 13 -----------------------------------------------------------------------------------------------
+function step11to13(L, D, data) {
+    const B = ["data", "character_book"];
+    const book = readObj(L, get(D, "character_book"), B, 11);
+    if (book === undefined)
+        return;
+    const out = {};
+    for (const k of ["name", "description"]) {
+        const s = readStr(L, get(book, k), [...B, k], 11);
+        if (s !== undefined)
+            out[k] = s;
+    }
+    for (const k of ["scan_depth", "token_budget"]) {
+        const n = readNum(L, get(book, k), [...B, k], 11);
+        if (n !== undefined)
+            out[k] = n;
+    }
+    const rs = readBool(L, get(book, "recursive_scanning"), [...B, "recursive_scanning"], 11);
+    if (rs !== undefined)
+        out.recursive_scanning = rs;
+    const ev = get(book, "extensions");
+    out.extensions = isObject(ev) ? clone(ev) : {};
+    if (!isObject(ev) && present(ev))
+        L.add([...B, "extensions"], "dropped", rule(11));
+    const entries = [];
+    const raw = get(book, "entries");
+    if (Array.isArray(raw)) {
+        raw.forEach((e, i) => {
+            if (isObject(e))
+                entries.push(entry(L, e, [...B, "entries", i]));
+            else if (present(e))
+                L.add([...B, "entries", i], "dropped", rule(11));
+        });
+    }
+    else if (present(raw))
+        L.add([...B, "entries"], "dropped", rule(11));
+    out.entries = entries;
+    if (present(get(book, "localizations")))
+        L.add([...B, "localizations"], "dropped", rule(11));
+    reportOthers(L, book, ["name", "description", "scan_depth", "token_budget", "recursive_scanning", "extensions",
+        "entries", "localizations"], B, 11);
+    data.character_book = out;
+}
+function entry(L, src, E) {
+    const out = {};
+    out.keys = readStrList(L, get(src, "keys"), [...E, "keys"], 12) ?? [];
+    out.content = readStr(L, get(src, "content"), [...E, "content"], 12) ?? "";
+    out.use_regex = readBool(L, get(src, "use_regex"), [...E, "use_regex"], 12) ?? false;
+    out.enabled = readBool(L, get(src, "enabled"), [...E, "enabled"], 12) ?? true;
+    out.insertion_order = readNum(L, get(src, "insertion_order"), [...E, "insertion_order"], 12) ?? 0;
+    const ev = get(src, "extensions");
+    const ext = isObject(ev) ? clone(ev) : {};
+    if (!isObject(ev) && present(ev))
+        L.add([...E, "extensions"], "dropped", rule(12));
+    if (hasKey(ext, "localizations")) {
+        delete ext.localizations;
+        L.add([...E, "extensions", "localizations"], "dropped", rule(12));
+    }
+    out.extensions = ext;
+    const id = get(src, "id");
+    if (typeof id === "string" || isNum(id))
+        out.id = id;
+    else if (present(id))
+        L.add([...E, "id"], "dropped", rule(12));
+    for (const k of ["name", "comment"]) {
+        const s = readStr(L, get(src, k), [...E, k], 12);
+        if (s !== undefined)
+            out[k] = s;
+    }
+    for (const k of ["case_sensitive", "constant"]) {
+        const b = readBool(L, get(src, k), [...E, k], 12);
+        if (b !== undefined)
+            out[k] = b;
+    }
+    const pr = readNum(L, get(src, "priority"), [...E, "priority"], 12);
+    if (pr !== undefined)
+        out.priority = pr;
+    reportOthers(L, src, ["keys", "content", "use_regex", "enabled", "insertion_order", "extensions", "id", "name",
+        "comment", "case_sensitive", "constant", "priority", "localizations"], E, 12);
+    // Step 13
+    const locs = readObj(L, get(src, "localizations"), [...E, "localizations"], 13);
+    if (locs !== undefined) {
+        const w = {};
+        for (const tag of Object.keys(locs)) {
+            const P = [...E, "localizations", tag];
+            const loc = readObj(L, locs[tag], P, 13);
+            if (loc === undefined)
+                continue;
+            const lo = {};
+            const keys = readStrList(L, get(loc, "keys"), [...P, "keys"], 13);
+            if (keys !== undefined)
+                lo.keys = keys;
+            for (const k of ["content", "name", "comment"]) {
+                const s = readStr(L, get(loc, k), [...P, k], 13);
+                if (s !== undefined)
+                    lo[k] = s;
+            }
+            reportOthers(L, loc, ["keys", "content", "name", "comment"], P, 13);
+            setKey(w, tag, lo);
+        }
+        ext.localizations = w;
+    }
+    return out;
+}
+// Step 15 ------------------------------------------------------------------------------------------------------
+/** Whether the card as written needs 3.1: a 3.1 key, or the `{{lang}}` macro in a macro text. */
+function needs31(data) {
+    const ext = data.extensions;
+    if (["localizations", "asset_info", "narration", "user_pov", "rating", "license"].some(k => hasKey(ext, k)))
+        return true;
+    const texts = ["description", "personality", "scenario", "mes_example", "system_prompt", "post_history_instructions",
+        "first_mes"];
+    const dp = get(ext, "depth_prompt");
+    if (isObject(dp) && hasLang(dp.prompt))
+        return true;
+    if (texts.some(k => hasLang(data[k])))
+        return true;
+    if (GREETINGS.some(k => data[k].some(hasLang)))
+        return true;
+    const loc = get(ext, "localizations");
+    if (isObject(loc) && isObject(loc.locales)) {
+        for (const l of Object.values(loc.locales)) {
+            if (!isObject(l))
+                continue;
+            if (texts.some(k => hasLang(l[k])))
+                return true;
+            if (GREETINGS.some(k => Array.isArray(l[k]) && l[k].some(hasLang)))
+                return true;
+            if (isObject(l.depth_prompt) && hasLang(l.depth_prompt.prompt))
+                return true;
+        }
+    }
+    const book = data.character_book;
+    if (isObject(book)) {
+        for (const e of book.entries) {
+            if (hasLang(e.content))
+                return true;
+            if (hasKey(e.extensions, "localizations"))
+                return true;
+        }
+    }
+    return false;
+}

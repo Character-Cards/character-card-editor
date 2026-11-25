@@ -1,0 +1,37 @@
+[
+  {
+    "pointer": "/data/assets/0/alt",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/0/credit",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/0/license",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/0/localizations",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/0/rating",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/0/zzz",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/rating",
+    "kind": "changed",
+    "rule": "V3X step 8"
+  }
+]

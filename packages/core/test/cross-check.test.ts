@@ -5,10 +5,12 @@ import { describe, expect, test } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { liftFile, liftJson, readsDirectly, unpack, unpackItems, validate, writeV4, type Json, type JsonObject, type PayloadLocation } from "../src/index.ts";
-import { accepts, apps, detect, read, toV4 } from "./helpers/reference.ts";
+import { liftFile, liftJson, readsDirectly, unpack, unpackItems, v4AsV3, validate, writeCard, writeV4, type Json, type JsonObject, type PayloadLocation } from "../src/index.ts";
+import { accepts, apps, detect, exportV3, read, toV4, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.ts";
+import { assetBytes, observeWrite } from "./helpers/export-files.ts";
 import { makePng } from "./helpers/png.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
+import { firstDiff } from "./helpers/first-diff.ts";
 import { ASPECTS, KNOWN, type Aspect, type Known } from "./cross-check-known.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -97,6 +99,17 @@ function add(input: string, aspect: Aspect, ccedit: () => Json, reference: () =>
 const isCard = (v: Json): boolean => !(typeof v === "object" && v !== null && !Array.isArray(v) && v.card === null);
 
 const clean = (v: unknown): Json => withoutOwn(v as Json);
+/** The `embeded://` paths of a V4 card's assets, each once, in order: the files the export aspect's CHARX gets. */
+function embeddedPaths(doc: JsonObject): string[] {
+  const data = doc.data;
+  const assets = typeof data === "object" && data !== null && !Array.isArray(data) && Array.isArray(data.assets) ? data.assets : [];
+  return [...new Set(assets.flatMap((a) => {
+    const uri = typeof a === "object" && a !== null && !Array.isArray(a) ? a.uri : undefined;
+    return typeof uri === "string" && uri.startsWith("embeded://") ? [uri.slice("embeded://".length)] : [];
+  }))];
+}
+/** A write's observed value with a refusal (ccedit's WriteError, the reference's CardError) as REFUSED. */
+const refusedAs = (v: Json): Json => (typeof v === "object" && v !== null && !Array.isArray(v) && Object.hasOwn(v, "error") ? REFUSED : v);
 
 /** ccedit's info change for a chosen payload whose invalid UTF-8 was replaced (packages/CHOICES.md, "Warnings"). */
 const isUtf8Info = (c: { kind: string; message: string }): boolean => c.kind === "info" && c.message.includes("not valid UTF-8");
@@ -201,32 +214,37 @@ for (const input of INPUTS) {
       }
       return out;
     });
-  }
-}
 
-/** The first place two JSON values differ (`toStrictEqual` semantics on JSON: key order does not matter). */
-function firstDiff(a: unknown, b: unknown, at = ""): { pointer: string; ccedit: unknown; reference: unknown } | null {
-  if (Object.is(a, b)) return null;
-  const here = { pointer: at === "" ? "(root)" : at, ccedit: a, reference: b };
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return here;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      if (i >= a.length || i >= b.length) return { pointer: `${at}/${i}`, ccedit: a[i], reference: b[i] };
-      const d = firstDiff(a[i], b[i], `${at}/${i}`);
-      if (d) return d;
-    }
-    return null;
+    // export: ccedit's V3 export (extras off) against the reference's exportV3, the card and the loss report; and its
+    // PNG and CHARX with both cards (writeCard, target v4+v31) against writePngWithV3 and writeCharxWithV3, as the
+    // reference's reader finds them (helpers/export-files.ts). The PNG's picture is the plain one; the CHARX gets a
+    // file for each `embeded://` asset. A write either side refuses is REFUSED.
+    const paths = embeddedPaths(doc);
+    const files = Object.fromEntries(paths.map((path) => [`embeded://${path}`, assetBytes(path)]));
+    add(input, "export", () => {
+      // Phase 12 Task 1 adds the extras option: this becomes v4AsV3(doc, "card", { extras: false }).
+      let card: Json = REFUSED;
+      let losses: Json = REFUSED;
+      try {
+        const r = v4AsV3(doc, "card");
+        card = clean(r.doc);
+        losses = r.specLosses as unknown as Json;
+      } catch { /* refused: REFUSED on both */ }
+      return {
+        card, losses,
+        png: refusedAs(observeWrite("png", () => writeCard(doc, { assets: {}, image: PICTURE }, "png", { target: "v4+v31" }).bytes)),
+        charx: refusedAs(observeWrite("charx", () => writeCard(doc, { assets: files }, "charx", { target: "v4+v31" }).bytes)),
+      };
+    }, () => {
+      const r = exportV3(doc);
+      return {
+        card: r.error !== undefined ? REFUSED : clean(r.card),
+        losses: r.error !== undefined ? REFUSED : (r.losses as unknown as Json),
+        png: refusedAs(observeWrite("png", () => writePngWithV3(doc as never, PICTURE))),
+        charx: refusedAs(observeWrite("charx", () => writeCharxWithV3(doc as never, paths.map((path) => ({ path, bytes: assetBytes(path) }))))),
+      };
+    });
   }
-  const ao = a as Record<string, unknown>;
-  const bo = b as Record<string, unknown>;
-  const keys = [...new Set([...Object.keys(ao), ...Object.keys(bo)])].sort();
-  for (const k of keys) {
-    const p = `${at}/${k.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-    if (!Object.hasOwn(ao, k) || !Object.hasOwn(bo, k)) return { pointer: p, ccedit: Object.hasOwn(ao, k) ? ao[k] : "(absent)", reference: Object.hasOwn(bo, k) ? bo[k] : "(absent)" };
-    const d = firstDiff(ao[k], bo[k], p);
-    if (d) return d;
-  }
-  return null;
 }
 
 const glob = (pattern: string): RegExp =>

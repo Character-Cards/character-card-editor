@@ -1,0 +1,37 @@
+[
+  {
+    "pointer": "/data/character_book/entries",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/extensions",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/extra",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/name",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/recursive_scanning",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/scan_depth",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  },
+  {
+    "pointer": "/data/character_book/token_budget",
+    "kind": "dropped",
+    "rule": "V3X step 11"
+  }
+]

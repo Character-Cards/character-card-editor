@@ -22,6 +22,8 @@ fixtures/
   write/charx-paths.json            the asset paths a CHARX writer refuses and accepts
   apps/<reader>/<case>/             an app reader case: an application's file, the V3 output and the loss report
   apps/detect.json                  what detectApp returns for a set of inputs
+  export/<case>/                    a V4 to V3 export case: input, the V3 card, loss report and round trip
+  export/files/<case>/              what the PNG and CHARX writers make of a V4 card
 ```
 
 ## Version folders
@@ -234,6 +236,64 @@ passed as JSON text; or `json`, a parsed JSON value (never a string, which would
 `"st-world-info"`, `"agnai"`, `"byaf"` or `null`, and `why` says why. The checker tests the table's shape, that each
 file exists under `apps/`, and that no input repeats; each library runs the rows.
 
+## Export cases
+
+An export case is the oracle for [references/v3-export.md](../references/v3-export.md): every reference library's
+`exportV3` must give exactly its card and its loss report. It lives in `export/<case>/` and has these files:
+
+- `input.json`: a V4 card. It validates against the V4 schema, unless the case has `input-tolerated.md`, which says
+  why not (a field of the wrong type, a removed form, a refused input). A tolerated input is not validated. The text
+  is parsed and never written back, so it may hold what only the text can show (`3.0` for `3`).
+- `expected.json`: the V3 card (`spec_version` `3.0` or `3.1`, validated against its schema), or, for an input that
+  Step 1 refuses, `{"error": "not a V4 card"}` or `{"error": "nested deeper than 1000 levels"}`. The checker verifies
+  that the input is refused for that reason, that `losses.json` is `[]`, and that `input-tolerated.md` is there.
+  Each `expected.json` was derived by hand from the reference's steps, never copied from a library's output.
+  Cases are compared as JSON values: key order is not pinned.
+- `losses.json`: the loss report, in the format of [conversion cases](#conversion-cases) with these differences: the
+  `kind` is `dropped` or `changed`, the `rule` is `V3X step N`, no item is repeated, and every `pointer` resolves in
+  `input.json`.
+- `README.md`: what the case tests, and the steps applied, in order, as `V3X step N`.
+- `roundtrip.json` (optional): the V4 card that the core's `toV4(expected.json)` gives. It is there when that is not
+  the input less its losses (rules 1 and 2 of [the round trip](../references/v3-export.md#the-round-trip)): when a
+  documented difference applies (a tag added for `adult`, an entry id, a decorator run, a `depth_prompt` default, a
+  clamped `talkativeness`, the legacy `x-risu-asset`, a `<BOT>` placeholder, SillyTavern's entry settings, the label),
+  and when the input is not a valid V4 card and the reader fills or drops what it does not read (a missing required
+  field, a `null` item). It is a valid V4 card. Without it, the test compares `toV4(expected.json)` with `input.json`
+  less the losses, and `spec_version` `4.0`: the cases that show no difference leave it out.
+
+The cases cover each step, each row of the reference's Losses table, both branches of the `nsfw` tag (a rating
+`general` or `mature` and none), the rating that an asset raises (including an asset that Step 10 skips), unknown `data` keys, the
+`talkativeness` clamp, `creator_notes_multilingual`, entry ids that are the same as text, `{{lang}}` and the asset
+`lang` and `variant_of` cases.
+
+### Container cases
+
+`export/files/<case>/` has `input.json` (a V4 card), `expect.json` and `README.md`. Byte-exact files are not pinned: the
+writers' bytes are not promised the same across languages. `expect.json` describes what a reader finds:
+
+```json
+{"kind": "png", "exported": "full",
+ "chunks": [{"keyword": "ccv4", "card": "input"}, {"keyword": "ccv3", "card": "exported"}]}
+
+{"kind": "charx", "exported": "full", "assets": ["assets/icon/images/main.png"],
+ "files": [{"name": "card_v4.json", "card": "input"}, {"name": "card.json", "card": "exported"},
+           {"name": "assets/icon/images/main.png"}]}
+
+{"kind": "png", "error": "CardError"}                          {"kind": "charx", "assets": ["card.json"], "error": "CardError"}
+```
+
+- `exported` names the export case whose `input.json` is this case's `input.json`; `card: "exported"` means that
+  case's `expected.json`, and `card: "input"` the input itself.
+- A PNG case may also give `picture`, the chunks of the picture handed to the writer, as `{"type", "keyword"?}` (`tEXt`,
+  `zTXt`, `iTXt` with a keyword, or another chunk type), and `kept`, the chunks of it that stay, in order. The writer
+  removes a `tEXt`, `zTXt` or `iTXt` chunk with the keyword `chara`, `ccv3` or `ccv4`, or starting `chara-ext-asset_`,
+  keeps every other chunk in its place, and writes `ccv4` then `ccv3` before `IEND`. The checker recomputes `kept`, and
+  needs a chunk that goes and one that stays.
+- A PNG has the chunks `ccv4`, then `ccv3`, in this order, and never `chara`. A CHARX has `card_v4.json`, `card.json`,
+  then one file for each of `assets` (the `path` list given to the writer) in the order given.
+- A refusal is a `CardError` and names why: an input that Step 1 refuses, or an asset path the core's CHARX rules
+  refuse. The checker verifies that something in the case is refused.
+
 ## Write cases
 
 `write/charx-paths.json` is a table for the CHARX writer, `[{"path": ..., "refused": true|false}, ...]`. See
@@ -242,7 +302,7 @@ file exists under `apps/`, and that no input repeats; each library runs the rows
 
 ## Adding a case
 
-1. Pick the folder for the case (`valid/`, `invalid/`, `convert/`, `containers/`, `apps/` or `write/`) and add the files
+1. Pick the folder for the case (`valid/`, `invalid/`, `convert/`, `containers/`, `apps/`, `export/` or `write/`) and add the files
    described above.
 2. Install the development requirements once: `pip install -r requirements-dev.txt`.
 3. Rebuild the container files and BYAF archives if you changed a recipe:

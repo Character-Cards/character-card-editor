@@ -1,0 +1,34 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [
+      "a",
+      "b"
+    ],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [
+      "x",
+      "",
+      "",
+      "y"
+    ],
+    "group_only_greetings": [
+      ""
+    ],
+    "creator_notes": "",
+    "extensions": {},
+    "source": [
+      "s"
+    ]
+  }
+}

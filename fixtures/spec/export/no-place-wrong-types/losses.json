@@ -1,0 +1,37 @@
+[
+  {
+    "pointer": "/data/appearance",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/characters_adult",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/content_warnings",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/picture_prompt",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/scripts",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/variables",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  },
+  {
+    "pointer": "/data/voice",
+    "kind": "dropped",
+    "rule": "V3X step 14"
+  }
+]

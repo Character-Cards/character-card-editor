@@ -1,0 +1,52 @@
+[
+  {
+    "pointer": "/data/alternate_greetings",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/creation_date",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/creator",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/creator_notes",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/group_only_greetings",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/modification_date",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/name",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/nickname",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/source",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  },
+  {
+    "pointer": "/data/tags",
+    "kind": "dropped",
+    "rule": "V3X step 3"
+  }
+]

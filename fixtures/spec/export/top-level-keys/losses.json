@@ -1,0 +1,12 @@
+[
+  {
+    "pointer": "/extra",
+    "kind": "dropped",
+    "rule": "V3X step 2"
+  },
+  {
+    "pointer": "/x_app",
+    "kind": "dropped",
+    "rule": "V3X step 2"
+  }
+]

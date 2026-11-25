@@ -1,0 +1,14 @@
+{
+  "kind": "png",
+  "exported": "full",
+  "chunks": [
+    {
+      "keyword": "ccv4",
+      "card": "input"
+    },
+    {
+      "keyword": "ccv3",
+      "card": "exported"
+    }
+  ]
+}

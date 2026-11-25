@@ -1,0 +1,7 @@
+{
+  "kind": "charx",
+  "assets": [
+    "card.json"
+  ],
+  "error": "CardError"
+}
