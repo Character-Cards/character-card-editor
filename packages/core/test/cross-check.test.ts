@@ -7,10 +7,12 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { liftFile, liftJson, unpack, unpackItems, validate, writeV4, type Json, type PayloadLocation } from "../src/index.ts";
 import { accepts, apps, detect, read, toV4 } from "./helpers/reference.ts";
+import { makePng } from "./helpers/png.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { ASPECTS, KNOWN, type Aspect, type Known } from "./cross-check-known.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const PICTURE = makePng();
 const decoder = new TextDecoder("utf-8"); // replaces invalid UTF-8 and removes one byte order mark
 
 function walk(dir: string): string[] {
@@ -34,14 +36,8 @@ const INPUTS: string[] = [
   ...walk("fixtures/world-info"),
 ].filter((f) => !NOT_INPUT.test(f));
 
-/** f's value, or `refused` (`{ refused: true }` by default) when it throws. */
-const attempt = (f: () => Json, refused: Json = { refused: true }): Json => {
-  try {
-    return f();
-  } catch {
-    return refused;
-  }
-};
+/** A side's value when it refuses: ccedit throws (ReadError, WriteError), the reference returns `{ error }`. */
+const REFUSED: Json = { refused: true };
 
 /** A payload location's last part, the reference's `source`: "json", the chunk keyword or the CHARX file name. */
 function sourceOf(location: PayloadLocation): string {
@@ -54,10 +50,51 @@ function sourceOf(location: PayloadLocation): string {
   }
 }
 
-interface Pair { input: string; aspect: Aspect; ccedit: Json; reference: Json }
+/**
+ * Whether a fixture's expectation is a refusal: an invalid card or book, a container that `reads: null`, or an app
+ * case whose expected.json is `{ "error": ... }`.
+ */
+function expectsRefusal(input: string): boolean {
+  if (input.startsWith("fixtures/spec/invalid/")) return true;
+  const container = /^fixtures\/spec\/containers\/([^/]+?)\.[^./]+$/.exec(input);
+  if (container) {
+    try {
+      return (JSON.parse(readFileSync(join(ROOT, `fixtures/spec/containers/${container[1]}.expect.json`), "utf8")) as { reads?: unknown }).reads === null;
+    } catch {
+      return false;
+    }
+  }
+  if (input.startsWith("fixtures/spec/apps/") && input.endsWith("/input.json")) {
+    try {
+      const expected = JSON.parse(readFileSync(join(ROOT, input.replace(/input\.json$/, "expected.json")), "utf8")) as Record<string, unknown>;
+      return Object.hasOwn(expected, "error");
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * One input and aspect. `bothRefused`: ccedit threw and the reference refused too (for `read`, found no card). Both
+ * refusing counts as agreeing only when `refusalExpected`: the reference's refusal is its `{ error }` result, or the
+ * fixture expects a refusal. A throw from ccedit's writeV4 is never expected.
+ */
+interface Pair { input: string; aspect: Aspect; ccedit: Json; reference: Json; bothRefused: boolean; refusalExpected: boolean }
 const pairs: Pair[] = [];
-const add = (input: string, aspect: Aspect, ccedit: () => Json, reference: () => Json) =>
-  pairs.push({ input, aspect, ccedit: attempt(ccedit), reference: attempt(reference) });
+/** `cceditRefused` is ccedit's value when it throws ({ card: null } for read, so a refusal reads as no card). */
+function add(input: string, aspect: Aspect, ccedit: () => Json, reference: () => Json, cceditRefused: Json = REFUSED): void {
+  let c: Json;
+  let cRefused = false;
+  try { c = ccedit(); } catch { c = cceditRefused; cRefused = true; }
+  let r: Json;
+  try { r = reference(); } catch { r = { threw: true }; }
+  // For read, the reference refuses by finding no card; elsewhere by its `{ error }` result (mapped to REFUSED).
+  const rRefused = aspect === "read" ? isCard(r) === false : firstDiff(r, REFUSED) === null;
+  const refusalExpected = aspect === "write" ? false : aspect === "read" ? expectsRefusal(input) : rRefused || expectsRefusal(input);
+  pairs.push({ input, aspect, ccedit: c, reference: r, bothRefused: cRefused && rRefused, refusalExpected });
+}
+const isCard = (v: Json): boolean => !(typeof v === "object" && v !== null && !Array.isArray(v) && v.card === null);
 
 const clean = (v: unknown): Json => withoutOwn(v as Json);
 
@@ -71,17 +108,17 @@ for (const input of INPUTS) {
 
   // read: both find a card or neither; the same source and the same card (as the file holds it, before lifting). A
   // file ccedit refuses (ReadError) is one with no card.
-  add(input, "read", () => attempt(() => {
+  add(input, "read", () => {
     const items = unpackItems(bytes);
     if (items.length !== 1) return { items: items.length };
     const lifted = liftFile(bytes, name, { extras: false });
     if (lifted.kind !== "card") return { card: null };
     const chosen = items[0]!.chosen;
     return { source: sourceOf(chosen.location), card: chosen.json as Json };
-  }, { card: null }), () => {
+  }, () => {
     const r = read(bytes);
     return r.card === null ? { card: null } : { source: r.source, card: r.card as Json };
-  });
+  }, { card: null });
 
   const app = /(^|\/)(st-world-info|world-info)\//.test(input) ? "st-world-info" : /\/agnai\//.test(input) ? "agnai" : null;
   if (app !== null) {
@@ -96,9 +133,9 @@ for (const input of INPUTS) {
     // book from `fileName` only when the case gives a name.
     add(input, "apps", () => clean(liftJson(unpack(bytes).chosen.json, { extras: false, ...(fileName === undefined ? {} : { fileName }) }).doc), () => {
       const r = app === "agnai" ? apps.readAgnai(bytes) : apps.readWorldInfo(bytes, refName as { name?: string });
-      if (r.error !== undefined) return { refused: true };
+      if (r.error !== undefined) return REFUSED;
       const v4 = toV4(r.card);
-      return v4.error !== undefined ? { refused: true } : (v4.card as Json);
+      return v4.error !== undefined ? REFUSED : (v4.card as Json);
     });
     continue;
   }
@@ -110,11 +147,11 @@ for (const input of INPUTS) {
   // convert and losses: the spec's base path against toV4.
   add(input, "convert", () => clean(liftJson(parsed, { extras: false }).doc), () => {
     const r = toV4(parsed);
-    return r.error !== undefined ? { refused: true } : (r.card as Json);
+    return r.error !== undefined ? REFUSED : (r.card as Json);
   });
   add(input, "losses", () => liftJson(parsed, { extras: false }).report.specLosses as unknown as Json, () => {
     const r = toV4(parsed);
-    return r.error !== undefined ? { refused: true } : (r.losses as unknown as Json);
+    return r.error !== undefined ? REFUSED : (r.losses as unknown as Json);
   });
 
   // validity: a V4 document has a schema error in ccedit exactly when the reference does not accept it.
@@ -125,26 +162,27 @@ for (const input of INPUTS) {
   }
 
   // write: each converted V4 card written as JSON, PNG and CHARX reads back in the reference as the card written;
-  // a PNG has at most one chunk of each keyword.
+  // a PNG has at most one chunk of each keyword. A throw from writeV4 refuses the pair on both sides, which is never
+  // expected, so it is a difference.
   let lifted: ReturnType<typeof liftJson> | undefined;
   try { lifted = liftJson(parsed, { extras: false }); } catch { lifted = undefined; }
   if (lifted?.kind === "card") {
     const doc = lifted.doc;
-    const written = (format: "json" | "png" | "charx") => writeV4(doc, { assets: {} }, format);
+    // PNG output needs a picture: a plain one, with no chunks of its own.
+    const written = (format: "json" | "png" | "charx") => writeV4(doc, { assets: {}, image: PICTURE }, format);
     add(input, "write", () => {
       const out: { [k: string]: Json } = {};
-      for (const format of ["json", "png", "charx"] as const) out[format] = attempt(() => ({ card: clean(written(format).doc), repeatedChunks: [] }));
+      for (const format of ["json", "png", "charx"] as const) out[format] = { card: clean(written(format).doc), repeatedChunks: [] };
       return out;
     }, () => {
       const out: { [k: string]: Json } = {};
       for (const format of ["json", "png", "charx"] as const) {
-        out[format] = attempt(() => {
-          const bytesOut = written(format).bytes;
-          const r = read(bytesOut);
-          const keywords = format === "png" ? detect(bytesOut).cards.map((c) => c.source) : [];
-          const repeated = [...new Set(keywords.filter((k, i) => keywords.indexOf(k) !== i))];
-          return { card: r.card === null ? null : clean(r.card), repeatedChunks: repeated };
-        });
+        let bytesOut: Uint8Array;
+        try { bytesOut = written(format).bytes; } catch { return REFUSED; }
+        const r = read(bytesOut);
+        const keywords = format === "png" ? detect(bytesOut).cards.map((c) => c.source) : [];
+        const repeated = [...new Set(keywords.filter((k, i) => keywords.indexOf(k) !== i))];
+        out[format] = { card: r.card === null ? null : clean(r.card), repeatedChunks: repeated };
       }
       return out;
     });
@@ -185,16 +223,36 @@ const show = (v: unknown): string => {
   return s === undefined ? String(v) : s.length > 300 ? `${s.slice(0, 300)}…` : s;
 };
 
+/** The pointer a both-refused pair reports, in a failure and in a known entry. */
+const BOTH_REFUSED = "(both refused)";
+function differenceOf(p: Pair): { pointer: string; ccedit: unknown; reference: unknown } | null {
+  if (p.bothRefused) return p.refusalExpected ? null : { pointer: BOTH_REFUSED, ccedit: p.ccedit, reference: p.reference };
+  return firstDiff(p.ccedit, p.reference);
+}
+const pointersOf = (k: Known): string[] => (Array.isArray(k.pointer) ? k.pointer : [k.pointer]);
+
 describe("cross-check against the character-card-specs reference library", () => {
+  // The test's name carries the count of pairs where both sides refused, per aspect (shown with --reporter=verbose).
+  const refusals: Record<string, { both: number; unexpected: number }> = {};
+  for (const p of pairs.filter((q) => q.bothRefused)) {
+    const c = (refusals[p.aspect] ??= { both: 0, unexpected: 0 });
+    c.both++;
+    if (!p.refusalExpected) c.unexpected++;
+  }
+  test(`both sides refused, per aspect: ${JSON.stringify(refusals)}`, () => {
+    for (const c of Object.values(refusals)) expect(c.unexpected).toBeLessThanOrEqual(c.both);
+  });
   test("every aspect is checked on some input", () => {
     for (const aspect of ASPECTS) expect(pairs.some((p) => p.aspect === aspect), aspect).toBe(true);
   });
   test.each(pairs.map((p) => [`${p.input} [${p.aspect}]`, p] as const))("%s", (_, p) => {
-    const diff = firstDiff(p.ccedit, p.reference);
+    const diff = differenceOf(p);
     const known = knownFor(p);
     if (known && !diff) throw new Error(`${p.input} [${p.aspect}] is listed as a known difference (${known.row}: ${known.reason}) but no longer differs; remove the entry`);
-    if (diff && !known) {
-      throw new Error(`${p.input} [${p.aspect}] differs from the reference at ${diff.pointer}: ccedit ${show(diff.ccedit)}, reference ${show(diff.reference)}`);
+    const found = diff ? `${diff.pointer}: ccedit ${show(diff.ccedit)}, reference ${show(diff.reference)}` : "";
+    if (diff && !known) throw new Error(`${p.input} [${p.aspect}] differs from the reference at ${found}`);
+    if (diff && known && !pointersOf(known).includes(diff.pointer)) {
+      throw new Error(`${p.input} [${p.aspect}] is listed (${known.row}) at ${pointersOf(known).join(", ")} but first differs at ${found}`);
     }
   });
   test("every known difference names an input and aspect that exist", () => {
