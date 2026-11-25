@@ -71,5 +71,5 @@ test("a remote avatar: the report says it wasn't downloaded, and the output keep
   expect(r.code).toBe(0);
   expect(await readFile(report, "utf8")).toContain("The character's picture (https://example.invalid/ash.png) was not downloaded (ccedit makes no network requests)");
   const doc = JSON.parse(await readFile(join(w.outDir, "character-boostyle.v4.json"), "utf8")) as JsonObject;
-  expect((((doc.data as JsonObject).extensions as JsonObject).agnai as JsonObject).avatar).toBe("https://example.invalid/ash.png");
+  expect(((((doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject).original as JsonObject)["/avatar"]).toBe("https://example.invalid/ash.png");
 });

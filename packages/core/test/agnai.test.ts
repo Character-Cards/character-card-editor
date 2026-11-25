@@ -1,3 +1,6 @@
+// Agnai's own files (phase 7 §3). A native character is read as the reference's app reader reads it
+// (character-card-specs references/app-readers.md, AGNAI steps 1–12); fixtures/spec/apps/agnai is run case by case in
+// spec-apps.test.ts. The textgen export and the memory book file are formats the reference does not read.
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
@@ -20,6 +23,8 @@ const keptOf = (o: JsonObject) => (((extOf(o).ccedit as JsonObject | undefined)?
 const PNG = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4kGAAAAOUAXG43JsVAAAAAElFTkSuQmCC");
 const ATTRS = { species: ["fox", "spirit"], mind: ["curious", "kind"], likes: ["tea", "lanterns"] };
 const FIXTURES = ["character-wpp.json", "character-sbf.json", "character-boostyle.json", "character-attributes.json", "character-text.json", "textgen.json", "memory-book.json"];
+const NOT_LOADED = "[Character not fully loaded]";
+const infoAt = (changes: { kind: string; path: string; message: string }[], path: string) => changes.filter((c) => c.kind === "info" && c.path === path);
 
 describe("detect", () => {
   test.each([
@@ -31,39 +36,39 @@ describe("detect", () => {
   });
 });
 
-describe("personaText: as Agnai's formatCharacter", () => {
+describe("personaText (AGNAI step 3): as Agnai's formatCharacter", () => {
   test.each([
     ["wpp", '[character("Ash") {\nspecies("fox" + "spirit")\nmind("curious" + "kind")\nlikes("tea" + "lanterns")\n}]'],
     ["sbf", '[ character: "Ash"; species: "fox", "spirit"; mind: "curious", "kind"; likes: "tea", "lanterns" ]'],
     ["boostyle", "Ash + fox + spirit + curious + kind + tea + lanterns"],
     ["attributes", "Name: Ash\nspecies: fox, spirit\nmind: curious, kind\nlikes: tea, lanterns"],
   ])("%s", (kind, text) => {
-    expect(personaText("Ash", { kind, attributes: ATTRS })).toEqual({ text, skipped: 0 });
+    expect(personaText("Ash", { kind, attributes: ATTRS })).toBe(text);
   });
-  test("text: the first text attribute, or empty", () => {
-    expect(personaText("Ash", { kind: "text", attributes: { text: ["One.", "Two."] } })).toEqual({ text: "One.", skipped: 0 });
-    expect(personaText("Ash", { kind: "text", attributes: {} })).toEqual({ text: "", skipped: 0 });
-    expect(personaText("Ash", { kind: "text", attributes: { text: [7] } })).toEqual({ text: "", skipped: 0 });
+  test("text: the first item when it is text, else empty", () => {
+    expect(personaText("Ash", { kind: "text", attributes: { text: ["One.", "Two."] } })).toBe("One.");
+    expect(personaText("Ash", { kind: "text", attributes: {} })).toBe("");
+    expect(personaText("Ash", { kind: "text", attributes: { text: [null, "x"] } })).toBe("");
+    expect(personaText("Ash", { kind: "text" })).toBe("");
   });
-  test("empty attributes give Agnai's empty output", () => {
-    expect(personaText("Ash", { kind: "wpp", attributes: {} }).text).toBe('[character("Ash") {\n\n}]');
-    expect(personaText("Ash", { kind: "sbf", attributes: {} }).text).toBe('[ character: "Ash";  ]');
-    expect(personaText("Ash", { kind: "boostyle", attributes: {} }).text).toBe("Ash");
-    expect(personaText("Ash", { kind: "attributes", attributes: {} }).text).toBe("Name: Ash\n");
+  test("empty attributes, or attributes that aren't an object, give Agnai's empty output", () => {
+    expect(personaText("Ash", { kind: "wpp", attributes: {} })).toBe('[character("Ash") {\n\n}]');
+    expect(personaText("Ash", { kind: "wpp", attributes: [] })).toBe('[character("Ash") {\n\n}]');
+    expect(personaText("Ash", { kind: "sbf", attributes: {} })).toBe('[ character: "Ash";  ]');
+    expect(personaText("Ash", { kind: "boostyle", attributes: {} })).toBe("Ash");
+    expect(personaText("Ash", { kind: "attributes", attributes: {} })).toBe("Name: Ash\n");
   });
-  test("values that aren't text are skipped and counted; a key whose values aren't a list is dropped", () => {
-    expect(personaText("Ash", { kind: "sbf", attributes: { a: ["x", 1], b: "no" } })).toEqual({ text: '[ character: "Ash"; a: "x" ]', skipped: 2 });
+  test("values that aren't text are left out; a value that isn't a list is empty", () => {
+    expect(personaText("Ash", { kind: "sbf", attributes: { a: ["x", 1], b: "no" } })).toBe('[ character: "Ash"; a: "x"; b:  ]');
   });
-  test("unreadable: an unknown kind, attributes that aren't an object, a persona that isn't an object", () => {
-    expect(personaText("Ash", { kind: "plist", attributes: ATTRS }).text).toBeNull();
-    expect(personaText("Ash", { kind: "wpp", attributes: [] }).text).toBeNull();
-    expect(personaText("Ash", { kind: "text" }).text).toBeNull();
-    expect(personaText("Ash", "A fox.").text).toBeNull();
+  test("no kind, or a persona that isn't an object: Agnai's placeholder; another kind: empty", () => {
+    for (const p of [{ kind: "", attributes: ATTRS }, { kind: 0 }, { attributes: ATTRS }, "A fox.", null]) expect(personaText("Ash", p)).toBe(NOT_LOADED);
+    expect(personaText("Ash", { kind: "plist", attributes: ATTRS })).toBe("");
   });
 });
 
 describe("native character, field by field", () => {
-  test("the V3 card Agnai's Tavern export writes", () => {
+  test("the V3 card Agnai's Tavern export writes; dropped fields kept; ccedit's extras where V4 has a field", () => {
     const rec = new Recorder();
     const v3 = agnaiCharacterAsV3(fixture("character-wpp.json"), rec);
     expect(v3.spec).toBe("chara_card_v3");
@@ -71,33 +76,57 @@ describe("native character, field by field", () => {
     expect(data).toMatchObject({
       name: "Ash",
       description: '[character("Ash") {\nspecies("fox" + "spirit")\nmind("curious" + "kind")\nlikes("tea" + "lanterns")\n}]',
+      personality: "",
       creator_notes: "A fox spirit who keeps the lantern shrine. Made for the ccedit fixtures.",
       first_mes: "*The lantern flickers.* Welcome, {{user}}.",
       alternate_greetings: ["Oh! A visitor.", "You came back."],
       scenario: "{{user}} climbs to the shrine at dusk.",
       mes_example: "<START>\n{{user}}: Who are you?\n{{char}}: Ash, keeper of the lantern.",
-      appearance: "A small grey fox with a lantern tail.",
       tags: ["fantasy", "fox"], creator: "ccedit fixtures", character_version: "1.2",
       system_prompt: "Write as {{char}}.", post_history_instructions: "Stay in character.",
+      group_only_greetings: [],
+      appearance: "A small grey fox with a lantern tail.",
       language: "en-US",
       assets: [{ type: "icon", uri: fixture("character-wpp.json").avatar!, name: "main", ext: "png" }],
     });
     expect(extOf(data).depth_prompt).toEqual({ depth: 4, prompt: "{{char}} speaks softly." });
     expect(extOf(data).talkativeness).toBe("0.5");
     expect(agnaiOf(data)).toEqual({
-      _id: "ch-ash", kind: "character", userId: "u-1", voice: { service: "webspeechsynthesis", voiceId: "en-GB" }, voiceDisabled: false,
-      imageSettings: { type: "sd", prefix: "fox" }, prefill: "",
-      createdAt: "2026-01-02T03:04:05.000Z", updatedAt: "2026-01-02T03:04:05.000Z", favorite: true,
-      persona: { kind: "wpp", attributes: ATTRS }, culture: "en-us",
+      voice: { service: "webspeechsynthesis", voiceId: "en-GB" }, persona: { kind: "wpp", attributes: ATTRS },
+      appearance: "A small grey fox with a lantern tail.",
     });
-    expect(rec.changes.map((c) => [c.step, c.kind, c.path, c.message])).toEqual([
-      ["agnai-character", "mechanical", "/data", "Read as an Agnai character"],
-      ["agnai-character", "info", "/data/extensions/agnai", "Agnai's fields with no card equivalent are kept in extensions.agnai: _id, kind, userId, voice, voiceDisabled, imageSettings, prefill, createdAt, updatedAt, favorite."],
+    // Step 12: the fields Agnai's export leaves out, and its bookkeeping; the avatar, now the icon, is not kept twice.
+    expect(keptOf(data)).toEqual({
+      "/_id": "ch-ash", "/userId": "u-1", "/culture": "en-us", "/voiceDisabled": false, "/imageSettings": { type: "sd", prefix: "fox" },
+      "/prefill": "", "/createdAt": "2026-01-02T03:04:05.000Z", "/updatedAt": "2026-01-02T03:04:05.000Z", "/favorite": true,
+    });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => [c.path, c.specRef])).toEqual(
+      ["selectiveLogic", "probability", "useProbability", "excludeRecursion"].map((k) => [`/data/character_book/entries/1/extensions/ccedit/original/~1${k}`, "references/app-readers.md, AGNAI step 8"])
+        .concat(["culture", "voiceDisabled", "imageSettings", "prefill"].map((k) => [`/data/extensions/ccedit/original/~1${k}`, "references/app-readers.md, AGNAI step 12"])));
+    expect(infoAt(rec.changes, "/data/extensions/ccedit/original").map((c) => c.message)).toEqual([
+      "Agnai's bookkeeping fields are not part of the card; they are kept in extensions.ccedit.original: _id, userId, createdAt, updatedAt, favorite.",
     ]);
   });
-  test("the character book: memory-book mapping, SillyTavern's names in the entry's extensions", () => {
+  test("extras off: the reference's card, the avatar and culture kept, no appearance, language or icon", () => {
+    const data = dataOf(agnaiCharacterAsV3(fixture("character-wpp.json"), new Recorder(), false));
+    expect(["appearance", "language", "assets"].filter((k) => k in data)).toEqual([]);
+    expect(keptOf(data)).toMatchObject({ "/avatar": fixture("character-wpp.json").avatar!, "/culture": "en-us" });
+  });
+  test("the character book (steps 7 and 8): nativeToCharacterBook's mapping, other fields kept", () => {
     const book = dataOf(agnaiCharacterAsV3(fixture("character-wpp.json"), new Recorder())).character_book as JsonObject;
-    expect(book).toEqual(agnaiMemoryAsV2(fixture("memory-book.json"), new Recorder()));
+    expect(book).toEqual({
+      name: "Lantern Shrine", description: "Places around the shrine.", scan_depth: 50, token_budget: 500, recursive_scanning: false,
+      extensions: { ccedit: { original: { "/_id": "mb-ash", "/kind": "memory", "/userId": "u-1" } } },
+      entries: [
+        { extensions: {}, name: "The Shrine", content: "The shrine sits above the village. <BOT> tends its lantern.", keys: ["shrine", "lantern"], priority: 10, insertion_order: 5, enabled: true, use_regex: false },
+        {
+          extensions: { ccedit: { original: { "/selectiveLogic": 2, "/probability": 40, "/useProbability": true, "/excludeRecursion": true } } },
+          name: "Village", comment: "The village below", content: "The village trades in lamp oil.", keys: ["village"], priority: 0, insertion_order: 3,
+          enabled: true, id: 7, secondary_keys: ["market"], selective: true, constant: false, position: "after_char", use_regex: false,
+        },
+        { extensions: {}, name: "Old Road", content: "Nobody walks the old road after dark.", keys: ["road"], priority: 0, insertion_order: 1, enabled: false, use_regex: false },
+      ],
+    });
   });
   test("the lifted card: valid V4, depth_prompt in its field, the picture an embedded main icon", () => {
     const lifted = liftFile(bytesOf("character-wpp.json"), "character-wpp.json");
@@ -135,8 +164,9 @@ describe("native character, field by field", () => {
 });
 
 describe("pictures: never fetched", () => {
+  const AVATAR = "/data/extensions/ccedit/original/~1avatar";
   const notFetched = (avatar: string) =>
-    `The character's picture (${avatar}) was not downloaded (ccedit makes no network requests); its address is kept in extensions.agnai.avatar.`;
+    `The character's picture (${avatar}) was not downloaded (ccedit makes no network requests); its address is kept in extensions.ccedit.original.`;
   test.each([
     ["character-boostyle.json", "https://example.invalid/ash.png"],
     ["character-attributes.json", "http://example.invalid/ash.webp"],
@@ -144,78 +174,104 @@ describe("pictures: never fetched", () => {
   ])("%s: an info change, the address kept, no asset", (name, avatar) => {
     const { doc, report } = liftJson(fixture(name));
     expect(dataOf(doc).assets).toBeUndefined();
-    expect(agnaiOf(dataOf(doc)).avatar).toBe(avatar);
-    expect(report.changes.filter((c) => c.path === "/data/extensions/agnai/avatar")).toMatchObject([{ step: "agnai-character", kind: "info", message: notFetched(avatar) }]);
+    expect(keptOf(dataOf(doc))["/avatar"]).toBe(avatar);
+    expect(infoAt(report.changes, AVATAR)).toMatchObject([{ step: "agnai-character", message: notFetched(avatar) }]);
   });
-  test("a data: URI that isn't base64 is kept, with an info change", () => {
-    const { doc, report } = liftJson({ kind: "character", name: "A", avatar: "data:image/png;base64,***" });
+  test.each([
+    ["data:image/png;base64,***", /isn't valid base64/],
+    ["data:text/plain;base64,aGVsbG8=", /isn't a picture \(text\/plain\)/],
+    ["data:image/svg+xml,%3Csvg%3E", /non-base64 data: URI/],
+  ])("a data: URI %s that can't be the icon is kept, with an info change", (avatar, message) => {
+    const { doc, report } = liftJson({ kind: "character", name: "A", avatar });
     expect(dataOf(doc).assets).toBeUndefined();
-    expect(agnaiOf(dataOf(doc)).avatar).toBe("data:image/png;base64,***");
-    expect(report.changes.find((c) => c.path === "/data/extensions/agnai/avatar")?.message).toMatch(/isn't valid base64/);
+    expect(keptOf(dataOf(doc))["/avatar"]).toBe(avatar);
+    expect(infoAt(report.changes, AVATAR).map((c) => c.message)).toEqual([expect.stringMatching(message)]);
+    const lifted = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar })), "a.json");
+    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
   });
   test("a JPEG data: picture is a jpg icon; an empty avatar is kept with no change", () => {
     const jpeg = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar: "data:image/jpeg;base64,AAEC" })), "a.json");
     expect(Object.keys(jpeg.binaries.assets)).toEqual(["embeded://assets/icon/images/main.jpg"]);
     const empty = liftJson({ kind: "character", name: "A", avatar: "" });
-    expect(agnaiOf(dataOf(empty.doc)).avatar).toBe("");
+    expect(keptOf(dataOf(empty.doc))["/avatar"]).toBe("");
     expect(empty.report.changes.some((c) => c.path.includes("avatar"))).toBe(false);
   });
 });
 
 describe("native character: other cases", () => {
-  test("a persona kind ccedit can't read: description empty, persona kept, a loss", () => {
+  test("no persona, or one with no kind: Agnai's placeholder, an info change", () => {
+    for (const raw of [{ kind: "character", name: "A" }, { kind: "character", name: "A", persona: null }, { kind: "character", name: "A", persona: { attributes: {} } }]) {
+      const { doc, report } = liftJson(raw);
+      expect(dataOf(doc).description).toBe(NOT_LOADED);
+      expect(infoAt(report.changes, "/data/description").map((c) => c.message)).toEqual([
+        `The character's persona has no kind, so the description is Agnai's placeholder ${NOT_LOADED}, as its export writes it; the persona is kept in extensions.agnai.persona.`,
+      ]);
+    }
+  });
+  test("a persona kind Agnai doesn't render: description empty, persona kept", () => {
     const persona = { kind: "plist", attributes: ATTRS };
-    const { doc, report } = liftJson({ kind: "character", name: "A", persona });
+    const { doc } = liftJson({ kind: "character", name: "A", persona });
     expect(dataOf(doc).description).toBe("");
     expect(agnaiOf(dataOf(doc)).persona).toEqual(persona);
-    expect(report.changes.find((c) => c.kind === "loss")).toMatchObject({
-      step: "agnai-character", path: "/data/description", before: persona, after: "",
-      message: 'The character\'s persona is in a form ccedit can\'t read (kind "plist"), so the description is empty; the persona is kept in extensions.agnai.persona.',
-    });
   });
-  test("skipped attribute values: an info change", () => {
-    const { report } = liftJson({ kind: "character", name: "A", persona: { kind: "sbf", attributes: { a: ["x", 1] } } });
-    expect(report.changes.find((c) => c.path === "/data/description" && c.kind === "info")?.message).toMatch(/^1 persona attribute value wasn't a list of text/);
-  });
-  test("culture: a language tag becomes the language; anything else stays in extensions.agnai only", () => {
+  test("culture (extras): a language tag becomes the language; it is kept either way", () => {
     expect(dataOf(liftJson({ kind: "character", name: "A", culture: "fr-ca" }).doc).language).toBe("fr-CA");
     const bad = liftJson({ kind: "character", name: "A", culture: "not a tag" });
     expect(dataOf(bad.doc).language).toBeUndefined();
-    expect(agnaiOf(dataOf(bad.doc)).culture).toBe("not a tag");
-    expect(bad.report.changes.find((c) => c.path === "/data/extensions/agnai/culture")?.kind).toBe("info");
+    expect(keptOf(dataOf(bad.doc))["/culture"]).toBe("not a tag");
   });
-  test("the character's own extensions merge into the card's, as Agnai's Tavern export writes them", () => {
+  test("step 9: the character's own extensions are copied, as Agnai's Tavern export writes them", () => {
     const rec = new Recorder();
-    const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", extensions: { chub: { id: 9 }, risuai: { x: 1 }, depth_prompt: { depth: 2, prompt: "p" } } }, rec));
-    expect(extOf(data)).toEqual({ chub: { id: 9 }, risuai: { x: 1 }, depth_prompt: { depth: 2, prompt: "p" }, agnai: { kind: "character" } });
-    expect(rec.changes.some((c) => c.path.startsWith("/data/extensions/") && c.message.includes("clashes"))).toBe(false);
-    expect(dataOf(liftJson({ kind: "character", name: "A", extensions: { depth_prompt: { depth: 2, prompt: "p" } } }).doc).depth_prompt).toEqual({ depth: 2, prompt: "p" });
+    const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", extensions: { chub: { id: 9 }, risuai: { x: 1 } } }, rec));
+    expect(extOf(data)).toEqual({ chub: { id: 9 }, risuai: { x: 1 }, agnai: {} });
+    expect(rec.changes.some((c) => c.kind === "loss")).toBe(false);
   });
-  test("a clash with a key the step writes: the step's value wins, the original kept in extensions.agnai.extensions, an info change", () => {
+  test("step 9: depth_prompt is the insert, and an own one is replaced or removed; agnai is replaced; each kept and reported", () => {
     const rec = new Recorder();
     const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", insert: { depth: 4, prompt: "mine" },
       extensions: { depth_prompt: { depth: 2, prompt: "theirs" }, agnai: { old: true }, chub: 1 } }, rec));
-    expect(extOf(data).depth_prompt).toEqual({ depth: 4, prompt: "mine" });
-    expect(extOf(data).chub).toBe(1);
-    expect(agnaiOf(data)).toEqual({ kind: "character", extensions: { depth_prompt: { depth: 2, prompt: "theirs" }, agnai: { old: true } } });
-    expect(rec.changes.filter((c) => c.message.includes("clashes")).map((c) => [c.kind, c.path])).toEqual([
-      ["info", "/data/extensions/depth_prompt"], ["info", "/data/extensions/agnai"],
-    ]);
+    expect(extOf(data)).toMatchObject({ depth_prompt: { depth: 4, prompt: "mine" }, agnai: {}, chub: 1 });
+    expect(keptOf(data)).toEqual({ "/extensions/depth_prompt": { depth: 2, prompt: "theirs" }, "/extensions/agnai": { old: true } });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => c.specRef)).toEqual(["references/app-readers.md, AGNAI step 9", "references/app-readers.md, AGNAI step 9"]);
+    const removed = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", extensions: { depth_prompt: { depth: 2, prompt: "p" } } }, new Recorder()));
+    expect("depth_prompt" in extOf(removed)).toBe(false);
+    expect(keptOf(removed)).toEqual({ "/extensions/depth_prompt": { depth: 2, prompt: "p" } });
   });
-  test("extensions that aren't an object are kept in extensions.agnai.extensions", () => {
-    expect(agnaiOf(dataOf(liftJson({ kind: "character", name: "A", extensions: 5 }).doc)).extensions).toBe(5);
+  test("an own extension equal to the step's value is not reported", () => {
+    const rec = new Recorder();
+    const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", insert: { depth: 4, prompt: "p" }, extensions: { depth_prompt: { depth: 4, prompt: "p" } } }, rec));
+    expect(extOf(data).depth_prompt).toEqual({ depth: 4, prompt: "p" });
+    expect(rec.changes.some((c) => c.kind === "loss")).toBe(false);
   });
-  test("an insert that isn't an object is kept in extensions.agnai", () => {
+  test("extensions that aren't an object are kept and reported", () => {
+    const data = dataOf(liftJson({ kind: "character", name: "A", extensions: 5 }).doc);
+    expect(keptOf(data)["/extensions"]).toBe(5);
+  });
+  test("an insert that isn't an object is copied as Agnai copies it; the lift keeps it aside", () => {
     const { doc } = liftJson({ kind: "character", name: "A", insert: "x" });
     expect(dataOf(doc).depth_prompt).toBeUndefined();
-    expect(agnaiOf(dataOf(doc)).insert).toBe("x");
+    expect(keptOf(dataOf(doc))["/data/extensions/depth_prompt"]).toBe("x");
+    expect(validate(doc, "card").filter((d) => d.severity === "error")).toEqual([]);
   });
-  test("wrong-typed fields are losses kept in extensions.ccedit.original (main §11)", () => {
-    const { doc, report } = liftJson({ kind: "character", name: 7, greeting: ["x"], tags: ["a", 1], characterBook: "b" });
+  test("wrong-typed fields get the step's default; kept in extensions.ccedit.original under their pointer (Convention 1)", () => {
+    const { doc, report } = liftJson({ kind: "character", name: 7, greeting: ["x"], tags: ["a", 1, null], characterBook: "b" });
     const data = dataOf(doc);
     expect([data.name, data.first_mes, data.tags, data.character_book]).toEqual(["", "", ["a"], undefined]);
-    expect(keptOf(data)).toMatchObject({ "/data/name": 7, "/data/first_mes": ["x"], "/data/tags": ["a", 1], "/data/character_book": "b" });
-    expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.path).sort()).toEqual(["/data/character_book", "/data/first_mes", "/data/name", "/data/tags"]);
+    expect(keptOf(data)).toEqual({ "/name": 7, "/greeting": ["x"], "/tags/1": 1, "/characterBook": "b" });
+    expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.specRef.replace(/.*step /, ""))).toEqual(["2", "4", "6", "7"]);
+  });
+  test("a falsy characterBook is no book, and not reported", () => {
+    for (const characterBook of [false, 0, "", null]) {
+      const { doc, report } = liftJson({ kind: "character", name: "A", characterBook });
+      expect(dataOf(doc).character_book).toBeUndefined();
+      expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
+    }
+  });
+  test("a character book whose entries aren't a list has none; they are kept", () => {
+    const { doc } = liftJson({ kind: "character", name: "A", characterBook: { name: "B", entries: "x" } });
+    const book = dataOf(doc).character_book as JsonObject;
+    expect(book.entries).toEqual([]);
+    expect(keptOf(book)["/entries"]).toBe("x");
   });
 });
 
@@ -288,11 +344,11 @@ describe("memory book", () => {
     expect(keptOf(dataOf(doc))).toEqual({ "/entries/0": "bad" });
     expect(report.changes.some((c) => c.kind === "loss" && c.path === "/data/entries")).toBe(true);
   });
-  test("a character book whose entries aren't a list keeps them in extensions.agnai", () => {
-    const { doc } = liftJson({ kind: "character", name: "A", characterBook: { name: "B", entries: "x" } });
-    const book = dataOf(doc).character_book as JsonObject;
+  test("entries that aren't a list: an info change", () => {
+    const rec = new Recorder();
+    const book = agnaiMemoryAsV2({ kind: "memory", entries: "x" }, rec);
     expect(book.entries).toEqual([]);
-    expect(agnaiOf(book).entries).toBe("x");
+    expect(infoAt(rec.changes, "/data/extensions/agnai/entries").map((c) => c.message)).toEqual(["The memory book's entries weren't a list, so the book has none; they are kept in extensions.agnai.entries."]);
   });
 });
 
@@ -318,15 +374,19 @@ describe("nothing lost (property)", () => {
   const reachedField = (data: JsonObject, field: string, v: Json): boolean =>
     v === null || deepEqual(data[field], v) || deepEqual(keptOf(data)[`/data/${field}`], v);
 
+  /** Native character fields with a V3 card field of their own (AGNAI steps 2, 4, 5 and 6). */
   const CHARACTER: Record<string, string> = {
     name: "name", description: "creator_notes", greeting: "first_mes", alternateGreetings: "alternate_greetings", scenario: "scenario",
-    sampleChat: "mes_example", appearance: "appearance", tags: "tags", creator: "creator", characterVersion: "character_version",
+    sampleChat: "mes_example", tags: "tags", creator: "creator", characterVersion: "character_version",
     systemPrompt: "system_prompt", postHistoryInstructions: "post_history_instructions",
   };
-  const SPECIAL = ["kind", "persona", "insert", "characterBook", "culture", "avatar", "extensions"];
+  const AGNAI = ["voice", "persona", "appearance", "json", "sprite"];
+  const SPECIAL = ["kind", "insert", "characterBook", "culture", "avatar", "extensions", ...AGNAI];
   const character = fc.record({
     ...Object.fromEntries(Object.keys(CHARACTER).map((k) => [k, value])),
     persona: fc.oneof(value, fc.constant({ kind: "wpp", attributes: { a: ["b"] } })),
+    appearance: value,
+    voice: value,
     insert: fc.oneof(value, fc.record({ depth: fc.integer({ min: 0, max: 9 }), prompt: word })),
     characterBook: fc.oneof(value, fc.constant({ name: "B", entries: [{ name: "E", entry: "x", keywords: ["k"] }] })),
     culture: fc.oneof(value, fc.constant("en-us")),
@@ -334,25 +394,30 @@ describe("nothing lost (property)", () => {
     extensions: fc.oneof(value, fc.dictionary(fc.stringMatching(/^x_[a-z]{1,4}$/), value, { maxKeys: 3 }), fc.constant({ depth_prompt: { depth: 1, prompt: "theirs" } })),
   }, { requiredKeys: [] });
 
-  test("every key of a native character reaches the V4 card or an extensions entry", () => {
+  test("every key of a native character reaches the V4 card, extensions.agnai or extensions.ccedit.original", () => {
     fc.assert(fc.property(character, fc.dictionary(unknownKey([...Object.keys(CHARACTER), ...SPECIAL]), value, { maxKeys: 3 }), (k, u) => {
       const raw = withUnknown({ kind: "character", ...(k as JsonObject) }, u);
-      const { doc } = liftJson(raw);
-      const data = dataOf(doc);
+      const data = dataOf(agnaiCharacterAsV3(raw, new Recorder()));
       const agnai = agnaiOf(data);
+      const kept = keptOf(data);
       for (const [name, v] of Object.entries(raw)) {
+        if (v === null && !AGNAI.includes(name) && name !== "insert") continue; // null is absent (Convention 1)
         const reached = ((): boolean => {
-          if (Object.hasOwn(CHARACTER, name)) return reachedField(data, CHARACTER[name]!, v);
+          if (Object.hasOwn(CHARACTER, name)) {
+            const field = data[CHARACTER[name]!];
+            return deepEqual(field, v) || deepEqual(kept[`/${name}`], v) || (Array.isArray(v) && Array.isArray(field) && v.every((x, i) => field.includes(x) || deepEqual(kept[`/${name}/${i}`], x) || x === null));
+          }
+          if (AGNAI.includes(name)) return deepEqual(agnai[name], v);
           switch (name) {
-            case "insert": return deepEqual(data.depth_prompt, v) || deepEqual(agnai.insert, v);
-            case "characterBook": return v === null || typeof data.character_book === "object" || deepEqual(keptOf(data)["/data/character_book"], v);
-            case "avatar": return deepEqual(agnai.avatar, v) || Array.isArray(data.assets);
+            case "kind": return true; // read only to recognise the input
+            case "insert": return deepEqual(extOf(data).depth_prompt, v);
+            case "characterBook": return v === false || v === 0 || v === "" || typeof data.character_book === "object" || deepEqual(kept["/characterBook"], v);
+            case "avatar": return deepEqual(kept["/avatar"], v) || Array.isArray(data.assets);
             case "extensions": {
-              if (!isObjectJson(v)) return deepEqual(agnai.extensions, v);
-              const clashed = (agnai.extensions ?? {}) as JsonObject;
-              return Object.entries(v).every(([key, x]) => deepEqual(clashed[key], x) || deepEqual(extOf(data)[key], x) || (key === "depth_prompt" && deepEqual(data.depth_prompt, x)));
+              if (!isObjectJson(v)) return deepEqual(kept["/extensions"], v);
+              return Object.entries(v).every(([key, x]) => deepEqual(extOf(data)[key], x) || deepEqual(kept[`/extensions/${key}`], x));
             }
-            default: return deepEqual(agnai[name], v);
+            default: return deepEqual(kept[`/${name}`], v);
           }
         })();
         if (!reached) throw new Error(`${name} = ${JSON.stringify(v)} did not reach the card: ${JSON.stringify(data)}`);
@@ -411,55 +476,23 @@ describe("nothing lost (property)", () => {
   });
 });
 
-describe("a __proto__ key stays an own property (own())", () => {
+describe("a __proto__ key stays an own property", () => {
   const proto = (o: unknown) => Object.getOwnPropertyDescriptor(o as JsonObject, "__proto__")?.value;
-  test("character, book and entry", () => {
+  test("a memory book file's book and entry (own())", () => {
+    const raw = JSON.parse(`{"kind": "memory", "__proto__": {"book": 2}, "entries": [{"name": "E", "entry": "x", "keywords": [], "__proto__": {"entry": 3}}]}`);
+    const data = dataOf(liftJson(raw, { extras: false }).doc);
+    expect(proto(agnaiOf(data))).toEqual({ book: 2 });
+    expect(proto(agnaiOf((data.entries as JsonObject[])[0]!))).toEqual({ entry: 3 });
+    expect(({} as Record<string, unknown>).book).toBeUndefined();
+  });
+  test("a character's, its book's and its entry's: kept in extensions.ccedit.original", () => {
     const raw = JSON.parse(`{"kind": "character", "name": "A", "__proto__": {"top": 1},
       "characterBook": {"__proto__": {"book": 2}, "entries": [{"name": "E", "entry": "x", "keywords": [], "__proto__": {"entry": 3}}]}}`);
     const data = dataOf(liftJson(raw, { extras: false }).doc);
-    expect(proto(agnaiOf(data))).toEqual({ top: 1 });
+    expect(keptOf(data)["/__proto__"]).toEqual({ top: 1 });
     const book = data.character_book as JsonObject;
-    expect(proto(agnaiOf(book))).toEqual({ book: 2 });
-    expect(proto(agnaiOf((book.entries as JsonObject[])[0]!))).toEqual({ entry: 3 });
+    expect(keptOf(book)["/__proto__"]).toEqual({ book: 2 });
+    expect(keptOf((book.entries as JsonObject[])[0]!)["/__proto__"]).toEqual({ entry: 3 });
     expect(({} as Record<string, unknown>).top).toBeUndefined();
-  });
-});
-
-describe("fix round 1", () => {
-  const infoAt = (changes: { kind: string; path: string; message: string }[], path: string) => changes.filter((c) => c.kind === "info" && c.path === path);
-  test("a data: picture that isn't an image is kept, not the icon", () => {
-    const avatar = "data:text/plain;base64,aGVsbG8=";
-    const { doc, report } = liftJson({ kind: "character", name: "A", avatar });
-    expect(dataOf(doc).assets).toBeUndefined();
-    expect(agnaiOf(dataOf(doc)).avatar).toBe(avatar);
-    expect(infoAt(report.changes, "/data/extensions/agnai/avatar").map((c) => c.message)).toEqual(["The character's avatar isn't a picture (text/plain), so it was kept in extensions.agnai.avatar but not used."]);
-    const lifted = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar })), "a.json");
-    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
-  });
-  test("a data: URI that isn't base64 gets its own info change", () => {
-    const avatar = "data:image/svg+xml,%3Csvg%3E";
-    const { doc, report } = liftJson({ kind: "character", name: "A", avatar });
-    expect(dataOf(doc).assets).toBeUndefined();
-    expect(agnaiOf(dataOf(doc)).avatar).toBe(avatar);
-    expect(infoAt(report.changes, "/data/extensions/agnai/avatar").map((c) => c.message)).toEqual(["The character's avatar is written as a non-base64 data: URI, so it was kept in extensions.agnai.avatar but not used."]);
-  });
-  test("no persona: an info change", () => {
-    for (const raw of [{ kind: "character", name: "A" }, { kind: "character", name: "A", persona: null }]) {
-      const { report } = liftJson(raw);
-      expect(infoAt(report.changes, "/data/description").map((c) => c.message)).toEqual(["The character has no persona, so its description is empty."]);
-    }
-  });
-  test("an own extension equal to the step's value is not a clash", () => {
-    const rec = new Recorder();
-    const data = dataOf(agnaiCharacterAsV3({ kind: "character", name: "A", insert: { depth: 4, prompt: "p" }, extensions: { depth_prompt: { depth: 4, prompt: "p" } } }, rec));
-    expect(extOf(data).depth_prompt).toEqual({ depth: 4, prompt: "p" });
-    expect(agnaiOf(data).extensions).toBeUndefined();
-    expect(rec.changes.some((c) => c.message.includes("clashes"))).toBe(false);
-  });
-  test("entries that aren't a list: an info change", () => {
-    const rec = new Recorder();
-    const book = agnaiMemoryAsV2({ kind: "memory", entries: "x" }, rec);
-    expect(book.entries).toEqual([]);
-    expect(infoAt(rec.changes, "/data/extensions/agnai/entries").map((c) => c.message)).toEqual(["The memory book's entries weren't a list, so the book has none; they are kept in extensions.agnai.entries."]);
   });
 });

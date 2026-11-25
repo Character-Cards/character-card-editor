@@ -255,20 +255,21 @@ describe("6. repeated-text: a total budget of 2,000,000 characters", () => {
 });
 
 describe("7. World Info edge cases (tests of today's behaviour)", () => {
-  test("entries without uid whose keys collide (7 and 007) are renamed and recorded", () => {
+  // Phase 11 Task 4: World Info is read as the reference's app reader reads it (references/app-readers.md, ST-WI).
+  test("entries without uid have no id: the entry's key is not an id (ST-WI step 3); §13.4 step 2 gives each one", () => {
     const { doc, report } = liftJson({ entries: { 7: { key: ["a"], content: "x" }, "007": { key: ["b"], content: "y" } } }, { fileName: "w.json" });
     const entries = (doc.data as JsonObject).entries as JsonObject[];
-    // §13.4 step 2: the second entry with id 7 gets its place in the list, 1.
-    expect(entries.map((e) => [e.id, e.keys])).toEqual([[7, ["b"]], [1, ["a"]]]);
-    expect(report.changes.filter((c) => c.step === "lorebook.ids").map((c) => [c.path, c.before, c.after, c.message])).toEqual([
-      ["/data/entries/1/id", 7, 1, "An earlier entry has this id, so the entry was given a new one."],
+    // JavaScript's key order: the index key 7 first, then "007".
+    expect(entries.map((e) => [e.id, e.keys])).toEqual([[0, ["a"]], [1, ["b"]]]);
+    expect(report.changes.filter((c) => c.step === "lorebook.ids").map((c) => [c.path, c.after])).toEqual([
+      ["/data/entries/0/id", 0], ["/data/entries/1/id", 1],
     ]);
   });
-  test("a V1-like object with a string name and an empty entries object is World Info, losing nothing", () => {
+  test("a V1-like object with a string name and an empty entries object is World Info; the name is left out but kept", () => {
     const json = { name: "Lore", entries: {} };
     expect(detect(json)).toEqual({ kind: "lorebook", form: "st-world-info", specVersion: null });
     const { doc, report } = liftJson(json);
-    expect(doc).toEqual({ spec: "lorebook_v4", spec_version: "4.0", data: { entries: [], extensions: {}, name: "Lore" } });
-    expect(report.changes.filter((c) => c.kind === "loss")).toEqual([]);
+    expect(doc).toEqual({ spec: "lorebook_v4", spec_version: "4.0", data: { entries: [], extensions: { ccedit: { original: { "/name": "Lore" } } } } });
+    expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.specRef)).toEqual(["references/app-readers.md, ST-WI step 2"]);
   });
 });

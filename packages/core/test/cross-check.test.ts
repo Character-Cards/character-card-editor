@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { liftFile, liftJson, unpack, unpackItems, validate, writeV4, type Json, type PayloadLocation } from "../src/index.ts";
+import { liftFile, liftJson, readsDirectly, unpack, unpackItems, validate, writeV4, type Json, type PayloadLocation } from "../src/index.ts";
 import { accepts, apps, detect, read, toV4 } from "./helpers/reference.ts";
 import { makePng } from "./helpers/png.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
@@ -140,8 +140,13 @@ for (const input of INPUTS) {
     const fileName = ownFixture ? name : typeof options?.name === "string" ? `${options.name}.json` : undefined;
     const refName = ownFixture ? { name: name.replace(/\.json$/, "") } : options;
     // ccedit opens the file's bytes as liftFile does (unpack: byte order mark, UTF-8, the depth limit), and names a
-    // book from `fileName` only when the case gives a name.
-    add(input, "apps", () => clean(liftJson(unpack(bytes).chosen.json, { extras: false, ...(fileName === undefined ? {} : { fileName }) }).doc), () => {
+    // book from `fileName` only when the case gives a name. A file ccedit reads as a card or lorebook of the spec's own
+    // (a core form) is one no importer of an application took: ccedit refuses it as an application's file, as the
+    // reference's detectApp hands such a file to the core.
+    add(input, "apps", () => {
+      const lifted = liftJson(unpack(bytes).chosen.json, { extras: false, ...(fileName === undefined ? {} : { fileName }) });
+      return readsDirectly(lifted.report.form) ? REFUSED : clean(lifted.doc);
+    }, () => {
       const r = app === "agnai" ? apps.readAgnai(bytes) : apps.readWorldInfo(bytes, refName as { name?: string });
       if (r.error !== undefined) return REFUSED;
       const v4 = toV4(r.card);

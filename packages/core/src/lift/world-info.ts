@@ -1,182 +1,156 @@
 import { clone, deepEqual, isObject, own, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
-import { wholeNumber } from "./appendix-f-entries.ts";
+import { tidyHolder } from "./namespace.ts";
 
-/** World Info fields SillyTavern keeps in a character book entry's `extensions` when it turns World Info into a
- * character book, and the names it gives them there (the names the Appendix F entry step reads). A field in neither
- * this table nor V2_FIELDS keeps its own name in `extensions`. */
-export const ST_EXTENSION_NAMES: Readonly<Record<string, string>> = {
-  position: "position",
-  displayIndex: "display_index",
-  excludeRecursion: "exclude_recursion",
-  preventRecursion: "prevent_recursion",
-  delayUntilRecursion: "delay_until_recursion",
-  probability: "probability",
-  useProbability: "useProbability",
-  depth: "depth",
-  selectiveLogic: "selectiveLogic",
-  outletName: "outlet_name",
-  group: "group",
-  groupOverride: "group_override",
-  groupWeight: "group_weight",
-  scanDepth: "scan_depth",
-  caseSensitive: "case_sensitive",
-  matchWholeWords: "match_whole_words",
-  useGroupScoring: "use_group_scoring",
-  automationId: "automation_id",
-  role: "role",
-  vectorized: "vectorized",
-  sticky: "sticky",
-  cooldown: "cooldown",
-  delay: "delay",
-  matchPersonaDescription: "match_persona_description",
-  matchCharacterDescription: "match_character_description",
-  matchCharacterPersonality: "match_character_personality",
-  matchCharacterDepthPrompt: "match_character_depth_prompt",
-  matchScenario: "match_scenario",
-  matchCreatorNotes: "match_creator_notes",
-  triggers: "triggers",
-  ignoreBudget: "ignore_budget",
-  characterFilter: "character_filter",
-};
+/**
+ * SillyTavern World Info read as the reference's app reader reads it (character-card-specs
+ * references/app-readers.md, "SillyTavern world info", ST-WI steps 1–16): the `lorebook_v3` file SillyTavern's
+ * convertWorldInfoToCharacterBook would put into a card. A value the steps drop is kept in extensions.ccedit.original
+ * (keyed by its pointer in the World Info file, the entry's own fields relative to the entry) with a loss change.
+ */
 
-/** World Info fields with a V2 entry field of their own (§5); `position` and `caseSensitive` also go to extensions. */
-const V2_FIELDS: Readonly<Record<string, string>> = {
-  uid: "id", key: "keys", keysecondary: "secondary_keys", comment: "comment", content: "content",
-  constant: "constant", selective: "selective", order: "insertion_order",
-};
+/** ST-WI step 15: the 31 keys set over an entry's own extensions, [output key, entry field, fallback]. `NONE`: an
+ * absent field leaves the key out, and a null one gives null. */
+const NONE = Symbol("none");
+type Fallback = typeof NONE | (() => Json);
+const F = (v: Json): Fallback => () => clone(v);
+export const ST_EXTENSIONS: readonly (readonly [string, string, Fallback])[] = [
+  ["position", "position", NONE], ["exclude_recursion", "excludeRecursion", NONE], ["display_index", "displayIndex", NONE],
+  ["probability", "probability", F(null)], ["sticky", "sticky", F(null)], ["cooldown", "cooldown", F(null)],
+  ["delay", "delay", F(null)], ["group_weight", "groupWeight", F(null)], ["scan_depth", "scanDepth", F(null)],
+  ["match_whole_words", "matchWholeWords", F(null)], ["case_sensitive", "caseSensitive", F(null)],
+  ["useProbability", "useProbability", F(false)], ["vectorized", "vectorized", F(false)],
+  ["group_override", "groupOverride", F(false)], ["prevent_recursion", "preventRecursion", F(false)],
+  ["delay_until_recursion", "delayUntilRecursion", F(false)], ["use_group_scoring", "useGroupScoring", F(false)],
+  ["ignore_budget", "ignoreBudget", F(false)],
+  ["match_persona_description", "matchPersonaDescription", F(false)],
+  ["match_character_description", "matchCharacterDescription", F(false)],
+  ["match_character_personality", "matchCharacterPersonality", F(false)],
+  ["match_character_depth_prompt", "matchCharacterDepthPrompt", F(false)],
+  ["match_scenario", "matchScenario", F(false)], ["match_creator_notes", "matchCreatorNotes", F(false)],
+  ["depth", "depth", F(4)], ["selectiveLogic", "selectiveLogic", F(0)], ["role", "role", F(0)],
+  ["group", "group", F("")], ["outlet_name", "outletName", F("")], ["automation_id", "automationId", F("")],
+  ["triggers", "triggers", F([])],
+];
 
-/** lorebooks.py entry_order: keys of ASCII digits first, by number; then the others, as text. */
-function keyOrder(a: string, b: string): number {
-  const na = /^\d+$/.test(a);
-  const nb = /^\d+$/.test(b);
-  if (na !== nb) return na ? -1 : 1;
-  if (na && nb && BigInt(a) !== BigInt(b)) return BigInt(a) < BigInt(b) ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
-}
+/** ST-WI step 16: the entry fields the steps read; `addMemo` is an editor toggle, dropped without a report. */
+const READ_FIELDS = new Set([
+  "uid", "key", "keysecondary", "comment", "content", "constant", "selective", "order", "disable", "position",
+  "extensions", ...ST_EXTENSIONS.map(([, field]) => field),
+]);
 
-const displayIndex = (e: JsonObject): number | undefined =>
-  typeof e.displayIndex === "number" && Number.isFinite(e.displayIndex) ? e.displayIndex : undefined;
+const present = (v: Json | undefined): v is Json => v !== undefined && v !== null;
+/** JavaScript truthiness of a JSON value (ST-WI step 12). */
+export const truthy = (v: Json | undefined): boolean => !(v === undefined || v === null || v === false || v === 0 || v === "");
 
-/** One World Info entry as the V2 entry SillyTavern would put in a character book. `at` is its V4 pointer. */
-function asV2Entry(key: string, e: JsonObject, at: string, rec: Recorder): JsonObject {
-  const row: JsonObject = {};
-  const ext: JsonObject = {};
-  row.extensions = ext;
-  const own0 = e.extensions;
-  if (isObject(own0)) for (const [k, v] of Object.entries(own0)) own(ext, k, clone(v));
-  // A foreign extensions.ccedit (or .original) that isn't an object is kept before any other loss can replace it.
-  const mine = Object.hasOwn(ext, "ccedit") ? ext.ccedit : undefined;
-  if (mine !== undefined && !isObject(mine)) {
-    own(ext, "ccedit", { original: { "/extensions/ccedit": clone(mine) } });
-    rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions/ccedit`, before: mine, after: clone(ext.ccedit!), specRef: "§4.3",
-      message: "This World Info entry's extensions.ccedit wasn't an object; the value is kept in extensions.ccedit.original." });
-  } else if (isObject(mine) && mine.original !== undefined && !isObject(mine.original)) {
-    own(ext, "ccedit", { ...mine, original: { "/extensions/ccedit/original": clone(mine.original) } });
-    rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions/ccedit/original`, before: mine.original, after: clone((ext.ccedit as JsonObject).original!), specRef: "§4.3",
-      message: "This World Info entry's extensions.ccedit.original wasn't an object; the value is kept under its own pointer in a new map." });
-  }
-  /** A value into extensions; one the entry's own extensions held there before is kept. */
-  const put = (name: string, v: Json) => {
-    if (Object.hasOwn(ext, name) && !deepEqual(ext[name], v)) keepOriginal(row, pointer("extensions", name), ext[name]!);
-    own(ext, name, clone(v));
+/** ST-WI step 1: a JSON object with an `entries` object and no `spec` (a null `spec` is none). */
+export const isWorldInfo = (json: JsonObject): boolean => (json.spec === undefined || json.spec === null) && isObject(json.entries);
+
+const STEP = "world-info";
+const REF = (n: number) => `references/app-readers.md, ST-WI step ${n}`;
+
+/** One World Info entry (ST-WI steps 5–16). `at` is the entry's V4 pointer. */
+function entry(e: JsonObject, at: string, rec: Recorder): JsonObject {
+  // The entry's own extensions come first (step 15), with a foreign extensions.ccedit tidied before any value is kept.
+  const ownExt = isObject(e.extensions) ? clone(e.extensions) : {};
+  const out: JsonObject = tidyHolder({ extensions: ownExt }, at, "", rec, false, false);
+  /** A dropped value: kept under its pointer in the entry, and reported. */
+  const drop = (n: number, sub: string, v: Json, what: string) => {
+    keepOriginal(out, sub, clone(v));
+    rec.add({ step: STEP, kind: "loss", path: `${at}${pointer("extensions", "ccedit", "original", sub)}`, before: v, after: undefined, specRef: REF(n),
+      message: `This World Info entry's ${what} is left out of the lorebook, as SillyTavern's conversion does; it is kept in extensions.ccedit.original.` });
   };
-  if (!Object.hasOwn(e, "uid")) row.id = /^\d{1,15}$/.test(key) ? Number(key) : key;
-  for (const [name, v] of Object.entries(e)) {
-    if (name === "ccedit") {
-      // Our own namespace: a foreign value is kept with the other originals, never put into extensions.ccedit itself.
-      keepOriginal(row, "/ccedit", clone(v));
-      rec.add({ step: "world-info", kind: "loss", path: `${at}/ccedit`, before: v, after: undefined, specRef: "§4.3",
-        message: "This World Info entry has a field named ccedit, which is reserved; it is kept in extensions.ccedit.original." });
-    } else if (name === "extensions") {
-      if (!isObject(v)) {
-        keepOriginal(row, "/extensions", v);
-        rec.add({ step: "world-info", kind: "loss", path: `${at}/extensions`, before: v, after: {}, specRef: "§2.3",
-          message: "This World Info entry's extensions weren't an object and were read as empty." });
-      }
-    } else if (Object.hasOwn(V2_FIELDS, name)) {
-      own(row, V2_FIELDS[name]!, clone(v));
-    } else if (name === "disable") {
-      if (typeof v === "boolean") row.enabled = !v;
-      else if (v === null) put("disable", v);
-      else {
-        keepOriginal(row, "/disable", v);
-        rec.add({ step: "world-info", kind: "loss", path: `${at}/enabled`, before: v, after: undefined, specRef: "§2.3",
-          message: "This World Info entry's disable wasn't true or false and was read as absent." });
-      }
-    } else if (name === "position") {
-      if (typeof v === "number" || typeof v === "string") {
-        row.position = wholeNumber(v) === 0 ? "before_char" : "after_char";
-        put("position", v);
-      } else if (v !== null) {
-        keepOriginal(row, "/position", v);
-        rec.add({ step: "world-info", kind: "loss", path: `${at}/position`, before: v, after: undefined, specRef: "§2.3, App. F.1",
-          message: "This World Info entry's position wasn't a number or text and was read as absent." });
-      } else put("position", v);
-    } else if (name === "caseSensitive") {
-      if (typeof v === "boolean") row.case_sensitive = v;
-      put("case_sensitive", v);
-    } else {
-      put(Object.hasOwn(ST_EXTENSION_NAMES, name) ? ST_EXTENSION_NAMES[name]! : name, v);
-    }
+  /** A list of strings: the strings, every other non-null item dropped. */
+  const strings = (n: number, field: string, list: Json[]) => list.flatMap((x, i) => {
+    if (typeof x === "string") return [x];
+    if (present(x)) drop(n, pointer(field, i), x, `${field} item ${i} (not text)`);
+    return [];
+  });
+  const row: JsonObject = {};
+  // Step 5.
+  if (typeof e.uid === "string" || typeof e.uid === "number") row.id = e.uid;
+  else if (present(e.uid)) drop(5, "/uid", e.uid, "uid (neither text nor a number)");
+  // Step 6.
+  if (Array.isArray(e.key)) row.keys = strings(6, "key", e.key);
+  else {
+    row.keys = [];
+    if (present(e.key)) drop(6, "/key", e.key, "key (not a list)");
+  }
+  // Step 7.
+  if (typeof e.keysecondary === "string") row.secondary_keys = e.keysecondary;
+  else if (Array.isArray(e.keysecondary)) row.secondary_keys = strings(7, "keysecondary", e.keysecondary);
+  else if (present(e.keysecondary)) drop(7, "/keysecondary", e.keysecondary, "keysecondary (neither a list nor text)");
+  // Step 8.
+  if (typeof e.comment === "string") row.comment = e.comment;
+  else if (present(e.comment)) drop(8, "/comment", e.comment, "comment (not text)");
+  // Step 9.
+  row.content = typeof e.content === "string" ? e.content : "";
+  if (typeof e.content !== "string" && present(e.content)) drop(9, "/content", e.content, "content (not text)");
+  // Step 10.
+  for (const f of ["constant", "selective"]) {
+    const v = e[f];
+    if (typeof v === "boolean") row[f] = v;
+    else if (present(v)) drop(10, pointer(f), v, `${f} (not true or false)`);
+  }
+  // Step 11.
+  row.insertion_order = typeof e.order === "number" ? e.order : 100;
+  if (typeof e.order !== "number" && present(e.order)) drop(11, "/order", e.order, "order (not a number)");
+  // Steps 12 to 14.
+  row.enabled = !truthy(e.disable);
+  row.position = e.position === 0 ? "before_char" : "after_char";
+  row.use_regex = true;
+  // Step 15.
+  const ext = out.extensions as JsonObject;
+  if (!isObject(e.extensions) && present(e.extensions)) drop(15, "/extensions", e.extensions, "extensions (not an object)");
+  for (const [name, field, fallback] of ST_EXTENSIONS) {
+    const v = e[field];
+    const had = Object.hasOwn(ext, name);
+    const old = ext[name];
+    const next = v === undefined || (v === null && fallback !== NONE) ? (fallback === NONE ? undefined : fallback()) : clone(v);
+    if (had && (next === undefined || !deepEqual(old!, next))) drop(15, pointer("extensions", name), old!, `own extensions.${name} (replaced by its ${field})`);
+    if (next === undefined) delete ext[name];
+    else own(ext, name, next);
+  }
+  row.extensions = ext;
+  // Step 16.
+  for (const k of Object.keys(e)) {
+    if (READ_FIELDS.has(k) || !present(e[k])) continue;
+    if (k === "addMemo") keepOriginal(row, "/addMemo", clone(e[k]!));
+    else drop(16, pointer(k), e[k]!, `field ${k}`);
   }
   return row;
 }
 
-/** The V2 lorebook SillyTavern itself would make from a World Info export (§5), and the changes recorded. */
-export function worldInfoAsV2(json: JsonObject, rec: Recorder, fileName?: string): JsonObject {
-  rec.add({ step: "world-info", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. F.1",
-    message: "Read as SillyTavern World Info (entries keyed by uid, ordered by displayIndex)" });
-  // A name is the lorebook's own field (V2 and V4 both have it); every other top-level field goes to extensions.
-  const book: JsonObject = { entries: [], extensions: {} };
-  const bookExt = book.extensions as JsonObject;
+/** A SillyTavern World Info file as the `lorebook_v3` file the reference's app reader gives (ST-WI steps 1–16).
+ * `fileName` gives the book's name (SillyTavern names a world after its file). */
+export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string): JsonObject {
+  rec.add({ step: STEP, kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "references/app-readers.md, ST-WI",
+    message: "Read as SillyTavern World Info, as SillyTavern turns a world into a card's lorebook" });
+  const book: JsonObject = {};
+  const stem = fileName === undefined ? undefined : fileName.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
+  if (stem !== undefined) book.name = stem;
+  book.extensions = {};
+  // Step 2: originalData (the card's book as it was) and every other top-level key are left out.
   for (const [k, v] of Object.entries(json)) {
-    if (k === "entries") continue;
-    if (k === "ccedit") {
-      keepOriginal(book, "/ccedit", clone(v));
-      rec.add({ step: "world-info", kind: "loss", path: "/data/ccedit", before: v, after: undefined, specRef: "§4.3",
-        message: "The World Info has a field named ccedit, which is reserved; it is kept in extensions.ccedit.original." });
-    } else if (k !== "name") own(bookExt, k, clone(v));
-    else if (typeof v === "string") book.name = v;
-    else {
-      keepOriginal(book, "/name", clone(v));
-      rec.add({ step: "world-info", kind: "loss", path: "/data/name", before: v, after: undefined, specRef: "§2.3",
-        message: "The World Info name wasn't text and was read as absent." });
+    if (k === "entries" || !present(v)) continue;
+    keepOriginal(book, pointer(k), clone(v));
+    if (k === "originalData") continue;
+    rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer(k)), before: v, after: undefined, specRef: REF(2),
+      message: `The World Info file's ${k} is not part of a SillyTavern lorebook; it is kept in extensions.ccedit.original.` });
+  }
+  // Steps 3 and 4: the entries in JavaScript's key order; null values skipped, other non-objects dropped.
+  const entries: JsonObject[] = [];
+  for (const [key, e] of Object.entries(json.entries as JsonObject)) {
+    if (e === null) continue;
+    if (!isObject(e)) {
+      keepOriginal(book, pointer("entries", key), clone(e));
+      rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer("entries", key)), before: e, after: undefined, specRef: REF(4),
+        message: `World Info entry ${JSON.stringify(key)} isn't an object and is left out; it is kept in extensions.ccedit.original.` });
+      continue;
     }
+    entries.push(entry(e, `/data/entries/${entries.length}`, rec));
   }
-  if (typeof book.name !== "string") {
-    const original = json.originalData;
-    const named = isObject(original) && typeof original.name === "string" ? original.name : undefined;
-    const stem = fileName === undefined ? "" : fileName.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
-    const from = named !== undefined ? "originalData.name" : stem !== "" ? "the file name" : undefined;
-    if (from !== undefined) {
-      book.name = named ?? stem;
-      rec.add({ step: "world-info", kind: "mechanical", path: "/data/name", before: undefined, after: book.name, specRef: "§5",
-        message: `The World Info has no name; it is named from ${from}.` });
-    }
-  }
-  const source = isObject(json.entries) ? json.entries : {};
-  const keys = Object.keys(source).sort(keyOrder);
-  const dropped: JsonObject = {};
-  for (const k of keys) {
-    const v = source[k]!;
-    if (isObject(v)) continue;
-    own(dropped, k, clone(v));
-    keepOriginal(book, pointer("entries", k), clone(v));
-  }
-  if (Object.keys(dropped).length) {
-    rec.add({ step: "world-info", kind: "loss", path: "/data/entries", before: dropped, after: undefined, specRef: "§8.2",
-      message: `${Object.keys(dropped).length} World Info entries weren't objects and were left out; they are kept in extensions.ccedit.original.` });
-  }
-  const rows = keys.flatMap((k) => (isObject(source[k]) ? [{ k, e: source[k] as JsonObject }] : []));
-  rows.sort((a, b) => {
-    const da = displayIndex(a.e);
-    const db = displayIndex(b.e);
-    if (da !== undefined && db !== undefined && da !== db) return da - db;
-    if ((da === undefined) !== (db === undefined)) return da === undefined ? 1 : -1;
-    return keyOrder(a.k, b.k);
-  });
-  book.entries = rows.map(({ k, e }, i) => asV2Entry(k, e, `/data/entries/${i}`, rec));
-  return book;
+  book.entries = entries;
+  return { spec: "lorebook_v3", data: book };
 }

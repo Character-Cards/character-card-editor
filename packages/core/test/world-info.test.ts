@@ -1,10 +1,12 @@
+// SillyTavern World Info, read as the reference's app reader reads it (character-card-specs references/app-readers.md,
+// ST-WI steps 1–16), then lifted to V4. fixtures/spec/apps/st-world-info is run case by case in spec-apps.test.ts.
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { detect } from "../src/detect.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { applyGuesses } from "../src/lift/file.ts";
-import { ST_EXTENSION_NAMES, worldInfoAsV2 } from "../src/lift/world-info.ts";
+import { ST_EXTENSIONS, worldInfoAsV3 } from "../src/lift/world-info.ts";
 import { Recorder } from "../src/recorder.ts";
 import { validate } from "../src/validate/index.ts";
 import { deepEqual, type Json, type JsonObject } from "../src/json.ts";
@@ -13,22 +15,22 @@ const fixture = (): JsonObject =>
   JSON.parse(readFileSync(new URL("../../../fixtures/world-info/saltmarsh.json", import.meta.url), "utf8")) as JsonObject;
 const entriesOf = (doc: JsonObject) => (doc.data as JsonObject).entries as JsonObject[];
 const extOf = (e: JsonObject) => e.extensions as JsonObject;
-/** World Info names that have a V2 entry field (§5). */
-const V2_NAMES = new Set(["uid", "key", "keysecondary", "comment", "content", "constant", "selective", "order", "disable", "caseSensitive", "position"]);
+const keptOf = (o: JsonObject) => (((extOf(o).ccedit as JsonObject | undefined)?.original ?? {}) as JsonObject);
+const v3Of = (json: JsonObject, rec = new Recorder(), fileName?: string) => worldInfoAsV3(json, rec, fileName).data as JsonObject;
+/** The entry fields ST-WI steps 5–15 read, and the extension each step 15 field becomes. */
+const EXT_OF = new Map(ST_EXTENSIONS.map(([name, field]) => [field, name]));
+const READ = new Set(["uid", "key", "keysecondary", "comment", "content", "constant", "selective", "order", "disable", "position", "extensions", ...EXT_OF.keys()]);
 
-describe("detect", () => {
-  test("entries keyed by uid is World Info", () => {
+describe("detect (ST-WI step 1)", () => {
+  test("an entries object is World Info", () => {
     expect(detect({ entries: { 0: { uid: 0 }, 7: { uid: 7 } } })).toEqual({ kind: "lorebook", form: "st-world-info", specVersion: null });
     expect(detect(fixture())).toEqual({ kind: "lorebook", form: "st-world-info", specVersion: null });
-  });
-  test("an empty entries object is World Info; an entries array stays lorebook-v2", () => {
     expect(detect({ entries: {} }).form).toBe("st-world-info");
     expect(detect({ entries: [{ keys: [] }] }).form).toBe("lorebook-v2");
   });
-  test("some values not objects: still World Info when one is; none an object: not World Info", () => {
-    expect(detect({ entries: { 0: { uid: 0 }, 1: "broken" } }).form).toBe("st-world-info");
-    expect(() => detect({ entries: { 0: "a", 1: [1] } })).toThrow(/not a character card/);
-    expect(detect({ name: "Old", entries: { 0: 1 } }).form).toBe("v1");
+  test("whatever its values hold: no value need be an object, and a top-level name doesn't make a V1 card", () => {
+    expect(detect({ entries: { 0: "a", 1: [1] } }).form).toBe("st-world-info");
+    expect(detect({ name: "Old", entries: { 0: 1 } }).form).toBe("st-world-info");
   });
   test("a spec, or a data object beside a top-level name, wins", () => {
     expect(detect({ spec: "lorebook_v3", data: { entries: [] }, entries: { 0: {} } }).form).toBe("lorebook-v3");
@@ -38,98 +40,104 @@ describe("detect", () => {
   });
 });
 
-describe("worldInfoAsV2", () => {
-  test("field by field", () => {
+describe("worldInfoAsV3", () => {
+  test("field by field (steps 5–16): the lorebook_v3 file SillyTavern's conversion makes", () => {
     const rec = new Recorder();
-    const v2 = worldInfoAsV2(fixture(), rec);
-    const rows = v2.entries as JsonObject[];
-    expect(rows.map((r) => r.id)).toEqual([1, 2, 0, 3, 4]);
-    expect(rows[0]).toEqual({
+    const v3 = worldInfoAsV3(fixture(), rec);
+    expect(v3.spec).toBe("lorebook_v3");
+    const rows = (v3.data as JsonObject).entries as JsonObject[];
+    expect(rows.map((r) => r.id)).toEqual([0, 1, 2, 3, 4]);
+    expect(rows[1]).toEqual({
       id: 1, keys: ["tower", "spire"], secondary_keys: ["night"], comment: "The Tower",
       content: "The tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.",
-      constant: false, selective: true, insertion_order: 100, enabled: true, position: "before_char",
+      constant: false, selective: true, insertion_order: 100, enabled: true, position: "before_char", use_regex: true,
       extensions: {
         position: 0, display_index: 0, exclude_recursion: true, prevent_recursion: false, delay_until_recursion: false,
         probability: 100, useProbability: true, depth: 4, selectiveLogic: 2, outlet_name: "", group: "", group_override: false,
-        group_weight: 100, scan_depth: null, case_sensitive: null, match_whole_words: null, use_group_scoring: null,
-        automation_id: "", role: null, vectorized: false, sticky: 0, cooldown: 0, delay: 0,
+        group_weight: 100, scan_depth: null, case_sensitive: null, match_whole_words: null, use_group_scoring: false,
+        automation_id: "", role: 0, vectorized: false, sticky: 0, cooldown: 0, delay: 0,
         match_persona_description: false, match_character_description: false, match_character_personality: false,
         match_character_depth_prompt: false, match_scenario: false, match_creator_notes: false, triggers: [],
-        ignore_budget: false, character_filter: { isExclude: false, names: [], tags: [] }, addMemo: true,
+        ignore_budget: false,
+        // addMemo is dropped silently (step 16); characterFilter is dropped and reported. Both are kept here.
+        ccedit: { original: { "/addMemo": true, "/characterFilter": { isExclude: false, names: [], tags: [] } } },
       },
     });
-    expect(rows[1]).toMatchObject({ id: 2, position: "after_char", case_sensitive: true, extensions: { position: 4, depth: 2, role: 1, case_sensitive: true } });
+    expect(rows[2]).toMatchObject({ id: 2, position: "after_char", extensions: { position: 4, depth: 2, role: 1, case_sensitive: true } });
+    expect(rows[2]!.case_sensitive).toBeUndefined();
     expect(rows[4]).toMatchObject({ id: 4, enabled: false, extensions: { position: 7, outlet_name: "rumours" } });
-    expect(v2.extensions).toEqual({ originalData: fixture().originalData! });
-    expect(rec.changes).toEqual([{
-      id: "world-info:/data", step: "world-info", kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "App. F.1",
-      message: "Read as SillyTavern World Info (entries keyed by uid, ordered by displayIndex)",
-    }, {
-      id: "world-info:/data/name", step: "world-info", kind: "mechanical", path: "/data/name", before: undefined, after: "Saltmarsh", specRef: "§5",
-      message: "The World Info has no name; it is named from originalData.name.",
-    }]);
+    // Step 2: originalData is left out without a report; it is kept.
+    expect((v3.data as JsonObject).extensions).toEqual({ ccedit: { original: { "/originalData": fixture().originalData! } } });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => c.path)).toEqual(
+      [0, 1, 2, 3, 4].map((i) => `/data/entries/${i}/extensions/ccedit/original/~1characterFilter`));
   });
-  test("order: displayIndex, then uid (numbers before other keys); no displayIndex goes last", () => {
-    const v2 = worldInfoAsV2({ entries: { b: { content: "b" }, 10: { content: "10" }, 2: { content: "2" }, 5: { displayIndex: 1, content: "5" }, 9: { displayIndex: 0, content: "9" } } }, new Recorder());
-    expect((v2.entries as JsonObject[]).map((e) => e.content)).toEqual(["9", "5", "2", "10", "b"]);
+  test("order: JavaScript's key order (step 3): index keys by number, then the others as written", () => {
+    const rows = v3Of({ entries: { b: { content: "b" }, 10: { content: "10" }, "01": { content: "01" }, 2: { content: "2" }, 5: { displayIndex: 0, content: "5" } } }).entries as JsonObject[];
+    expect(rows.map((e) => e.content)).toEqual(["2", "5", "10", "b", "01"]);
   });
-  test("no uid: the id is the entry's key", () => {
-    const rows = worldInfoAsV2({ entries: { 3: { content: "x" }, tower: { content: "y" } } }, new Recorder()).entries as JsonObject[];
-    expect(rows.map((r) => r.id)).toEqual([3, "tower"]);
+  test("no uid: no id (step 5); the lift gives one", () => {
+    const rows = v3Of({ entries: { 3: { content: "x" }, tower: { content: "y" } } }).entries as JsonObject[];
+    expect(rows.map((r) => "id" in r)).toEqual([false, false]);
+    expect(entriesOf(liftJson({ entries: { 3: { content: "x" }, tower: { content: "y" } } }).doc).map((e) => e.id)).toEqual([0, 1]);
   });
   test("the input is not changed", () => {
     const input = fixture();
     const copy = structuredClone(input);
-    worldInfoAsV2(input, new Recorder());
+    worldInfoAsV3(input, new Recorder());
     liftJson(input);
     expect(input).toEqual(copy);
   });
-  test("a name is the book's name; other top-level fields go to the book's extensions", () => {
-    const v2 = worldInfoAsV2({ name: "Book", entries: {}, extensions: { x: 1 } }, new Recorder());
-    expect(v2).toEqual({ name: "Book", entries: [], extensions: { extensions: { x: 1 } } });
-    expect((liftJson({ name: "Saltmarsh", entries: { 0: { uid: 0, content: "A" } } }).doc.data as JsonObject).name).toBe("Saltmarsh");
-    expect((liftJson(fixture()).doc.data as JsonObject).name).toBe("Saltmarsh");
+  test("step 2: other top-level keys are left out, kept and reported; the name is the file's", () => {
+    const rec = new Recorder();
+    const book = v3Of({ name: "Book", entries: {}, extensions: { x: 1 }, gone: null }, rec, "dir/Salt Marsh.v2.json");
+    expect(book).toEqual({ name: "Salt Marsh.v2", entries: [], extensions: { ccedit: { original: { "/name": "Book", "/extensions": { x: 1 } } } } });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => [c.path, c.specRef])).toEqual([
+      ["/data/extensions/ccedit/original/~1name", "references/app-readers.md, ST-WI step 2"],
+      ["/data/extensions/ccedit/original/~1extensions", "references/app-readers.md, ST-WI step 2"],
+    ]);
+    expect("name" in v3Of({ name: "Book", originalData: { name: "Orig" }, entries: {} })).toBe(false);
   });
-  test("a name that isn't text is read as absent, a loss kept in the book's extensions.ccedit.original", () => {
-    const { doc, report } = liftJson({ name: 7, entries: {} });
-    const data = doc.data as JsonObject;
-    expect("name" in data).toBe(false);
-    expect((extOf(data).ccedit as JsonObject).original).toEqual({ "/name": 7 });
-    expect(report.changes.find((c) => c.step === "world-info" && c.kind === "loss")).toMatchObject({ path: "/data/name", before: 7 });
+  test("step 15: the entry's own extensions first; a value the 31 keys replace or remove is kept and reported", () => {
+    const rec = new Recorder();
+    const rows = v3Of({ entries: { 0: { uid: 0, extensions: { mine: 1, depth: 9, display_index: 3, group: "" }, depth: 2 } } }, rec).entries as JsonObject[];
+    const ext = extOf(rows[0]!);
+    expect(ext).toMatchObject({ mine: 1, depth: 2, group: "" });
+    expect("display_index" in ext).toBe(false);
+    expect(keptOf(rows[0]!)).toEqual({ "/extensions/depth": 9, "/extensions/display_index": 3 });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => c.specRef)).toEqual(["references/app-readers.md, ST-WI step 15", "references/app-readers.md, ST-WI step 15"]);
   });
-  test("an entry's own extensions are merged; a value SillyTavern's names replace is kept", () => {
-    const rows = worldInfoAsV2({ entries: { 0: { uid: 0, extensions: { mine: 1, depth: 9 }, depth: 2 } } }, new Recorder()).entries as JsonObject[];
-    expect(rows[0]!.extensions).toEqual({ mine: 1, depth: 2, ccedit: { original: { "/extensions/depth": 9 } } });
+  test("step 15's fallbacks: null for an absent field with no fallback leaves the key out; null with one gives it", () => {
+    const ext = extOf((v3Of({ entries: { 0: { excludeRecursion: null, depth: null, triggers: ["x"] } } }).entries as JsonObject[])[0]!);
+    expect(ext).toMatchObject({ exclude_recursion: null, depth: 4, triggers: ["x"], probability: null, useProbability: false, role: 0 });
+    expect("position" in ext || "display_index" in ext).toBe(false);
   });
 });
 
-describe("wrong types and non-objects (main §11, §8)", () => {
-  test("an entry that isn't an object is a loss, kept in the book's extensions.ccedit.original", () => {
+describe("wrong types and non-objects (Conventions 1 and 2)", () => {
+  test("an entry that isn't an object is left out, kept in the book's original map and reported; null is skipped", () => {
     const { doc, report } = liftJson({ entries: { 0: { uid: 0, key: ["a"], content: "A" }, "1/x": "broken", 2: null } });
     expect(entriesOf(doc)).toHaveLength(1);
-    expect(((extOf(doc.data as JsonObject).ccedit as JsonObject).original as JsonObject)).toEqual({ "/entries/1~1x": "broken", "/entries/2": null });
+    expect(keptOf(doc.data as JsonObject)).toEqual({ "/entries/1~1x": "broken" });
     const loss = report.changes.find((c) => c.step === "world-info" && c.kind === "loss")!;
-    expect(loss).toMatchObject({ path: "/data/entries", before: { "1/x": "broken", 2: null } });
-    expect(loss.message).toBe("2 World Info entries weren't objects and were left out; they are kept in extensions.ccedit.original.");
+    expect(loss).toMatchObject({ path: "/data/extensions/ccedit/original/~1entries~11~01x", before: "broken", specRef: "references/app-readers.md, ST-WI step 4" });
   });
-  test("disable that isn't a boolean is read as absent (enabled), a loss", () => {
-    const { doc, report } = liftJson({ entries: { 0: { uid: 0, content: "A", disable: "yes" } } });
-    const e = entriesOf(doc)[0]!;
-    expect(e.enabled).toBe(true);
-    expect((extOf(e).ccedit as JsonObject).original).toEqual({ "/disable": "yes" });
-    expect(report.changes.find((c) => c.step === "world-info" && c.kind === "loss")).toMatchObject({ path: "/data/entries/0/enabled", before: "yes" });
+  test("wrong-typed fields get the step's default and are kept; wrong list items are left out", () => {
+    const rec = new Recorder();
+    const row = (v3Of({ entries: { 0: { uid: true, key: ["a", 1, null], keysecondary: 5, comment: 2, content: [], constant: "y", order: "1" } } }, rec).entries as JsonObject[])[0]!;
+    expect(row).toMatchObject({ keys: ["a"], content: "", insertion_order: 100 });
+    expect(["id", "secondary_keys", "comment", "constant"].filter((k) => k in row)).toEqual([]);
+    expect(keptOf(row)).toEqual({ "/uid": true, "/key/1": 1, "/keysecondary": 5, "/comment": 2, "/content": [], "/constant": "y", "/order": "1" });
+    expect(rec.changes.filter((c) => c.kind === "loss").map((c) => c.specRef.replace(/.*step /, ""))).toEqual(["5", "6", "7", "8", "9", "10", "11"]);
   });
-  test("null disable and null position are kept in extensions, with no V2 field", () => {
-    const rows = worldInfoAsV2({ entries: { 0: { uid: 0, disable: null, position: null } } }, new Recorder()).entries as JsonObject[];
-    expect(rows[0]).toEqual({ id: 0, extensions: { disable: null, position: null } });
+  test("disable is tested as JavaScript tests it (step 12), and not reported", () => {
+    const enabled = (disable: Json) => ((v3Of({ entries: { 0: { disable } } }).entries as JsonObject[])[0]!).enabled;
+    expect([false, 0, "", null].map(enabled)).toEqual([true, true, true, true]);
+    expect([true, 1, "no", [], {}].map(enabled)).toEqual([false, false, false, false, false]);
   });
-  test("position that is neither a number nor text is read as absent, a loss", () => {
-    const { doc, report } = liftJson({ entries: { 0: { uid: 0, content: "A", position: [1] } } });
-    const e = entriesOf(doc)[0]!;
-    expect(e.content).toBe("A");
-    expect(extOf(e).position).toBeUndefined();
-    expect((extOf(e).ccedit as JsonObject).original).toEqual({ "/position": [1] });
-    expect(report.changes.find((c) => c.step === "world-info" && c.kind === "loss")).toMatchObject({ path: "/data/entries/0/position", before: [1] });
+  test("only the number 0 is before_char (step 13); the value is kept in extensions.position", () => {
+    const of = (position: Json) => ((v3Of({ entries: { 0: { position } } }).entries as JsonObject[])[0]!);
+    expect([0, -0, "0", false, 4, [1]].map((p) => of(p).position)).toEqual(["before_char", "before_char", "after_char", "after_char", "after_char", "after_char"]);
+    expect(extOf(of([1])).position).toEqual([1]);
   });
   test("empty entries: an empty lorebook", () => {
     const { doc, kind, report } = liftJson({ entries: {} });
@@ -141,55 +149,54 @@ describe("wrong types and non-objects (main §11, §8)", () => {
 
 describe("a field named ccedit", () => {
   test("top level: kept with the dropped entries, both survive", () => {
-    const { doc, report } = liftJson({ ccedit: "top", entries: { 0: "bad", 1: { uid: 1 } } });
-    expect((extOf(doc.data as JsonObject).ccedit as JsonObject).original).toEqual({ "/ccedit": "top", "/entries/0": "bad" });
-    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/ccedit")).toMatchObject({ kind: "loss", before: "top" });
+    const { doc } = liftJson({ ccedit: "top", entries: { 0: "bad", 1: { uid: 1 } } });
+    expect(keptOf(doc.data as JsonObject)).toEqual({ "/ccedit": "top", "/entries/0": "bad" });
   });
   test("entry: kept beside another kept original", () => {
-    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: "yes", ccedit: "mine" } } });
-    expect((extOf(entriesOf(doc)[0]!).ccedit as JsonObject).original).toEqual({ "/disable": "yes", "/ccedit": "mine" });
-    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/ccedit")).toMatchObject({ kind: "loss", before: "mine" });
+    const { doc } = liftJson({ entries: { 0: { uid: 0, order: "x", ccedit: "mine" } } });
+    expect(keptOf(entriesOf(doc)[0]!)).toEqual({ "/order": "x", "/ccedit": "mine" });
   });
 });
 
 describe("the lifted fixture", () => {
-  test("a valid V4 lorebook, entries in displayIndex order, with Appendix F decorators", () => {
+  test("a valid V4 lorebook, entries in key order, with Appendix F decorators", () => {
     const { doc, kind, report } = liftJson(fixture());
     expect(kind).toBe("lorebook");
     expect(report.form).toBe("st-world-info");
     expect(validate(doc, "lorebook").filter((d) => d.severity === "error")).toEqual([]);
     const entries = entriesOf(doc);
-    expect(entries.map((e) => [e.id, e.name ?? e.comment, e.enabled, e.insertion_order, e.case_sensitive])).toEqual([
-      [1, "The Tower", true, 100, undefined],
-      [2, "Mira", true, 100, true],
-      [0, "The Old Road", true, 90, undefined],
-      [3, "Harbour", true, 80, false],
-      [4, "Smugglers (unused)", false, 100, undefined],
+    expect(entries.map((e) => [e.id, e.name ?? e.comment, e.enabled, e.insertion_order])).toEqual([
+      [0, "The Old Road", true, 90],
+      [1, "The Tower", true, 100],
+      [2, "Mira", true, 100],
+      [3, "Harbour", true, 80],
+      [4, "Smugglers (unused)", false, 100],
     ]);
     // §13.4 step 8: the lines of steps 3, 5 and 6 in that order, then Appendix F's; no blank line added.
     expect(entries.map((e) => e.content)).toEqual([
+      "@@position after_char\n@@unrecursive\n@@activate_only_after 3\nThe old road crosses the marsh on a stone causeway. At high tide {{user}} must wait at the toll house.",
       "@@position before_char\n@@exclude_keys night\n@@no_recursive_search\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.",
       "@@depth 2\n@@role user\n@@probability 40\n@@match_full_word\nMira keeps the toll house and knows every boat by its sail.",
-      "@@position after_char\n@@unrecursive\n@@activate_only_after 3\nThe old road crosses the marsh on a stone causeway. At high tide {{user}} must wait at the toll house.",
       "@@additional_keys ship\n@@additional_keys boat\n@@match_partial_word\nThe harbour silts up every spring; only flat-bottomed boats can reach the quay.",
       "Nobody in Saltmarsh admits to knowing the smugglers.",
     ]);
-    expect(extOf(entries[4]!)).toMatchObject({ position: 7, outlet_name: "rumours", ignore_budget: true, character_filter: { isExclude: true, names: ["Mira"], tags: [] } });
-    expect(extOf(doc.data as JsonObject)).toEqual({ originalData: fixture().originalData! });
+    expect(extOf(entries[4]!)).toMatchObject({ position: 7, outlet_name: "rumours", ignore_budget: true });
+    expect(keptOf(entries[4]!)).toMatchObject({ "/characterFilter": { isExclude: true, names: ["Mira"], tags: [] } });
+    expect(keptOf(doc.data as JsonObject)).toEqual({ "/originalData": fixture().originalData! });
   });
   test("the change record: world-info first, one Appendix F judgement per entry it changes (Mira's settings are §13.4 step 6's)", () => {
     const { report } = liftJson(fixture());
     expect(report.changes[0]).toMatchObject({ step: "world-info", kind: "mechanical" });
-    expect(report.changes.filter((c) => c.step === "world-info")).toHaveLength(2);
+    expect(report.changes.filter((c) => c.step === "world-info")).toHaveLength(6);
     const f = report.changes.filter((c) => c.step === "appendix-f.sillytavern-entry");
-    expect(f.map((c) => [c.kind, c.path])).toEqual([0, 2, 3, 4].map((i) => ["judgement", `/data/entries/${i}`]));
+    expect(f.map((c) => [c.kind, c.path])).toEqual([0, 1, 3, 4].map((i) => ["judgement", `/data/entries/${i}`]));
     expect(f[3]!.message).toMatch(/extensions.position 7 has no V4 equivalent/);
-    expect(report.changes.find((c) => c.step === "lorebook.st-settings" && c.path === "/data/entries/1/content")).toMatchObject({ kind: "mechanical", specRef: "§13.4 step 6" });
+    expect(report.changes.find((c) => c.step === "lorebook.st-settings" && c.path === "/data/entries/2/content")).toMatchObject({ kind: "mechanical", specRef: "§13.4 step 6" });
   });
   test("rejecting the Appendix F judgements gives the plain §13 conversion", () => {
     const { doc, report } = liftJson(fixture());
     const plain = applyGuesses(doc, report, "reject");
-    expect(entriesOf(plain)[0]!.content).toBe("@@position before_char\n@@exclude_keys night\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.");
+    expect(entriesOf(plain)[1]!.content).toBe("@@position before_char\n@@exclude_keys night\nThe tower of Saltmarsh leans toward the sea. {{char}} climbs it every morning to read the tide.");
     expect(liftJson(fixture(), { extras: false }).doc).toEqual(plain);
   });
 });
@@ -200,86 +207,66 @@ describe("nothing lost (property)", () => {
   const known = fc.record({
     uid: fc.integer({ min: 0, max: 50 }),
     key: fc.array(fc.string(), { maxLength: 3 }),
-    keysecondary: fc.array(fc.string(), { maxLength: 3 }),
     comment: fc.string(),
     content: words,
     constant: fc.boolean(),
-    selective: fc.boolean(),
     order: fc.integer(),
     disable: fc.boolean(),
-    caseSensitive: fc.option(fc.boolean()),
     position: fc.integer({ min: 0, max: 7 }),
-    ...Object.fromEntries(Object.keys(ST_EXTENSION_NAMES).filter((k) => k !== "position" && k !== "caseSensitive").map((k) => [k, value])),
+    ...Object.fromEntries([...EXT_OF.keys()].filter((k) => k !== "position").map((k) => [k, value])),
   }, { requiredKeys: [] });
-  const RESERVED = new Set(["extensions", "localizations"]);
-  const unknown = fc.dictionary(fc.string({ minLength: 1 }).filter((k) => !Object.hasOwn(ST_EXTENSION_NAMES, k) && !RESERVED.has(k) && !V2_NAMES.has(k)), value, { maxKeys: 3 });
+  const unknown = fc.dictionary(fc.string({ minLength: 1 }).filter((k) => !READ.has(k) && k !== "__proto__"), value, { maxKeys: 3 });
 
-  test("every key of an entry reaches the V4 book or an extensions entry", () => {
+  test("every key of an entry reaches the lorebook entry, its extensions, or its extensions.ccedit.original", () => {
     fc.assert(fc.property(known, unknown, (k, u) => {
-      const raw: JsonObject = { ...(k as JsonObject) };
-      for (const [name, v] of Object.entries(u)) Object.defineProperty(raw, name, { value: v, enumerable: true, writable: true, configurable: true });
-      const { doc, report } = liftJson({ entries: { 0: raw } });
-      const e = entriesOf(doc)[0]!;
+      const raw: JsonObject = { ...(k as JsonObject), ...u };
+      const e = (v3Of({ entries: { 0: raw } }).entries as JsonObject[])[0]!;
       const ext = extOf(e);
-      const kept = ((ext.ccedit as JsonObject | undefined)?.original ?? {}) as JsonObject;
-      const recorded = (step: string) => report.changes.some((c) => c.step === step && c.path.startsWith("/data/entries/0"));
+      const kept = keptOf(e);
       for (const [name, v] of Object.entries(raw)) {
+        if (v === null && !EXT_OF.has(name)) continue; // null is absent (Convention 1)
         const reached = ((): boolean => {
           switch (name) {
             case "uid": return e.id === v;
-            case "ccedit": return deepEqual(kept["/ccedit"], v as Json);
-            case "key": return deepEqual(e.keys, v) || deepEqual(kept["/keys"], v);
+            case "key": return deepEqual(e.keys, v);
             case "comment": return e.comment === v;
-            case "content": return typeof e.content === "string" && e.content.endsWith(v as string);
+            case "content": return e.content === v;
             case "constant": return e.constant === v;
             case "order": return e.insertion_order === v;
             case "disable": return e.enabled === !v;
-            case "keysecondary": case "selective": return recorded("lorebook.secondary-keys") || /@@(additional|exclude)_keys/.test(e.content as string);
             default: {
-              const where = Object.hasOwn(ST_EXTENSION_NAMES, name) ? ST_EXTENSION_NAMES[name]! : name;
-              return Object.hasOwn(ext, where) && deepEqual(ext[where], v as Json);
+              const where = EXT_OF.get(name);
+              if (where !== undefined) return deepEqual(ext[where]!, v as Json) || (v === null && Object.hasOwn(ext, where));
+              return deepEqual(kept[`/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`]!, v as Json);
             }
           }
         })();
         if (!reached) throw new Error(`${name} = ${JSON.stringify(v)} did not reach the book: ${JSON.stringify(e)}`);
       }
-      if (typeof raw.caseSensitive === "boolean" && e.case_sensitive !== raw.caseSensitive) throw new Error("case_sensitive");
     }), { numRuns: 300 });
   });
 });
 
 describe("a foreign extensions.ccedit on an entry that has another loss too", () => {
-  const lost = (doc: JsonObject) => ((extOf(entriesOf(doc)[0]!).ccedit as JsonObject).original as JsonObject);
   test("a non-object ccedit is kept with the other originals and recorded", () => {
-    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: "yes", extensions: { ccedit: "foreign" } } } });
-    expect(lost(doc)).toEqual({ "/extensions/ccedit": "foreign", "/disable": "yes" });
-    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/extensions/ccedit")).toMatchObject({ kind: "loss", before: "foreign" });
+    const { doc, report } = liftJson({ entries: { 0: { uid: 0, order: "yes", extensions: { ccedit: "foreign" } } } });
+    expect(keptOf(entriesOf(doc)[0]!)).toEqual({ "/extensions/ccedit": "foreign", "/order": "yes" });
+    expect(report.changes.find((c) => c.path === "/data/entries/0/extensions/ccedit")).toMatchObject({ kind: "loss", before: "foreign" });
   });
   test("a non-object ccedit.original is kept with the other originals and recorded", () => {
-    const { doc, report } = liftJson({ entries: { 0: { uid: 0, disable: 3, extensions: { ccedit: { original: "orig-str" } } } } });
-    expect(lost(doc)).toEqual({ "/extensions/ccedit/original": "orig-str", "/disable": 3 });
-    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/entries/0/extensions/ccedit/original")).toMatchObject({ kind: "loss", before: "orig-str" });
+    const { doc, report } = liftJson({ entries: { 0: { uid: 0, order: "x", extensions: { ccedit: { original: "orig-str" } } } } });
+    expect(keptOf(entriesOf(doc)[0]!)).toEqual({ "/extensions/ccedit/original": "orig-str", "/order": "x" });
+    expect(report.changes.find((c) => c.path === "/data/entries/0/extensions/ccedit/original")).toMatchObject({ kind: "loss", before: "orig-str" });
   });
 });
 
-describe("a book with no name of its own", () => {
+describe("the book's name (step 2)", () => {
   const nameOf = (doc: JsonObject) => (doc.data as JsonObject).name;
-  test("a top-level name wins", () => {
-    expect(nameOf(liftJson({ name: "Top", originalData: { name: "Orig" }, entries: {} }, { fileName: "f.json" }).doc)).toBe("Top");
+  test("the file's name without its extension, whatever the file holds", () => {
+    expect(nameOf(liftJson({ name: "Top", originalData: { name: "Orig" }, entries: {} }, { fileName: "dir/Salt Marsh.v2.json" }).doc)).toBe("Salt Marsh.v2");
   });
-  test("then originalData.name, recorded as a mechanical change", () => {
-    const { doc, report } = liftJson({ originalData: { name: "Orig" }, entries: {} }, { fileName: "f.json" });
-    expect(nameOf(doc)).toBe("Orig");
-    expect(report.changes.find((c) => c.step === "world-info" && c.path === "/data/name")).toMatchObject({ kind: "mechanical", after: "Orig" });
-  });
-  test("then the file's name without its extension; a non-string originalData.name is skipped", () => {
-    const { doc, report } = liftJson({ originalData: { name: 5 }, entries: {} }, { fileName: "dir/Salt Marsh.v2.json" });
-    expect(nameOf(doc)).toBe("Salt Marsh.v2");
-    expect(report.changes.find((c) => c.path === "/data/name" && c.kind === "mechanical")?.message).toMatch(/file name/);
-  });
-  test("a name that isn't text still falls back; no file name and no originalData leaves it absent", () => {
-    expect(nameOf(liftJson({ name: 7, entries: {} }, { fileName: "b.json" }).doc)).toBe("b");
-    expect(nameOf(liftJson({ entries: {} }).doc)).toBeUndefined();
+  test("no file name: no name", () => {
+    expect(nameOf(liftJson({ name: "Top", originalData: { name: "Orig" }, entries: {} }).doc)).toBeUndefined();
   });
 });
 

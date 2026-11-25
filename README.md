@@ -196,12 +196,15 @@ recorded, the first one naming what the file was read as ("Read as an Agnai char
 …). Fields that have no place on a V4 card are kept under `extensions.agnai`, `extensions.risuai` or
 `extensions.voxta`, so nothing is lost. Chats are not imported.
 
-- **Agnai:** a native character JSON (each persona kind: plain text, W++, SBF, Boostyle, attributes; the description
-  is rendered as Agnai renders it and the structured persona is kept), the older textgen JSON (`char_name`, …), and a
-  memory book (a lorebook). Only an `image/*` `data:` avatar becomes the card's main icon; any other avatar is kept
-  and noted. An avatar at a web address or an Agnai server path is **never downloaded** (ccedit makes no network
-  requests): the change list says so and the address is kept in `extensions.agnai.avatar`. A character's own
-  `extensions` merge into the card's `extensions`.
+- **Agnai:** a native character JSON, read as the character-card-specs reference app reader reads it
+  (`references/app-readers.md`, AGNAI steps): the V3 card Agnai's Tavern export makes. The description is the persona
+  rendered as Agnai renders it (each persona kind: plain text, W++, SBF, Boostyle, attributes; a persona with no kind
+  gives Agnai's `[Character not fully loaded]`), the structured persona, voice and appearance are kept in
+  `extensions.agnai`, and fields Agnai's export leaves out are kept in `extensions.ccedit.original`. ccedit also
+  sets `appearance`, `language` (from a `culture` that is a language tag) and the main icon (only an `image/*` `data:`
+  avatar). An avatar at a web address or an Agnai server path is **never downloaded** (ccedit makes no network
+  requests): the change list says so and the address is kept. Also the older textgen JSON (`char_name`, …) and a
+  memory book (a lorebook).
 - **RisuAI:** a lorebook file (`{"type": "risu", …}`) and a module, as a `.risum` file, a JSON module or a module
   CHARX, each read as a V4 lorebook. RisuAI folders have no V4 equivalent: each entry keeps its folder's name in
   `extensions.risu_folder`. A module's regex scripts, triggers, toggles and other settings are kept in
@@ -345,10 +348,11 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   the whole picture, **100%** its natural size; the pixel and file size are shown below, and animated PNGs play.
   Escape closes it. It changes nothing, so it works in a read-only tab, as Sort does.
 - **SillyTavern World Info** exports (a lorebook whose `entries` is an object keyed by uid) are read as lorebooks,
-  here and in the CLI (`inspect`, `validate`, `upgrade`): entries in SillyTavern's display order, each field under its
-  V2 name or kept in the entry's `extensions` under SillyTavern's own name, so its settings become decorators as for
-  a SillyTavern character book. A book with no `name` is named from `originalData.name`, else from the file's name
-  without its extension. The list shows them as "st-world-info → V4 · lorebook".
+  here and in the CLI (`inspect`, `validate`, `upgrade`), as the character-card-specs reference app reader reads them
+  (`references/app-readers.md`, ST-WI steps): the book SillyTavern makes when it puts a world into a card, entries in
+  the file's key order, SillyTavern's settings in each entry's `extensions`, so they become decorators as for a
+  SillyTavern character book. Fields the conversion leaves out are kept in `extensions.ccedit.original`. The book is
+  named from the file's name without its extension. The list shows them as "st-world-info → V4 · lorebook".
 - **Agnai, RisuAI and Voxta files** (see Imports from other apps) import as cards do; **Import** also offers
   `.risum`, `.voxpkg` and `.zip`. Each character and book of a Voxta package is a card of its own in the list, shown
   "from harbour.voxpkg"; its Original is the whole package, and **Reset** and **Re-upgrade** take that item out of it

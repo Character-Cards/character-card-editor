@@ -14,7 +14,7 @@ import type { Recorder } from "../recorder.ts";
  * so kept values follow the `extensions.ccedit.original` key rule (card map from the source root; lorebook and
  * entry maps relative to their own book or entry).
  */
-function tidyHolder(holder: JsonObject, at: string, keyBase: string, rec: Recorder, dropSource: boolean, dropDerived: boolean): JsonObject {
+export function tidyHolder(holder: JsonObject, at: string, keyBase: string, rec: Recorder, dropSource: boolean, dropDerived: boolean): JsonObject {
   const ext = holder.extensions;
   if (!isObject(ext) || !Object.hasOwn(ext, "ccedit")) return holder;
   const own = ext.ccedit!;

@@ -179,7 +179,8 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
   // with Appendix F on, recorded on master 15f4b37 before the derived record existed. Re-recorded in phase 10 (task 2)
   // for each file with a lorebook entry whose §13.4 conversion changed: no blank line after the decorator run
   // (step 8), new ids as whole numbers (step 2), and the steps 3-6 and 9 lines and order of the spec. Re-recorded in
-  // phase 11 (task 1) for the three files whose conversion now follows packages/CHOICES.md: decorators, locales, notes.
+  // phase 11 (task 1) for the three files whose conversion now follows packages/CHOICES.md: decorators, locales, notes;
+  // and in phase 11 (task 4) for the World Info and Agnai character files, now read as the reference app readers read them.
   const MASTER: Record<string, string> = {
     "golden/inputs/v2-card.json": "1ca9e9758ca50025",
     "golden/inputs/v2-labelled-31.json": "ed352d1de66959ea",
@@ -200,12 +201,12 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
     "golden/inputs/v3-tags.json": "1802ab738406b5d3",
     "golden/inputs/v3-talkativeness-bad.json": "be6e92e92a7b9e79",
     "golden/inputs/v31-keys.json": "a5f6863c80deb198",
-    "world-info/saltmarsh.json": "c3710798321ae75e",
-    "apps/agnai/character-attributes.json": "7727fd027f719414",
-    "apps/agnai/character-boostyle.json": "6116dee994ba3545",
-    "apps/agnai/character-sbf.json": "8b42e707cc4ccf03",
-    "apps/agnai/character-text.json": "8fd02115aebe8e42",
-    "apps/agnai/character-wpp.json": "0511b89234fc5930",
+    "world-info/saltmarsh.json": "23987b5cb08ec4c6",
+    "apps/agnai/character-attributes.json": "04975a9a8217816f",
+    "apps/agnai/character-boostyle.json": "427ae74cbcab9cb8",
+    "apps/agnai/character-sbf.json": "e21c429a0b5faeab",
+    "apps/agnai/character-text.json": "896cec572f7042c9",
+    "apps/agnai/character-wpp.json": "c35e8e9e43f68a2a",
     "apps/agnai/memory-book.json": "024680914b4d7eb4",
     "apps/agnai/textgen.json": "5c5b1724da6aab69",
     "apps/risu/harbour-rules.json": "5d4e880ade0add66",

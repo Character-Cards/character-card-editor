@@ -9,7 +9,7 @@ import { appendixDWith, keepTopLevel, readV4, v3AsV4 } from "./card.ts";
 import { tidyBrokenMacros, tidyDocMacros } from "../macro-tidy.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
-import { worldInfoAsV2 } from "./world-info.ts";
+import { worldInfoAsV3 } from "./world-info.ts";
 import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
 import { risuLorebookAsV2 } from "./risu-lorebook.ts";
 import { risuModuleAsV2 } from "./risu-module.ts";
@@ -37,9 +37,10 @@ export type FirstStep = (json: JsonObject, rec: Recorder, options: LiftOptions) 
 type ReadDirectly = "v1" | "v2" | "v3" | "v3+3.1" | "v2-labelled+3.1" | "v4" | "lorebook-v2" | "lorebook-v3" | "lorebook-v4";
 
 const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
-  // World Info is first read as the V2 lorebook SillyTavern would make of it.
-  "st-world-info": (json, rec, options) => ({ read: worldInfoAsV2(json, rec, options.fileName), form: "lorebook-v2" }),
-  "agnai-character": (json, rec) => ({ read: agnaiCharacterAsV3(json, rec), form: "v3" }),
+  // World Info and an Agnai character are first read as the reference's app readers read them
+  // (character-card-specs references/app-readers.md): the lorebook_v3 file and the V3 card.
+  "st-world-info": (json, rec, options) => ({ read: worldInfoAsV3(json, rec, options.fileName), form: "lorebook-v3" }),
+  "agnai-character": (json, rec, options) => ({ read: agnaiCharacterAsV3(json, rec, options.extras !== false), form: "v3" }),
   "agnai-textgen": (json, rec) => ({ read: agnaiTextgenAsV3(json, rec), form: "v3" }),
   "agnai-memory": (json, rec) => ({ read: agnaiMemoryAsV2(json, rec), form: "lorebook-v2" }),
   // RisuAI's lorebook files and modules are first read as the V2 lorebook RisuAI's own V3 export writes.
