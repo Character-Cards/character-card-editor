@@ -79,7 +79,10 @@ known-differences list with its reason:
 - a V4 card's legacy `x-risu-asset` is rewritten to `inline`.
 
 The character-card-specs session is adopting rows 20, 23, 38 and 40 (and possibly 5, with a report) in the reference
-libraries; when they land they arrive as a change note, are re-vendored, and leave this list. Row 58 was withdrawn:
+libraries (their round "E2a": each a default plus `dropped` at the value's own pointer, rules `§2.3`, `Appendix D`,
+`§13.4 step 1`; invalid UTF-8 opened with a warning; CHARX path checks on write; exactly one BOM removed). ccedit
+records its spec losses for these with those same pointers and rule strings from Task 4 on. When E2a lands it arrives
+as a change note, is re-vendored, and these rows leave this list. Row 58 was withdrawn:
 ccedit's own behaviour there was a silent loss, so ccedit adopts the reference's rule (§1.1 item 2).
 
 **Out of scope:** Backyard `.byaf`; RisuAI `.risum` (the reference has no reader); the Python library; app-format loss
