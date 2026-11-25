@@ -50,8 +50,9 @@ export function repairBookNumbers(book: JsonObject, path: string, rec: Recorder)
 
 /** The tag a locale key `tag` becomes among `taken`, or undefined when it stays. */
 function renamed(tag: string, taken: readonly string[]): string | undefined {
+  if (SCHEMA_TAG.test(tag)) return undefined;
   const fixed = normalizeTag(tag);
-  if (fixed === undefined || fixed === tag || taken.some((t) => t.toLowerCase() === fixed.toLowerCase())) return undefined;
+  if (fixed === undefined || taken.some((t) => t.toLowerCase() === fixed.toLowerCase())) return undefined;
   return fixed;
 }
 
@@ -116,9 +117,9 @@ export function repairCard(data: JsonObject, keep: (rel: string, value: Json) =>
     });
   }
   // 4. Locale tags.
-  if (typeof data.language === "string") {
+  if (typeof data.language === "string" && !SCHEMA_TAG.test(data.language)) {
     const fixed = normalizeTag(data.language);
-    if (fixed !== undefined && fixed !== data.language) {
+    if (fixed !== undefined) {
       keep("/language", data.language);
       change(rec, "/data/language", data.language, fixed, `The language ${JSON.stringify(data.language)} was written ${JSON.stringify(fixed)}, the form of a language tag.`);
       data.language = fixed;

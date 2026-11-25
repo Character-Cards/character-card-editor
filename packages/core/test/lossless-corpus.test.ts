@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { liftJson, validate } from "../src/index.ts";
+import { liftJson, ReadError, validate } from "../src/index.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const INVALID = "fixtures/spec/invalid";
@@ -97,6 +97,10 @@ const STILL_INVALID: StillInvalid[] = [
   { file: "v4-lorebook/entry-localization-content-decorator.json", pointer: "/data/entries/0/localizations/fr/content", reason: "an entry locale with a field of the wrong kind or decorators in its content; repairing it would lose translation text" },
 ];
 
+/** Files ccedit refuses to read (a ReadError): never lifted, so nothing to repair. Any other file whose lift throws, or
+ * a listed one that no longer throws, fails the test. */
+const REFUSED = ["v1/missing-name.json", "v1/not-an-object.json", "v2/missing-spec.json", "v3/missing-spec.json", "v3-lorebook/missing-spec.json"];
+
 function walk(dir: string): string[] {
   return readdirSync(join(ROOT, dir)).sort().flatMap((name) => {
     const rel = `${dir}/${name}`;
@@ -105,24 +109,30 @@ function walk(dir: string): string[] {
 }
 
 /** The first schema error's pointer of each invalid card or lorebook that a lift with extras on still leaves invalid. */
-function found(): { file: string; pointer: string }[] {
+function found(): { invalid: { file: string; pointer: string }[]; refused: string[] } {
   const out: { file: string; pointer: string }[] = [];
+  const refused: string[] = [];
   for (const rel of walk(INVALID).filter((f) => f.endsWith(".json") && !f.endsWith(".expect.json"))) {
     let lifted;
     try {
       lifted = liftJson(JSON.parse(readFileSync(join(ROOT, rel), "utf8")));
-    } catch {
-      continue; // not a card or a lorebook: refused, never lifted
+    } catch (e) {
+      if (!(e instanceof ReadError)) throw e;
+      refused.push(rel.slice(INVALID.length + 1)); // refused, never lifted
+      continue;
     }
     const errors = validate(lifted.doc, lifted.kind).filter((d) => d.rule === "schema" && d.severity === "error");
     if (errors.length) out.push({ file: rel.slice(INVALID.length + 1), pointer: errors[0]!.path });
   }
-  return out;
+  return { invalid: out, refused };
 }
 
 describe("fixtures/spec/invalid after a lift with extras on", () => {
   test("exactly the listed files are still schema-invalid, at the listed pointers", () => {
-    expect(found()).toEqual(STILL_INVALID.map(({ file, pointer }) => ({ file, pointer })));
+    expect(found().invalid).toEqual(STILL_INVALID.map(({ file, pointer }) => ({ file, pointer })));
+  });
+  test("exactly the listed files are refused, and no other lift throws", () => {
+    expect(found().refused).toEqual(REFUSED);
   });
   test("every listed file gives its reason", () => {
     for (const row of STILL_INVALID) expect(row.reason.length, row.file).toBeGreaterThan(10);

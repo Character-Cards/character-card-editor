@@ -110,9 +110,10 @@ describe("4. locale tags", () => {
     expect(schemaErrors(on.doc).filter((e) => e.path.startsWith("/data/localizations"))).toEqual([]);
     expect(Object.keys(data(liftJson(input, { extras: false }).doc).localizations as JsonObject)).toEqual(["en_US"]);
   });
-  test("EN-us becomes en-US, and a tag that already exists blocks it", () => {
-    const r = liftJson(v4({ localizations: { "EN-us": { name: "N" } } }));
-    expect(Object.keys(data(r.doc).localizations as JsonObject)).toEqual(["en-US"]);
+  test("a tag the schema accepts stays as written, and a tag that already exists blocks a rename", () => {
+    const r = liftJson(v4({ localizations: { "EN-us": { name: "N" } }, language: "EN-us" }));
+    expect(Object.keys(data(r.doc).localizations as JsonObject)).toEqual(["EN-us"]);
+    expect(data(r.doc).language).toBe("EN-us");
     const blocked = liftJson(v4({ localizations: { "en-US": { name: "A" }, en_US: { name: "B" } } }));
     expect(Object.keys(data(blocked.doc).localizations as JsonObject)).toEqual(["en-US", "en_US"]);
     expect((data(blocked.doc).localizations as JsonObject)["en-US"]).toEqual({ name: "A" });
@@ -167,6 +168,18 @@ describe("7. an entry id of empty text", () => {
     expect(schemaErrors(on.doc).filter((e) => e.path.endsWith("/id"))).toEqual([]);
     const off = (data(liftJson(input, { extras: false }).doc).character_book as JsonObject).entries as JsonObject[];
     expect(off[0]!.id).toBe("");
+  });
+});
+
+describe("2b. a negative V4 depth_prompt.depth", () => {
+  test("is read as 0 (as for V3 input), original kept, mechanical change", () => {
+    const input = v4({ depth_prompt: { prompt: "p", depth: -3 } });
+    const on = liftJson(input);
+    expect((data(on.doc).depth_prompt as JsonObject).depth).toBe(0);
+    expect(original(data(on.doc))["/data/depth_prompt/depth"]).toBe(-3);
+    expect(mechanical(on, "/data/depth_prompt/depth").length).toBe(1);
+    expect(schemaErrors(on.doc)).toEqual([]);
+    expect((data(liftJson(input, { extras: false }).doc).depth_prompt as JsonObject).depth).toBe(-3);
   });
 });
 

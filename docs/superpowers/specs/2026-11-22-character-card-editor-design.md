@@ -612,8 +612,8 @@ design.*
     original under `extensions.ccedit.original` and records a mechanical change; with `extras: false` nothing
     changes. The repairs: numeric text read as a number (a book's `scan_depth` and `token_budget`, `creation_date`,
     `modification_date`, a V4 card's `talkativeness`); a fraction floored where a whole number is required (a book's
-    `scan_depth` and `token_budget`, `depth_prompt.depth`; a negative stays); an asset `ext` lowercased with one leading
-    dot removed; locale tags written `en-US` (card `localizations` keys, entry locale keys, `language`) when no locale
+    `scan_depth` and `token_budget`, `depth_prompt.depth`; a negative book number stays, while a negative V4 `depth_prompt.depth` is read as 0, as for V3 input); an asset `ext` lowercased with one leading
+    dot removed; locale tags the schema rejects written `en-US`, as `en_US` is (card `localizations` keys, entry locale keys, `language`) when no locale
     with that tag exists; repeated items removed from `user_pov.genders` and a script's `targets`; a text `source`
     made a one-item list; an entry id of empty text given a new id; and a V4 card's `talkativeness` and `depth_prompt`
     read as a V3 card's are. Not repaired, because it would lose content: bad scripts, assets with no uri or type,

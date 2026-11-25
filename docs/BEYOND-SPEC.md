@@ -67,7 +67,7 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   under `extensions.ccedit.original` and a loss is recorded. Phase 13 adds the repairs that lose nothing, each recorded
   as a mechanical change with the original kept: numeric text read as a number (a book's `scan_depth` and
   `token_budget`, the dates, a V4 card's `talkativeness`), a fraction floored where a whole number is required, an
-  asset `ext` lowercased and without its leading dot, a locale tag written `en-US` (card and entry locale keys,
+  asset `ext` lowercased and without its leading dot, a locale tag the schema rejects written `en-US` (`en_US`) (card and entry locale keys,
   `language`), repeated `user_pov.genders` and script `targets` removed, a text `source` made a list, an entry id of
   empty text given a new one, and a V4 card's `talkativeness` and `depth_prompt` read as a V3 card's are. Nothing else
   is repaired (bad scripts, assets without a uri or type, unknown tags, a license without an id, dates that are not
