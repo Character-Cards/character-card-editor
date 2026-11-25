@@ -317,10 +317,6 @@ describe("V3 export steps 11 to 15, as the reference writes them", () => {
       ]);
     }
     expect(input).toStrictEqual(before);
-    // A script SillyTavern's form can't carry is still a ccedit loss, with no spec loss either way.
-    const odd = v4AsV3(card({ scripts: [{ nonsense: true }] }), "card");
-    expect(odd.specLosses).toStrictEqual([]);
-    expect(odd.changes.some((c) => c.path === "/data/scripts/0")).toBe(true);
   });
 
   const lang = (data: JsonObject): unknown => v4AsV3(card(data), "card", { extras: false }).doc.spec_version;
@@ -360,5 +356,55 @@ describe("V3 export steps 11 to 15, as the reference writes them", () => {
     expect(lang({ talkativeness: 0.5, depth_prompt: { prompt: "p" } })).toBe("3.0");
     expect(lang({ character_book: book([entry({ localizations: { fr: {} } })]) })).toBe("3.1");
     expect(lang({ character_book: book([entry({ extensions: { localizations: {} } })]) })).toBe("3.0");
+  });
+});
+
+describe("V3X step 14, extras on: what is not written is still a spec loss", () => {
+  const ok = { find: "/a/g", replace: "b", targets: ["ai_output"], mode: "display" };
+  const losses = (data: JsonObject): unknown => v4AsV3(card(data), "card").specLosses;
+  const dropped = (...p: string[]): unknown => p.map((pointer) => ({ pointer, kind: "dropped", rule: "V3X step 14" }));
+
+  test("a script the form can't carry is reported at its index; written ones are not", () => {
+    expect(losses({ scripts: [ok, { nonsense: true }, ok] })).toStrictEqual(dropped("/data/scripts/1"));
+    expect(losses({ scripts: [{ nonsense: true }] })).toStrictEqual(dropped("/data/scripts"));
+    expect(losses({ scripts: [ok] })).toStrictEqual([]);
+  });
+  test("an empty or non-list scripts is reported whole, as the reference does", () => {
+    for (const scripts of [[], "s", {}, 3]) {
+      expect(losses({ scripts: scripts as Json })).toStrictEqual(dropped("/data/scripts"));
+      expect(exportV3(structuredClone(card({ scripts: scripts as Json })) as never).losses.map((l: { pointer: string }) => l.pointer)).toStrictEqual(["/data/scripts"]);
+    }
+  });
+  test("a script is not written when extensions.regex_scripts is not a list: reported whole", () => {
+    expect(losses({ scripts: [ok, ok], extensions: { regex_scripts: "x" } })).toStrictEqual(dropped("/data/scripts"));
+  });
+  test("a variable RisuAI's form can't fit is reported by name; the ones written are not", () => {
+    expect(losses({ variables: { a: "1", b: 2, "c=d": "x" } })).toStrictEqual(dropped("/data/variables/b", "/data/variables/c=d"));
+    expect(losses({ variables: { b: 2 } })).toStrictEqual(dropped("/data/variables"));
+    expect(losses({ variables: { a: "1" } })).toStrictEqual([]);
+  });
+  test("an empty, non-object, or unplaceable variables is reported whole", () => {
+    for (const variables of [{}, [], "v", 4]) expect(losses({ variables: variables as Json })).toStrictEqual(dropped("/data/variables"));
+    expect(losses({ variables: { a: "1" }, extensions: { risuai: "x" } })).toStrictEqual(dropped("/data/variables"));
+    expect(losses({ variables: { a: "1" }, extensions: { risuai: { defaultVariables: 5 } } })).toStrictEqual(dropped("/data/variables"));
+  });
+  test("each reported pointer is inside a value the reference reports", () => {
+    for (const data of [{ scripts: [ok, { nonsense: true }] }, { variables: { a: "1", b: 2 } }]) {
+      const ref = new Set(exportV3(structuredClone(card(data)) as never).losses.map((l: { pointer: string }) => l.pointer));
+      for (const l of losses(data) as { pointer: string }[]) {
+        const whole = l.pointer.split("/").slice(0, 3).join("/");
+        expect(ref.has(whole), l.pointer).toBe(true);
+      }
+    }
+  });
+  test("null variables is absent (Convention 1): a kept defaultVariables the lift derived is removed, as for absent variables", () => {
+    const input = card({ variables: null, extensions: { risuai: { defaultVariables: "a=1" }, ccedit: { derived: ["variables"] } } });
+    const r = v4AsV3(input, "card");
+    expect(((r.doc.data as JsonObject).extensions as JsonObject).risuai).toBeUndefined();
+    expect(r.specLosses).toStrictEqual([]);
+    expect(r.changes.some((c) => c.step === "down.variables" && c.path === "/data/variables")).toBe(true);
+    // The same card with the variables absent gives the same result.
+    const { variables: _v, ...rest } = input.data as JsonObject;
+    expect(v4AsV3({ ...input, data: rest }, "card").doc).toStrictEqual(r.doc);
   });
 });

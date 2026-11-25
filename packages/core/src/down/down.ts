@@ -724,7 +724,7 @@ function card(doc: JsonObject, down: Down): JsonObject {
 
 /** V3X step 14: the fields V3 has no place for, left out and reported whole at their own pointer. With `extras` off
  * that includes `scripts` and `variables`; with extras on (ccedit's default) those two are written in the applications'
- * own forms instead (Appendix F: SillyTavern's regex_scripts, RisuAI's defaultVariables), with no spec loss. */
+ * own forms instead (Appendix F: SillyTavern's regex_scripts, RisuAI's defaultVariables): what is written is no spec loss, what cannot be written still is. */
 function noPlaceFields(src: JsonObject, ext: JsonObject, derived: string[], down: Down): void {
   for (const k of CARD_V4_ONLY) {
     const v = get(src, k);
@@ -745,17 +745,25 @@ function noPlaceFields(src: JsonObject, ext: JsonObject, derived: string[], down
 function writeScripts(scripts: Json | undefined, ext: JsonObject, down: Down): void {
   if (Array.isArray(scripts) && scripts.length) {
     const forms: Json[] = [];
+    const left: number[] = [];
     scripts.forEach((script, i) => {
       const form = Array.isArray(ext.regex_scripts) || ext.regex_scripts === undefined ? stForm(script) : undefined;
       if (form) forms.push(form);
-      else down.noPlace(pointer("data", "scripts", i), script, `Script ${i + 1}, which SillyTavern's form can't carry exactly,`);
+      else {
+        left.push(i);
+        down.noPlace(pointer("data", "scripts", i), script, `Script ${i + 1}, which SillyTavern's form can't carry exactly,`);
+      }
     });
+    // Only what is written leaves the spec-loss report: each script left out at its index, or the whole list.
+    if (!forms.length) down.rec.specLoss("/data/scripts", "dropped", rule(14));
+    else for (const i of left) down.rec.specLoss(pointer("data", "scripts", i), "dropped", rule(14));
     if (forms.length) {
       ext.regex_scripts = [...forms, ...listed(ext.regex_scripts)]; // before the card's own, so a re-upgrade lists these first
       down.rec.add({ step: "down.scripts", kind: "info", path: "/data/scripts", before: undefined, after: undefined, specRef: "App. F.3",
         message: `${forms.length} script${forms.length === 1 ? " was" : "s were"} written in SillyTavern's form (extensions.regex_scripts).` });
     }
   } else if (scripts !== undefined) {
+    down.rec.specLoss("/data/scripts", "dropped", rule(14));
     down.noPlace("/data/scripts", scripts, Array.isArray(scripts) ? "An empty scripts list" : "scripts");
   }
 }
@@ -763,6 +771,7 @@ function writeScripts(scripts: Json | undefined, ext: JsonObject, down: Down): v
 /** Extras on: the card's variables as RisuAI's defaultVariables (Appendix F.2). */
 function writeVariables(vars: Json | undefined, ext: JsonObject, derived: string[], down: Down): void {
   if (isObject(vars) && !Object.keys(vars).length) {
+    down.rec.specLoss("/data/variables", "dropped", rule(14));
     down.noPlace("/data/variables", vars, "An empty variables object");
     // No variables left: an earlier defaultVariables (kept by the lift) must not bring them back.
     if (typeof dictOf(ext.risuai).defaultVariables === "string") setDefaultVariables(down, ext, dictOf(ext.risuai).defaultVariables, "", {});
@@ -774,15 +783,23 @@ function writeVariables(vars: Json | undefined, ext: JsonObject, derived: string
     const room = (risu === undefined || isObject(risu)) && (had === undefined || typeof had === "string");
     const lines: string[] = [];
     if (isObject(vars) && room) {
+      const left: string[] = [];
       for (const [name, value] of Object.entries(vars)) {
         if (risuVariableFits(name, value)) lines.push(`${name}=${value}`);
-        else down.noPlace(pointer("data", "variables", name), value, `The variable ${JSON.stringify(name)}, which RisuAI's form can't carry,`);
+        else {
+          left.push(name);
+          down.noPlace(pointer("data", "variables", name), value, `The variable ${JSON.stringify(name)}, which RisuAI's form can't carry,`);
+        }
       }
+      // Only what is written leaves the spec-loss report: each variable left out by name, or the whole object.
+      if (!lines.length) down.rec.specLoss("/data/variables", "dropped", rule(14));
+      else for (const name of left) down.rec.specLoss(pointer("data", "variables", name), "dropped", rule(14));
       setDefaultVariables(down, ext, had, lines.join("\n"), vars);
     } else {
       const why = !isObject(vars) ? "variables is not an object"
         : risu !== undefined && !isObject(risu) ? "extensions.risuai is not an object"
         : "extensions.risuai.defaultVariables is taken";
+      down.rec.specLoss("/data/variables", "dropped", rule(14));
       down.noPlace("/data/variables", vars, `variables (${why})`);
     }
   } else if (derived.includes("variables") && typeof dictOf(ext.risuai).defaultVariables === "string") {
