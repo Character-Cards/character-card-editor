@@ -25,3 +25,29 @@ describe("a lorebook's entries that is not a list", () => {
     expect(validate(ours.doc, "lorebook").filter((d) => d.rule === "schema" && d.severity === "error")).toEqual([]);
   });
 });
+
+describe("a card's character_book.entries that is not a list", () => {
+  const card = {
+    spec: "chara_card_v3", spec_version: "3.0",
+    data: {
+      name: "n", description: "", personality: "", scenario: "", first_mes: "", mes_example: "", creator_notes: "",
+      system_prompt: "", post_history_instructions: "", tags: [], creator: "", character_version: "",
+      alternate_greetings: [], group_only_greetings: [], extensions: {},
+      character_book: { extensions: {}, entries: "x" },
+    },
+  } as unknown as JsonObject;
+  test("extras off equals the reference", () => {
+    const ours = liftJson(structuredClone(card), { extras: false });
+    const ref = toV4(structuredClone(card));
+    expect(withoutOwn(ours.doc)).toEqual(ref.card as Json);
+    expect(ours.report.specLosses).toEqual(ref.losses);
+  });
+  test("extras on: valid, entries [], the original kept", () => {
+    const ours = liftJson(structuredClone(card));
+    const book = (ours.doc.data as JsonObject).character_book as JsonObject;
+    expect(book.entries).toEqual([]);
+    const original = ((book.extensions as JsonObject).ccedit as JsonObject).original as JsonObject;
+    expect(original["/entries"]).toBe("x");
+    expect(validate(ours.doc, "card").filter((d) => d.rule === "schema" && d.severity === "error")).toEqual([]);
+  });
+});
