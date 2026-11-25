@@ -4,6 +4,7 @@ import {
 import { pointer, setOrRemove } from "../patch.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
 import { macros, parseNumber } from "../text.ts";
+import { normalizeTag, repairCard, SCHEMA_TAG } from "./lossless.ts";
 import { convertBook } from "./book.ts";
 import { liftedNotes, readPov } from "./pov.ts";
 import { detect } from "../detect.ts";
@@ -268,9 +269,6 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[], base?: strin
 }
 
 /** §13.2 step 4, shared by V3 conversion and V4 reading. `locales` is filled in place. */
-/** A language tag as the V4 schema's LanguageTag checks it (its general shape). */
-const SCHEMA_TAG = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
-
 function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = "/data", repair = true): void {
   if (!("creator_notes_multilingual" in data)) return;
   const notes = data.creator_notes_multilingual!;
@@ -444,9 +442,9 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
 }
 
 /** `base` is where the card's data sits in the source file ("/data", or "" for a V1 card), for spec losses. */
-function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data", extras = true): void {
+function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data", extras = true, lossless = extras): void {
   const book = data.character_book;
-  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4, `${base}/character_book`, extras);
+  if (isObject(book)) data.character_book = convertBook(book, rec, "/data/character_book", fromV4, `${base}/character_book`, extras, lossless);
   else if (book !== undefined) {
     keep(data, "/character_book", book);
     delete data.character_book;
@@ -594,6 +592,13 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
       rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/language", before: language, after: tag, specRef: "§13.3, §6.1",
         message: `The language ${JSON.stringify(language)} was read without its spaces. The original is kept in extensions.ccedit.` });
       moveTo("language", tag, "extensions.localizations.language");
+    } else if (normalizeTag(tag) !== undefined) {
+      // Phase 13: en_US or EN-us is written en-US, the form of a tag; the original kept.
+      const fixed = normalizeTag(tag)!;
+      keep(data, lzLanguage, language);
+      rec.add({ step: "lossless", kind: "mechanical", path: "/data/language", before: language, after: fixed, specRef: "§13.3, §6.1",
+        message: `The language ${JSON.stringify(language)} was written ${JSON.stringify(fixed)}, the form of a language tag. The original is kept in extensions.ccedit.` });
+      moveTo("language", fixed, "extensions.localizations.language");
     } else {
       // ccedit's extra: a language that is no tag is left out (V4's language is a tag, §6.1), kept, the loss recorded.
       keep(data, lzLanguage, language);
@@ -652,6 +657,7 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   const info = ext.asset_info;
   delete ext.asset_info;
   placeAssetInfo(data, info, rec, base);
+  if (extras) repairCard(data, (rel, v) => keep(data, rel, v), rec, std);
   convertCardBook(data, rec, false, base, extras);
 
   rewritePlaceholders(data, locales, rec);
@@ -691,7 +697,7 @@ function rewritePlaceholders(data: JsonObject, locales: JsonObject, rec: Recorde
 }
 
 /** A V4 card as a V4 reader takes it (§2.3, §3.2, CHANGES_V4 §14 "To read"). extensions is not touched. */
-export function readV4(card: JsonObject, version: [number, number] | null, rec: Recorder): JsonObject {
+export function readV4(card: JsonObject, version: [number, number] | null, rec: Recorder, extras = true): JsonObject {
   const data = copyData(dictOf(card.data), rec, "/data");
   if (data.localizations !== undefined) data.localizations = indexedNulls(data.localizations)!;
   const extensionsMissing = ensureExtensions(data, rec);
@@ -716,7 +722,12 @@ export function readV4(card: JsonObject, version: [number, number] | null, rec: 
     if (Object.keys(locales).length) data.localizations = locales;
   }
   placeAssetInfo(data, undefined, rec);
-  convertCardBook(data, rec, true);
+  if (extras) {
+    // Phase 13: a V4 card's talkativeness and depth_prompt are read as a V3 card's are, then the lossless repairs.
+    readFieldsValid(data, {}, rec, "/data", true);
+    repairCard(data, (rel, v) => keep(data, rel, v), rec, {});
+  }
+  convertCardBook(data, rec, true, "/data", true, extras);
   if (version && (version[0] > 4 || (version[0] === 4 && version[1] > 0))) {
     rec.add({ step: "version", kind: "info", path: "/spec_version", before: card.spec_version ?? null, after: "4.0", specRef: "§3.2",
       message: `The card was made for V${version.join(".")}; this editor knows 4.0. What it doesn't know is kept as it is.` });

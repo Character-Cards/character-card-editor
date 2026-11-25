@@ -23,7 +23,7 @@ for Tasks 2–4.
 
 **Binding rules carried over unchanged:** originals are never overwritten; nothing is lost silently (anything changed
 or dropped is kept under `extensions.ccedit.original`); no network; core purity; `--force` replaces only ccedit's own
-earlier outputs; with `extras` on (the default) behaviour changes only where the spec or this document says.
+earlier outputs; with `extras` on (the default) behaviour changes only where the spec or this document says. With extras on, ccedit's output is schema-valid wherever a repair loses nothing; a card that arrives invalid in other ways keeps its errors, which validation lists.
 
 ### 1.1 Work
 

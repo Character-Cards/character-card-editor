@@ -1,12 +1,13 @@
 import { clone, dictOf, isObject, listed, own, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { entryIds, v4Entry } from "./entry.ts";
+import { repairBookNumbers } from "./lossless.ts";
 
 const BOOK_FIELDS = ["name", "description", "scan_depth", "token_budget", "recursive_scanning", "localizations"];
 
 /** A V3 (or V4) lorebook converted entry by entry (§13.4). `path` points at the book in the V4 document, `at` in the
  * source (for spec losses). Returns a new object. */
-export function convertBook(source: JsonObject, rec: Recorder, path: string, fromV4: boolean, at: string = path, extras = true): JsonObject {
+export function convertBook(source: JsonObject, rec: Recorder, path: string, fromV4: boolean, at: string = path, extras = true, lossless = extras): JsonObject {
   const book: JsonObject = { ...source };
   const ext0 = book.extensions;
   book.extensions = isObject(ext0) ? clone(ext0) : {};
@@ -45,10 +46,10 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   }
   // §13.4 step 2 (packages/CHOICES.md, "Step 2, `id`"): a number that is not whole counts as its whole part.
   const idOf = (id: Json | undefined) => (!fromV4 && typeof id === "number" && !Number.isInteger(id) ? Math.floor(id) : id);
-  const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })));
+  const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })), lossless);
   if (wrongEntries && !extras) book.entries = badEntries as Json;
   else book.entries = rows.map(({ e, place }, i) =>
-    v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras }));
+    v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras, lossless }));
   for (const key of BOOK_FIELDS) {
     if (!(key in book)) continue;
     const v = book[key]!;
@@ -56,5 +57,6 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
     else own(book, key, withoutNulls(v));
   }
   book.extensions = dictOf(book.extensions);
+  if (lossless) repairBookNumbers(book, path, rec);
   return book;
 }

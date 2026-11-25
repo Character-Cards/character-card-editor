@@ -607,6 +607,19 @@ design.*
    card and asset chunks of every text kind from the picture. Known follow-up: `localizations` of `{"locales": {}}`
    is read as none on import. Detailed in `2026-11-25-ccedit-phase12-design.md`.
 
+13. **Lossless repairs with extras on.** With extras on, ccedit's output is schema-valid wherever a repair loses
+    nothing; a card that arrives invalid in other ways keeps its errors, which validation lists. Each repair keeps the
+    original under `extensions.ccedit.original` and records a mechanical change; with `extras: false` nothing
+    changes. The repairs: numeric text read as a number (a book's `scan_depth` and `token_budget`, `creation_date`,
+    `modification_date`, a V4 card's `talkativeness`); a fraction floored where a whole number is required (a book's
+    `scan_depth` and `token_budget`, `depth_prompt.depth`; a negative stays); an asset `ext` lowercased with one leading
+    dot removed; locale tags written `en-US` (card `localizations` keys, entry locale keys, `language`) when no locale
+    with that tag exists; repeated items removed from `user_pov.genders` and a script's `targets`; a text `source`
+    made a one-item list; an entry id of empty text given a new id; and a V4 card's `talkativeness` and `depth_prompt`
+    read as a V3 card's are. Not repaired, because it would lose content: bad scripts, assets with no uri or type,
+    unknown tags, a license without an id, non-numeric dates and the rest. `lossless-corpus.test.ts` pins which
+    `fixtures/spec/invalid` files are still invalid, with the reason each has no lossless repair.
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

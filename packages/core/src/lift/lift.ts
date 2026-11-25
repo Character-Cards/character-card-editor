@@ -64,7 +64,7 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder, extras: 
     rec.add({ step: "label", kind: "mechanical", path: "/spec", before: src.spec ?? null, after: "lorebook_v4", specRef: "§8, §13.4",
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
-  const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "", extras);
+  const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "", extras, extras);
   // packages/CHOICES.md, "Top-level keys": on a lorebook_v3 file each other key is dropped and reported, rule §13.4.
   if (wrapped) keepTopLevel(src, data, rec, form === "lorebook-v3" ? "§13.4" : undefined, true);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
@@ -82,7 +82,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   const src = tidyOwnNamespaces(read, detected.kind, form, rec);
   let doc: JsonObject;
   if (detected.kind === "lorebook") doc = liftLorebook(src, form, rec, options.extras !== false);
-  else if (form === "v4") doc = readV4(src, detected.specVersion, rec);
+  else if (form === "v4") doc = readV4(src, detected.specVersion, rec, options.extras !== false);
   else {
     // V1 and V2 cards come out of Appendix D with group_only_greetings, which V4 would have defaulted last.
     const groupLast = form === "v1" || form === "v2" || form === "v2-labelled+3.1";

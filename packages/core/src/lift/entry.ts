@@ -1,3 +1,4 @@
+import { repairEntryLocales } from "./lossless.ts";
 import { clone, deepEqual, dictOf, isIdLike, isObject, own, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
@@ -22,6 +23,8 @@ export interface EntryContext {
   /** ccedit's extras (default on): where §13.4 as the reference libraries read it copies a value V4 doesn't allow,
    * the value is made valid instead, the original kept and the loss recorded. Off: exactly the reference's choice. */
   extras?: boolean;
+  /** Phase 13: the repairs that lose nothing (lossless.ts), on with extras. */
+  lossless?: boolean;
 }
 
 export const ENTRY_FIELDS = new Set([
@@ -171,7 +174,12 @@ function step2Id(b: Building, ctx: EntryContext): void {
   if (ctx.newId === undefined) return;
   const id = e.id;
   e.id = ctx.newId;
-  if (id !== undefined && !isIdLike(id)) {
+  if (id === "" && ctx.lossless) {
+    // Phase 13: an id of empty text is no id (the schema wants one character); giving a new one loses nothing.
+    keepOriginal(e, "/id", id);
+    rec.add({ step: "lorebook.ids", kind: "mechanical", path: `${path}/id`, before: id, after: e.id, specRef: "§13.4 step 2, §8.2",
+      message: "The entry's id was empty text, so it was given a new one. The old value is kept in extensions.ccedit." });
+  } else if (id !== undefined && !isIdLike(id)) {
     keepOriginal(e, "/id", id);
     rec.specLoss(`${at}/id`, "dropped", "§13.4 step 2");
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/id`, before: id, after: e.id, specRef: "§13.4 step 2, §2.3",
@@ -545,16 +553,17 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
     content = rewritten;
   }
   b.e.content = content;
+  if (ctx.lossless) repairEntryLocales(b.e, ctx.path, ctx.rec);
   return b.e;
 }
 
 /** §13.4 step 2 for a whole book: for each entry, undefined when it keeps its id, else its new id. Of the entries that
  * share an id (compared as text) the first keeps it. A new id is the first whole number from the entry's place in the
  * list up that no entry keeps and that hasn't been given already. */
-export function entryIds(entries: readonly { id: Json | undefined; place: number }[]): (number | undefined)[] {
+export function entryIds(entries: readonly { id: Json | undefined; place: number }[], lossless = false): (number | undefined)[] {
   const kept = new Set<string>();
   const keeps = entries.map(({ id }) => {
-    if (!isIdLike(id) || kept.has(String(id))) return false;
+    if (!isIdLike(id, lossless) || kept.has(String(id))) return false;
     kept.add(String(id));
     return true;
   });

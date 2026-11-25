@@ -60,11 +60,18 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 - **ccedit's extras**: the Appendix F judgements (including numeric-text SillyTavern settings and Agnai book
   settings), point-of-view tags read into a missing `user_pov`, macro tidy and `extensions.ccedit`. The cross-check
   runs with extras off, so these do not show there.
-- **Output kept schema-valid.** With extras on, where the reference copies invalid input into the V4 card, ccedit
-  keeps the output valid: translation decorators in entry locales, a locale that is not an object, a
+- **Output kept schema-valid where a repair loses nothing.** With extras on, ccedit's output is schema-valid wherever a repair loses nothing; a card that arrives invalid in other ways keeps its errors, which validation lists. Where the reference copies invalid input
+  into the V4 card, ccedit keeps the output valid: translation decorators in entry locales, a locale that is not an object, a
   `creator_notes_multilingual` key that is not a language tag, an untrimmed `language`, a book's `entries` that is not
   a list, and the card's own `talkativeness` and `depth_prompt` when they are the wrong type. The original is kept
-  under `extensions.ccedit.original` and a loss is recorded. With extras off ccedit follows the reference.
+  under `extensions.ccedit.original` and a loss is recorded. Phase 13 adds the repairs that lose nothing, each recorded
+  as a mechanical change with the original kept: numeric text read as a number (a book's `scan_depth` and
+  `token_budget`, the dates, a V4 card's `talkativeness`), a fraction floored where a whole number is required, an
+  asset `ext` lowercased and without its leading dot, a locale tag written `en-US` (card and entry locale keys,
+  `language`), repeated `user_pov.genders` and script `targets` removed, a text `source` made a list, an entry id of
+  empty text given a new one, and a V4 card's `talkativeness` and `depth_prompt` read as a V3 card's are. Nothing else
+  is repaired (bad scripts, assets without a uri or type, unknown tags, a license without an id, dates that are not
+  numbers); validation lists it. With extras off ccedit follows the reference.
 - **Invalid V4 input is repaired.** A V4 card or lorebook that breaks the schema (missing required fields, wrong
   types, settings that read as decorators, a legacy `x-risu-asset`, which becomes `inline`) is repaired with defaults
   and the originals kept; the reference returns it unchanged. ccedit's `validate` is a writer-side check, so it still

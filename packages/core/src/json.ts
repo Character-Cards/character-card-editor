@@ -10,9 +10,10 @@ export const listed = (v: unknown): Json[] => (Array.isArray(v) ? (v as Json[]) 
 /** string(): a string trimmed; anything else "". */
 export const string = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 export const clone = <T>(v: T): T => structuredClone(v);
-/** An id V3 and V4 accept: a string, or a whole number (Python's int, not bool). */
-export const isIdLike = (v: unknown): v is string | number =>
-  typeof v === "string" || (typeof v === "number" && Number.isInteger(v));
+/** An id V3 and V4 accept: a string, or a whole number (Python's int, not bool). `nonEmpty` (phase 13,
+ * extras): the empty string is no id. */
+export const isIdLike = (v: unknown, nonEmpty = false): v is string | number =>
+  (typeof v === "string" && !(nonEmpty && v === "")) || (typeof v === "number" && Number.isInteger(v));
 
 /** Python truthiness of a JSON value (for `a or b`). */
 export function pyTruthy(v: unknown): boolean {
