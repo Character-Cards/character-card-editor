@@ -1,4 +1,4 @@
-// Phase 13: the repairs that lose nothing, on by ccedit's extras. Each makes a value schema-valid, keeps the original
+// Phase 14: the repairs that lose nothing, on by ccedit's extras. Each makes a value schema-valid, keeps the original
 // under extensions.ccedit.original and records a mechanical change (step "lossless"). A value no lossless repair
 // reaches stays as written; validation lists it.
 import { clone, isObject, type Json, type JsonObject } from "../json.ts";
@@ -20,7 +20,7 @@ export function normalizeTag(tag: string): string | undefined {
 }
 
 function change(rec: Recorder, path: string, before: Json, after: Json, message: string): void {
-  rec.add({ step: "lossless", kind: "mechanical", path, before, after, specRef: "§13 phase 13",
+  rec.add({ step: "lossless", kind: "mechanical", path, before, after, specRef: "§13 phase 14",
     message: `${message} The original is kept in extensions.ccedit.` });
 }
 

@@ -1,4 +1,4 @@
-// Phase 13: which fixtures/spec/invalid files are still schema-invalid after a lift with extras on. Each is listed with
+// Phase 14: which fixtures/spec/invalid files are still schema-invalid after a lift with extras on. Each is listed with
 // the first schema error's pointer and the reason no lossless repair exists. The list may only shrink: an unlisted
 // invalid file fails, and so does a listed file that has become valid or fails elsewhere.
 import { readdirSync, readFileSync, statSync } from "node:fs";

@@ -607,7 +607,7 @@ design.*
    card and asset chunks of every text kind from the picture. Known follow-up: `localizations` of `{"locales": {}}`
    is read as none on import. Detailed in `2026-11-25-ccedit-phase12-design.md`.
 
-13. **Lossless repairs with extras on.** With extras on, ccedit's output is schema-valid wherever a repair loses
+14. **Lossless repairs with extras on.** (Phase 13 is the AICC card import, `2026-11-25-ccedit-phase13-aicc-design.md`.) With extras on, ccedit's output is schema-valid wherever a repair loses
     nothing; a card that arrives invalid in other ways keeps its errors, which validation lists. Each repair keeps the
     original under `extensions.ccedit.original` and records a mechanical change; with `extras: false` nothing
     changes. The repairs: numeric text read as a number (a book's `scan_depth` and `token_budget`, `creation_date`,

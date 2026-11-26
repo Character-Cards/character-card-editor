@@ -1,4 +1,4 @@
-// Phase 13: with extras on, the repairs that lose nothing. Each keeps the original under extensions.ccedit.original
+// Phase 14: with extras on, the repairs that lose nothing. Each keeps the original under extensions.ccedit.original
 // and records a mechanical change; with extras: false nothing changes.
 import { describe, expect, test } from "vitest";
 import { liftJson, validate } from "../src/index.ts";

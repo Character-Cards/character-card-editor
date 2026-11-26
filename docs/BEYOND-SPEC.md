@@ -64,7 +64,7 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   into the V4 card, ccedit keeps the output valid: translation decorators in entry locales, a locale that is not an object, a
   `creator_notes_multilingual` key that is not a language tag, an untrimmed `language`, a book's `entries` that is not
   a list, and the card's own `talkativeness` and `depth_prompt` when they are the wrong type. The original is kept
-  under `extensions.ccedit.original` and a loss is recorded. Phase 13 adds the repairs that lose nothing, each recorded
+  under `extensions.ccedit.original` and a loss is recorded. Phase 14 adds the repairs that lose nothing, each recorded
   as a mechanical change with the original kept: numeric text read as a number (a book's `scan_depth` and
   `token_budget`, the dates, a V4 card's `talkativeness`), a fraction floored where a whole number is required, an
   asset `ext` lowercased and without its leading dot, a locale tag the schema rejects written `en-US` (`en_US`) (card and entry locale keys,
