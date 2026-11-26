@@ -40,6 +40,90 @@ export function tooDeep(v, max = MAX_DEPTH) {
 }
 const skipped = (x) => x === undefined || typeof x === "function";
 /**
+ * The paths of the numbers in a value that aren't finite (NaN, ±Infinity: JSON `1e400` parses to Infinity). Only
+ * objects and arrays are kept on the stack, each with a link to its parent, and a path is built only for a number
+ * that is found: memory follows the value's size, not its size times its depth. Each object is walked once, so
+ * shared sub-objects (a value built in code) cost nothing more, and a shared one is reported at the first path that
+ * reaches it. Iterative.
+ */
+/** At most this many numbers that aren't finite are reported; past it a card is refused (CHOICES.md, "Conversion, numbers"). */
+export const MAX_NON_FINITE = 1000;
+export const TOO_MANY_NON_FINITE = `more than ${MAX_NON_FINITE} numbers that are not finite`;
+/**
+ * Returns null, and stops walking, once more than MAX_NON_FINITE are found: each path costs as much as the value is
+ * deep, so a report of many deep ones would cost their count times the depth (RESULT.audit3 B1).
+ */
+export function nonFinitePaths(v) {
+    const bad = (y) => typeof y === "number" && !Number.isFinite(y);
+    if (bad(v))
+        return [[]];
+    if (typeof v !== "object" || v === null)
+        return [];
+    const nodes = [{ parent: -1, key: "" }];
+    const pathOf = (node, last) => {
+        const out = [last];
+        for (let n = node; n > 0; n = nodes[n].parent)
+            out.push(nodes[n].key);
+        return out.reverse();
+    };
+    const found = [];
+    const seen = new Set([v]);
+    const stack = [[v, 0]];
+    while (stack.length > 0) {
+        const [x, node] = stack.pop();
+        let over = false;
+        const visit = (key, y) => {
+            if (over)
+                return;
+            if (bad(y)) {
+                if (found.length >= MAX_NON_FINITE)
+                    over = true;
+                else
+                    found.push(pathOf(node, key));
+            }
+            else if (typeof y === "object" && y !== null && !seen.has(y)) {
+                seen.add(y);
+                nodes.push({ parent: node, key });
+                stack.push([y, nodes.length - 1]);
+            }
+        };
+        if (Array.isArray(x))
+            x.forEach((y, i) => visit(i, y));
+        else if (isObject(x))
+            for (const k of Object.keys(x))
+                visit(k, x[k]);
+        if (over)
+            return null;
+    }
+    return found;
+}
+/**
+ * The value with each number that isn't finite read as `null`, and the path of each (packages/CHOICES.md,
+ * "Conversion, numbers"). A converter reads the result, where such a number is absent, as `null` is, and reports
+ * each path. A value with no such number is returned as it is, not copied; otherwise a copy is changed.
+ */
+export function finiteCopy(v) {
+    const first = nonFinitePaths(v);
+    if (first === null)
+        return null; // more than MAX_NON_FINITE: the caller refuses the value
+    if (first.length === 0)
+        return { value: v, at: [] };
+    if (typeof v === "number")
+        return { value: null, at: [[]] };
+    // The copy is a tree (shared sub-objects become copies), so it is walked again to find every place.
+    const value = clone(v);
+    const at = nonFinitePaths(value);
+    if (at === null)
+        return null;
+    for (const path of at) {
+        let x = value;
+        for (const k of path.slice(0, -1))
+            x = x[k];
+        x[path[path.length - 1]] = null;
+    }
+    return { value, at };
+}
+/**
  * A deep copy of a JSON value. Values JSON has no form for (functions, undefined) become `null` in an array and are
  * left out of an object. Iterative: deep nesting doesn't overflow the stack (callers check `tooDeep` first).
  */

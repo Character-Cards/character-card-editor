@@ -1,0 +1,29 @@
+{
+  "kind": "charx",
+  "cards": {
+    "a": {
+      "spec": "chara_card_v3",
+      "spec_version": "3.0",
+      "data": {
+        "name": "Hugecharx",
+        "description": "A cooper who claims his barrels hold the sea.",
+        "personality": "Patient, dry, curious.",
+        "scenario": "Dusk on the quay.",
+        "first_mes": "Mind the puddles.",
+        "mes_example": "",
+        "creator_notes": "",
+        "system_prompt": "",
+        "post_history_instructions": "",
+        "alternate_greetings": [],
+        "group_only_greetings": [],
+        "tags": [],
+        "creator": "Fixture Author",
+        "character_version": "1",
+        "extensions": {}
+      }
+    }
+  },
+  "deflate": true,
+  "card": "a",
+  "declared_size_delta": 629145600
+}

@@ -61,7 +61,7 @@
   },
   {
     "path": "C:/x",
-    "refused": false
+    "refused": true
   },
   {
     "path": "noext",
@@ -69,11 +69,11 @@
   },
   {
     "path": "x.",
-    "refused": false
+    "refused": true
   },
   {
     "path": "...",
-    "refused": false
+    "refused": true
   },
   {
     "path": "card.json.png",
@@ -85,6 +85,138 @@
   },
   {
     "path": "assets/card_v4.json",
+    "refused": false
+  },
+  {
+    "path": "card.json\u0000.png",
+    "refused": true
+  },
+  {
+    "path": "a\nb.png",
+    "refused": true
+  },
+  {
+    "path": "a\tb.png",
+    "refused": true
+  },
+  {
+    "path": "a\u007fb.png",
+    "refused": true
+  },
+  {
+    "path": "\ufeffcard.json",
+    "refused": true
+  },
+  {
+    "path": "assets/\ufeffx.png",
+    "refused": true
+  },
+  {
+    "path": "a\ud800.png",
+    "refused": true
+  },
+  {
+    "path": "a\udc00.png",
+    "refused": true
+  },
+  {
+    "path": "a\ud83d\ude00.png",
+    "refused": false
+  },
+  {
+    "path": "assets/\u202egnp.exe",
+    "refused": true
+  },
+  {
+    "path": "c:evil.png",
+    "refused": true
+  },
+  {
+    "path": "C:\\x",
+    "refused": true
+  },
+  {
+    "path": "a/C:/x.png",
+    "refused": true
+  },
+  {
+    "path": "C/x.png",
+    "refused": false
+  },
+  {
+    "path": "card.json.",
+    "refused": true
+  },
+  {
+    "path": "card.json ",
+    "refused": true
+  },
+  {
+    "path": "Card.Json. . ",
+    "refused": true
+  },
+  {
+    "path": "card.json::$DATA",
+    "refused": true
+  },
+  {
+    "path": "a.png:evil.exe",
+    "refused": true
+  },
+  {
+    "path": "CON",
+    "refused": true
+  },
+  {
+    "path": "aux.png",
+    "refused": true
+  },
+  {
+    "path": "a/NUL.txt",
+    "refused": true
+  },
+  {
+    "path": "com1.txt",
+    "refused": true
+  },
+  {
+    "path": "a\u0085b.png",
+    "refused": true
+  },
+  {
+    "path": "a\u202eb.png",
+    "refused": true
+  },
+  {
+    "path": "a\u200bb.png",
+    "refused": true
+  },
+  {
+    "path": "\uff0e\uff0e\uff0fx",
+    "refused": true
+  },
+  {
+    "path": "\uff43\uff41\uff52\uff44.json",
+    "refused": true
+  },
+  {
+    "path": "console.png",
+    "refused": false
+  },
+  {
+    "path": "com10.png",
+    "refused": false
+  },
+  {
+    "path": "a b.png",
+    "refused": false
+  },
+  {
+    "path": "a.b.c",
+    "refused": false
+  },
+  {
+    "path": "caf\u00e9.png",
     "refused": false
   }
 ]

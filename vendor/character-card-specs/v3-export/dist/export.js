@@ -1,5 +1,6 @@
-import { clone, hasKey, isObject, setKey, tooDeep, TOO_DEEP } from "./json.js";
+import { clone, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
+import { unsafeEmbeddedUri } from "./paths.js";
 // references/v3-export.md, step by step. Every function names the step it follows. Pointers are token paths into the
 // input card (`Path`), and `rule(n)` is the rule text of step n.
 const rule = (n) => `V3X step ${n}`;
@@ -94,6 +95,15 @@ const hasLang = (s) => typeof s === "string" && fold(s).includes("{{lang}}");
 // ---------------------------------------------------------------------------------------------------------------
 /** V4 to V3 with 3.1's keys (references/v3-export.md). Never throws on a bad input. */
 export function exportV3(input) {
+    // Never throws: a value built in code that JSON has no form for (a getter that throws, a revoked Proxy) is refused.
+    try {
+        return exportV3Unsafe(input);
+    }
+    catch {
+        return refuse(input, "not a V4 card");
+    }
+}
+function exportV3Unsafe(input) {
     // Step 1: the depth first, without recursion, then the spec.
     if (tooDeep(input))
         return refuse(input, TOO_DEEP);
@@ -101,10 +111,17 @@ export function exportV3(input) {
         return refuse(input, "not a V4 card");
     }
     const L = new Losses();
-    const D = input.data;
+    // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+    const fin = finiteCopy(input);
+    if (fin === null)
+        return refuse(input, TOO_MANY_NON_FINITE);
+    const { value: card, at } = fin;
+    for (const p of at)
+        L.add(p, "dropped", rule(1));
+    const D = card.data;
     const data = {};
     // Step 2: the frame, and the keys of `data` that no step reads.
-    for (const k of Object.keys(input))
+    for (const k of Object.keys(card))
         if (k !== "spec" && k !== "spec_version" && k !== "data")
             L.add([k], "dropped", rule(2));
     if (hasKey(D, "creator_notes_multilingual"))
@@ -384,6 +401,12 @@ function step10(L, D, ext, data) {
         const p = ["data", "assets", i];
         const [type, uri, name, ex] = ["type", "uri", "name", "ext"].map(k => get(a, k));
         if (typeof type !== "string" || typeof uri !== "string" || typeof name !== "string" || typeof ex !== "string") {
+            L.add(p, "dropped", rule(10));
+            return;
+        }
+        // An `embeded://` path the writers refuse (`../x`, `/etc/x`, `C:/x`) would name a file outside the archive's
+        // folder to whoever resolves it; the asset is skipped as a malformed one is.
+        if (unsafeEmbeddedUri(uri)) {
             L.add(p, "dropped", rule(10));
             return;
         }

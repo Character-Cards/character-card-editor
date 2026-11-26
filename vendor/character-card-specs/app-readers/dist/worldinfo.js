@@ -1,7 +1,7 @@
 import { parseInput, present, warningsOf } from "./input.js";
-import { clone, deepEqual, hasKey, isObject, setKey } from "./json.js";
+import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
-import { isWorldInfo, noSpec, refusal, truthy } from "./shared.js";
+import { isWorldInfo, noSpec, refusal, tooDeepRefusal, truthy } from "./shared.js";
 const ERROR = "not a SillyTavern world info file";
 /** The 31 keys step 15 sets: [output key, entry field, fallback]. `NONE` means no fallback (an absent field leaves the key out). */
 const NONE = Symbol("none");
@@ -37,11 +37,18 @@ export function readWorldInfo(input, options) {
     try {
         if (parsed.kind !== "value")
             return refusal(parsed, ERROR);
-        const root = parsed.value;
+        const raw = parsed.value;
         // Step 1.
-        if (!isObject(root) || !noSpec(root) || !isWorldInfo(root))
+        if (!isObject(raw) || !noSpec(raw) || !isWorldInfo(raw))
             return refusal(parsed, ERROR);
         const losses = new Losses();
+        // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+        const fin = finiteCopy(raw);
+        if (fin === null)
+            return refusal(parsed, TOO_MANY_NON_FINITE);
+        const { value: root, at: nonFinite } = fin;
+        for (const p of nonFinite)
+            losses.add(p, "dropped", "ST-WI step 1");
         // Step 2.
         for (const k of Object.keys(root)) {
             if (k !== "entries" && k !== "originalData" && present(root[k]))
@@ -66,7 +73,11 @@ export function readWorldInfo(input, options) {
             book.name = options.name;
         book.extensions = {};
         book.entries = entries;
-        return { card: { spec: "lorebook_v3", data: book }, losses: losses.sorted(), ...warningsOf(parsed) };
+        const out = { spec: "lorebook_v3", data: book };
+        // Values are copied a level or more below where they were, so the output can be too deep (Convention 9).
+        if (tooDeep(out))
+            return tooDeepRefusal(input);
+        return { card: out, losses: losses.sorted(), ...warningsOf(parsed) };
     }
     catch {
         return refusal(parsed, ERROR);

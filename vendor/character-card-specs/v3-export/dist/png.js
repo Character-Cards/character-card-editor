@@ -24,19 +24,27 @@ export function crc32(parts) {
             c = CRC_TABLE[(c ^ p[i]) & 255] ^ (c >>> 8);
     return (c ^ 0xffffffff) >>> 0;
 }
+/** Latin-1 text of bytes, built from slices so a long chunk gives one flat string (not one join per byte). */
 const latin1 = (b) => {
-    let s = "";
-    for (let i = 0; i < b.length; i++)
-        s += String.fromCharCode(b[i]);
-    return s;
+    const parts = [];
+    for (let i = 0; i < b.length; i += 0x8000)
+        parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
+    return parts.join("");
 };
+/** Only these tEXt chunks have their text decoded: the card chunks and the legacy asset chunks (§4.2). */
+const hasCardText = (k) => k === "chara" || k === "ccv3" || k === "ccv4" || k.startsWith("chara-ext-asset_");
 const toLatin1 = (s) => {
     const out = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++)
         out[i] = s.charCodeAt(i) & 255;
     return out;
 };
-export function readChunks(bytes) {
+/**
+ * The chunks of a PNG, in order, up to and including IEND. With `onlyCards`, only the text chunks a reader takes cards
+ * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
+ * costs no object for each (RESULT.audit2 A23). Every chunk's CRC is checked either way.
+ */
+export function readChunks(bytes, onlyCards = false) {
     if (bytes.length < 8)
         return { ok: false, error: "not a PNG: too short" };
     for (let i = 0; i < 8; i++)
@@ -66,13 +74,14 @@ export function readChunks(bytes) {
             const nul = data.indexOf(0);
             if (nul >= 0) {
                 chunk.keyword = latin1(data.subarray(0, nul));
-                if (type === "tEXt")
+                if (type === "tEXt" && hasCardText(chunk.keyword))
                     chunk.text = latin1(data.subarray(nul + 1));
                 else if (type === "zTXt")
                     chunk.compressed = true;
             }
         }
-        chunks.push(chunk);
+        if (!onlyCards || (chunk.keyword !== undefined && hasCardText(chunk.keyword)))
+            chunks.push(chunk);
         pos += 12 + len;
         if (type === "IEND")
             break;

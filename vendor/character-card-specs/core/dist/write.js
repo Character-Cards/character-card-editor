@@ -11,9 +11,34 @@ function checkDepth(card) {
         throw new CardError(`cannot write a card ${TOO_DEEP}`);
 }
 /** §4.1: the card object as UTF-8 JSON, two-space indent, one trailing newline. */
+/**
+ * A `JSON.stringify` replacer for the writers: a number that isn't finite (`JSON.stringify` writes `null` for it) and
+ * a BigInt (it throws `TypeError`) throw `CardError` (packages/CHOICES.md, "Writing, numbers").
+ */
+function strict(_key, value) {
+    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too.
+    if ((typeof value === "number" || value instanceof Number) && !Number.isFinite(Number(value)))
+        throw new CardError(NON_FINITE);
+    if (typeof value === "bigint")
+        throw new CardError("cannot write a BigInt");
+    return value;
+}
+const NON_FINITE = "cannot write a number that is not finite";
+/** A card whose assets name a file by a path the writers refuse is not written (CHOICES.md, "CHARX, asset paths"). */
+function checkUris(card) {
+    const assets = card?.data?.assets;
+    if (!Array.isArray(assets))
+        return;
+    for (const a of assets) {
+        const uri = typeof a === "object" && a !== null ? a.uri : undefined;
+        if (unsafeEmbeddedUri(uri))
+            throw new CardError(`unsafe asset uri: ${JSON.stringify(uri)}`);
+    }
+}
 export function writeJson(card) {
     checkDepth(card);
-    return utf8(JSON.stringify(card, null, 2) + "\n");
+    checkUris(card);
+    return utf8(JSON.stringify(card, strict, 2) + "\n");
 }
 function pngKeyword(card) {
     const v = versionOf(card);
@@ -35,22 +60,65 @@ function pngKeyword(card) {
  */
 export function writePng(card, picture = TINY_PNG) {
     checkDepth(card);
+    checkUris(card);
     const keyword = pngKeyword(card);
-    return writePngWithText(picture, [{ keyword, text: encodeBase64(utf8(JSON.stringify(card))) }], keyword === "ccv4");
+    return writePngWithText(picture, [{ keyword, text: encodeBase64(utf8(JSON.stringify(card, strict))) }], keyword === "ccv4");
 }
 /**
  * Whether an asset path is refused (packages/CHOICES.md, "CHARX, asset paths"): one with a `\`, an empty, `.` or `..`
- * segment (so a leading or trailing `/`, and `//`, too), an empty path, or a root `card.json` or `card_v4.json`, in
- * any case.
+ * segment (so a leading or trailing `/`, and `//`, too), an empty path, a root `card.json` or `card_v4.json` in any
+ * case, a control or format character (Unicode Cc, Cf), a lone surrogate, a `:`, a segment that ends in `.` or a space
+ * or is a Windows device name (`CON`, `aux.png`), or one whose compatibility form (NFKC) is any of these.
  */
-function unsafeAssetPath(path) {
+export function unsafeAssetPath(path) {
+    // A lone surrogate becomes U+FFFD on the way to UTF-8, so two paths could become one.
+    if (/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(path))
+        return true;
+    // A path that only looks safe: its compatibility form (fullwidth `．．／x` is `../x`, which some Windows code pages
+    // map it to) is checked too.
+    const compat = path.normalize("NFKC");
+    return unsafeForm(path) || (compat !== path && unsafeForm(compat));
+}
+/** Windows device names, which name a device in any folder and with any extension (`aux.png`). */
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+function unsafeForm(path) {
     if (path.includes("\\"))
         return true;
-    if (path.split("/").some(seg => seg === "" || seg === "." || seg === ".."))
+    // Other tools read these names differently: a NUL ends a name, a byte order mark is dropped, a bidi or zero-width
+    // character hides what the name says. Every control (Cc) and format (Cf) character is refused.
+    if (/[\p{Cc}\p{Cf}]/u.test(path))
         return true;
+    // `:` is a drive (`C:/x`, `C:x`) or an NTFS stream (`card.json::$DATA`, `a.png:x`) on Windows.
+    if (path.includes(":"))
+        return true;
+    for (const seg of path.split("/")) {
+        if (seg === "" || seg === "." || seg === "..")
+            return true;
+        // Windows drops a final `.` or space (`card.json.` is `card.json`), and a device name is no file.
+        if (seg.endsWith(".") || seg.endsWith(" ") || DEVICE.test(seg.split(".")[0].replace(/ +$/, "")))
+            return true;
+    }
     // A to Z fold to a to z, and nothing else does (not toLowerCase: U+017F and the Kelvin sign are not ASCII letters).
     const lower = path.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
     return lower === "card.json" || lower === "card_v4.json";
+}
+/**
+ * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, NFC
+ * and NFD `é.png`) have the same key: the path in NFC with A to Z folded to a to z.
+ */
+export function assetPathKey(path) {
+    return path.normalize("NFC").replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+}
+/**
+ * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
+ * (schemes are case-insensitive) not followed by `//`, a path with a `%` (an escape could decode to `..` or `/`), or a
+ * path `unsafeAssetPath` refuses (packages/CHOICES.md, "CHARX, asset paths").
+ */
+export function unsafeEmbeddedUri(uri) {
+    if (typeof uri !== "string" || !/^embeded:/i.test(uri))
+        return false;
+    const rest = uri.slice("embeded:".length);
+    return !rest.startsWith("//") || rest.includes("%") || unsafeAssetPath(rest.slice(2));
 }
 /** §4.3: `card_v4.json` for V4, `card.json` for V3/3.1, then the assets in the order given. */
 export function writeCharx(card, assets = []) {
@@ -59,9 +127,18 @@ export function writeCharx(card, assets = []) {
     const name = v === "v4" ? "card_v4.json" : v === "v3" || v === "v3.1" ? "card.json" : null;
     if (name === null)
         throw new CardError("a CHARX holds a V3 or V4 card");
+    const keys = new Set();
+    if (!Array.isArray(assets))
+        throw new CardError("assets is not a list");
     for (const a of assets) {
+        if (typeof a !== "object" || a === null || typeof a.path !== "string" || !(a.bytes instanceof Uint8Array)) {
+            throw new CardError("an asset is {path, bytes}");
+        }
         if (unsafeAssetPath(a.path))
             throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
+        if (keys.has(assetPathKey(a.path)))
+            throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
+        keys.add(assetPathKey(a.path));
     }
     return zipFiles([[name, writeJson(card)], ...assets.map(a => [a.path, a.bytes])]);
 }

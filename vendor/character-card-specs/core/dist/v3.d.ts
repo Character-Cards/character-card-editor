@@ -25,4 +25,4 @@ export declare function appendixDFromV1WithData(card: Obj, losses: Losses): Card
  * V1 and V2 cards become V3 cards (Appendix D). Any other input is returned unchanged. An input nested deeper than
  * `MAX_DEPTH` is returned as it is, with `error` set. Never throws.
  */
-export declare function toV3(card: unknown): Converted;
+export declare function toV3(input: unknown): Converted;

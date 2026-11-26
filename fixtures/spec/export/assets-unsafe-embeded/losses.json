@@ -1,0 +1,22 @@
+[
+  {
+    "pointer": "/data/assets/1",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/2",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/3",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  },
+  {
+    "pointer": "/data/assets/4",
+    "kind": "dropped",
+    "rule": "V3X step 10"
+  }
+]

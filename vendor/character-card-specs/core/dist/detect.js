@@ -1,5 +1,5 @@
 import { decodeBase64 } from "./base64.js";
-import { readCharx } from "./charx.js";
+import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { readChunks, PNG_SIGNATURE } from "./png.js";
 import { decodeLenient, stripBom, tooDeep } from "./json.js";
 const tag = (v) => Object.prototype.toString.call(v);
@@ -77,19 +77,47 @@ function firstNonSpace(b) {
     return b[i] ?? -1;
 }
 const detected = (container, cards, replaced = []) => ({ result: { container, cards }, replaced });
+/** The CHARX card files, in the order `detect` lists them. */
+const CARD_FILES = ["card.json", "card_v4.json"];
 /**
  * §4.1 to §4.3: finds the container and every card in it. JSON nested deeper than `MAX_DEPTH` (a JSON input, a
  * chunk or a card file) is read as JSON that doesn't parse. Invalid UTF-8 in a source is replaced, not refused,
  * and `warnings` says so (packages/CHOICES.md, "Warnings"); it is absent when there is none. Never throws.
  */
-export function detect(input) {
-    const { result, replaced } = detectWithSources(input);
+export function detect(input, options = {}) {
+    checkedOptions(options); // a bad option throws TypeError; bad input never throws
+    const { result, replaced } = detectWithSources(input, options);
     // A warning about the file itself comes first (CHOICES.md, "PNG, damage"); then one for each source text, once,
     // when any card of that source was replaced (CHOICES.md, "Warnings").
     const sources = [...new Set(result.cards.filter((_, i) => replaced[i]).map(c => c.source))];
     const warnings = [...(result.warnings ?? []), ...sources.map(warning)];
     const { warnings: _, ...rest } = result;
     return warnings.length === 0 ? rest : { ...rest, warnings };
+}
+/** The default limit on the bytes of one card's JSON text (packages/CHOICES.md, "Card size limit"). */
+export const DEFAULT_MAX_CARD_BYTES = 8 * 1024 * 1024;
+/** Checks the size options; anything but a number from 0 up throws `TypeError`. Returns the card limit. */
+export function checkedOptions(options) {
+    checkedMax(options.maxTotalBytes);
+    return checkedLimit("maxCardBytes", options.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
+}
+/** The UTF-8 length of a string, without encoding it (a lone surrogate counts 3, as U+FFFD would). */
+function utf8Length(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80)
+            n += 1;
+        else if (c < 0x800)
+            n += 2;
+        else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+            n += 4;
+            i++;
+        }
+        else
+            n += 3;
+    }
+    return n;
 }
 export const warning = (source) => `invalid UTF-8 replaced in ${source}`;
 /** The warning for a PNG whose empty IEND chunk has a wrong CRC (CHOICES.md, "PNG, damage"). */
@@ -98,11 +126,15 @@ export const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
  * `detect`, with the sources that had text replaced, for `read` to pick from. Its result's `warnings` holds only the
  * warning about the file itself (a PNG's end chunk), when there is one.
  */
-export function detectWithSources(input) {
+export function detectWithSources(input, options = {}, full = false) {
     const none = detected(null, []);
+    const cap = checkedOptions(options);
     try {
         let value;
+        // JSON text past the card limit is not parsed (CHOICES.md, "Card size limit"): parsing costs many times its size.
         if (typeof input === "string") {
+            if (utf8Length(input) > cap)
+                return none;
             try {
                 value = parsed(JSON.parse(stripBom(input)));
             }
@@ -114,12 +146,14 @@ export function detectWithSources(input) {
         const bytes = bytesOf(input);
         if (bytes !== undefined) {
             if (isPng(bytes))
-                return detectPng(bytes);
+                return detectPng(bytes, full, cap);
             if (firstNonSpace(bytes) === 0x7b) {
+                if (bytes.length > cap)
+                    return none;
                 const r = parseJsonBytes(bytes);
                 return r.value === undefined ? none : detectJson(r.value, r.replaced);
             }
-            return detectCharx(bytes);
+            return detectCharx(bytes, options, full);
         }
         return tooDeep(input) ? none : detectJson(input, false);
     }
@@ -133,12 +167,15 @@ function detectJson(value, replaced) {
     const card = found("json", value);
     return card.version === null ? detected("json", []) : detected("json", [card], [replaced]);
 }
-function detectPng(bytes) {
-    const r = readChunks(bytes);
+function detectPng(bytes, full, cap) {
+    const r = readChunks(bytes, true); // the card and asset chunks are all detect and read look at
     if (!r.ok)
         return detected(null, []);
     const cards = [];
     const replaced = [];
+    // Only the first tEXt chunk of each keyword is parsed, the one `read` uses (CHOICES.md, "PNG, first chunk"); a
+    // later one is listed, not parsed: a file of many card chunks would cost each one's parse (RESULT.audit3 B4).
+    const parsedKeywords = new Set();
     for (const c of r.chunks) {
         const k = c.keyword;
         if (k !== "chara" && k !== "ccv3" && k !== "ccv4")
@@ -150,22 +187,46 @@ function detectPng(bytes) {
         }
         if (c.type !== "tEXt")
             continue;
-        const p = parseChunkText(c.text ?? "");
+        if (parsedKeywords.has(k)) {
+            // Decoded only to say whether its text had invalid UTF-8 (CHOICES.md, "Warnings"), which costs its size once.
+            const bytes = Math.floor((c.text ?? "").length * 3 / 4) > cap ? null : decodeBase64(c.text ?? "");
+            cards.push({ source: k, version: null, card: null });
+            replaced.push(bytes !== null && decodeLenient(bytes).replaced);
+            continue;
+        }
+        parsedKeywords.add(k);
+        // A chunk whose text decodes past the card limit (4 base64 characters to 3 bytes) is not parsed.
+        const p = Math.floor((c.text ?? "").length * 3 / 4) > cap ? { value: undefined, replaced: false } : parseChunkText(c.text ?? "");
         cards.push(isObject(p.value) ? found(k, p.value) : { source: k, version: null, card: null });
         replaced.push(p.replaced);
     }
     const d = detected("png", cards, replaced);
     if (r.endCrcWrong)
         d.result.warnings = [END_CRC_WARNING];
+    if (full)
+        d.chunks = r.chunks;
     return d;
 }
-function detectCharx(bytes) {
-    const r = readCharx(bytes);
+function detectCharx(bytes, options, full) {
+    // The directory first: a card file that declares more than the card limit is neither inflated nor parsed.
+    const dir = readCharx(bytes, { maxTotalBytes: options.maxTotalBytes, only: [] });
+    if (!dir.ok)
+        return detected(null, []);
+    const cap = checkedOptions(options);
+    const over = new Set(CARD_FILES.filter(n => (dir.sizes.get(n) ?? 0) > cap));
+    // Only the card files are inflated unless `read` wants the assets too; the size limit counts every file either way.
+    const only = (full ? dir.names : CARD_FILES).filter(n => !over.has(n));
+    const r = readCharx(bytes, { maxTotalBytes: options.maxTotalBytes, only });
     if (!r.ok)
         return detected(null, []);
     const cards = [];
     const replaced = [];
-    for (const name of ["card.json", "card_v4.json"]) {
+    for (const name of CARD_FILES) {
+        if (over.has(name)) {
+            cards.push({ source: name, version: null, card: null });
+            replaced.push(false);
+            continue;
+        }
         const file = r.files.get(name);
         if (!file)
             continue;
@@ -173,5 +234,8 @@ function detectCharx(bytes) {
         cards.push(isObject(p.value) ? found(name, p.value) : { source: name, version: null, card: null });
         replaced.push(p.replaced);
     }
-    return detected("charx", cards, replaced);
+    const d = detected("charx", cards, replaced);
+    if (full)
+        d.files = r.files;
+    return d;
 }

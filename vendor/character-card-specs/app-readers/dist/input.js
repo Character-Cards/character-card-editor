@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_CARD_BYTES } from "character-card-specs";
 import { decodeLenient, isObject, MAX_DEPTH, stripBom, tooDeep } from "./json.js";
 const tag = (v) => Object.prototype.toString.call(v);
 /** The bytes of an input given as bytes (the same rule as the core's `detect`); `undefined` otherwise. */
@@ -101,12 +102,31 @@ export function parseInput(input) {
         return BAD;
     }
 }
+/** The UTF-8 length of a string, without encoding it (a lone surrogate counts 3), as the core measures it. */
+function utf8Length(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80)
+            n += 1;
+        else if (c < 0x800)
+            n += 2;
+        else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+            n += 4;
+            i++;
+        }
+        else
+            n += 3;
+    }
+    return n;
+}
 function parseInputUnsafe(input) {
+    // JSON text past the core's card limit is not parsed (CHOICES.md, "Card size limit"): parsing costs many times its size.
     if (typeof input === "string")
-        return parseText(input);
+        return utf8Length(input) > DEFAULT_MAX_CARD_BYTES ? BAD : parseText(input);
     const bytes = bytesOf(input);
     if (bytes !== undefined) {
-        if (firstNonSpace(bytes) !== 0x7b)
+        if (firstNonSpace(bytes) !== 0x7b || bytes.length > DEFAULT_MAX_CARD_BYTES)
             return BAD;
         const { text, replaced } = decodeLenient(bytes);
         const p = parseText(text);

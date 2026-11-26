@@ -1,5 +1,4 @@
 import { type Asset, type Card } from "./types.js";
-/** §4.1: the card object as UTF-8 JSON, two-space indent, one trailing newline. */
 export declare function writeJson(card: Card): Uint8Array;
 /**
  * §4.2: one tEXt chunk, keyword by version (ccv4, ccv3, or chara for V2), text = base64 of the compact UTF-8 JSON.
@@ -8,5 +7,23 @@ export declare function writeJson(card: Card): Uint8Array;
  * says "A V4 file never has them". None are written: no asset list is taken here.
  */
 export declare function writePng(card: Card, picture?: Uint8Array): Uint8Array;
+/**
+ * Whether an asset path is refused (packages/CHOICES.md, "CHARX, asset paths"): one with a `\`, an empty, `.` or `..`
+ * segment (so a leading or trailing `/`, and `//`, too), an empty path, a root `card.json` or `card_v4.json` in any
+ * case, a control or format character (Unicode Cc, Cf), a lone surrogate, a `:`, a segment that ends in `.` or a space
+ * or is a Windows device name (`CON`, `aux.png`), or one whose compatibility form (NFKC) is any of these.
+ */
+export declare function unsafeAssetPath(path: string): boolean;
+/**
+ * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, NFC
+ * and NFD `é.png`) have the same key: the path in NFC with A to Z folded to a to z.
+ */
+export declare function assetPathKey(path: string): string;
+/**
+ * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
+ * (schemes are case-insensitive) not followed by `//`, a path with a `%` (an escape could decode to `..` or `/`), or a
+ * path `unsafeAssetPath` refuses (packages/CHOICES.md, "CHARX, asset paths").
+ */
+export declare function unsafeEmbeddedUri(uri: unknown): boolean;
 /** §4.3: `card_v4.json` for V4, `card.json` for V3/3.1, then the assets in the order given. */
 export declare function writeCharx(card: Card, assets?: Asset[]): Uint8Array;

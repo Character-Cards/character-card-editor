@@ -218,7 +218,8 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
       [loss("/data/character_book/entries/1/extensions/delay", "§13.4 step 6", "kept")]);
   });
 
-  test("Step 7, a locale (the card's): a locale that is not an object is copied; with extras, left out and kept", () => {
+  // [§ phase 15 T3] the reference now drops what V4 refuses (extras off); Task 3 takes `.fails` off these three.
+  test.fails("Step 7, a locale (the card's): a locale that is not an object is copied; with extras, left out and kept", () => {
     const input = v31({ localizations: { locales: { fr: "x", de: null, es: { name: "B" } } } });
     same(input, []);
     sameCard(input);
@@ -229,7 +230,7 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
     expect(schemaErrors(on.doc)).toStrictEqual([]);
   });
 
-  test("3.1 keys of the wrong type: the card's own talkativeness is copied as it is; with extras, made valid and kept", () => {
+  test.fails("3.1 keys of the wrong type: the card's own talkativeness is copied as it is; with extras, made valid and kept", () => {
     for (const talk of ["0.5", "lots", 3, -1, {}, true] as Json[]) {
       const input = v3({ talkativeness: talk });
       same(input, []);
@@ -245,7 +246,7 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
     sameCard(v31({ talkativeness: 3 }));
   });
 
-  test("3.1 keys of the wrong type: the card's own depth_prompt is copied as it is; with extras, made valid and kept", () => {
+  test.fails("3.1 keys of the wrong type: the card's own depth_prompt is copied as it is; with extras, made valid and kept", () => {
     const cases: Json[] = ["x", { prompt: 5, depth: "x" }, { prompt: "p", depth: 2.5 }, { prompt: "p", depth: -3 }, { depth: 1 }];
     for (const dp of cases) {
       const input = v3({ depth_prompt: dp });

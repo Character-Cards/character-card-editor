@@ -68,5 +68,5 @@ export declare function step13_3_povTags(s: State): void;
  * Any other input is returned unchanged with an empty report. An input nested deeper than `MAX_DEPTH` is returned
  * as it is, with `error` set. Never throws, and doesn't change its input.
  */
-export declare function toV4(card: unknown): Converted;
+export declare function toV4(input: unknown): Converted;
 export {};

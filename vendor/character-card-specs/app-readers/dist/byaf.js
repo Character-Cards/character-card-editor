@@ -1,7 +1,8 @@
+import { DEFAULT_MAX_CARD_BYTES } from "character-card-specs";
 import { encodeBase64 } from "./base64.js";
-import { readCharx } from "./charx.js";
+import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { bytesOf, present, warningFor } from "./input.js";
-import { decodeLenient, isObject, stripBom, tooDeep } from "./json.js";
+import { decodeLenient, finiteCopy, isObject, stripBom, tooDeep, TOO_DEEP } from "./json.js";
 import { Losses } from "./losses.js";
 const refuse = (error) => ({ cards: [], error });
 const CHARACTER_PATH = /^characters\/[^/]+\/character\.json$/;
@@ -50,29 +51,89 @@ function placeholders(text) {
  * archive"). The result holds one card for a version 1 archive; `error` is set, and `cards` empty, when the input is
  * refused. Never throws.
  */
-export function readByaf(input) {
+export function readByaf(input, options = {}) {
+    // A bad option throws TypeError, as the core's `read` does; bad input never throws.
+    const maxTotalBytes = checkedMax(options.maxTotalBytes);
+    const cap = checkedLimit("maxCardBytes", options.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
     try {
         const bytes = bytesOf(input);
         // Step 1.
         if (bytes === undefined)
             return refuse("not a BYAF archive");
-        const zip = readCharx(bytes);
-        if (!zip.ok || zip.files.has("card.json") || zip.files.has("card_v4.json"))
+        // The directory only, read once: an entry is inflated when a step looks it up, so an entry nothing names costs
+        // nothing, and a damaged one is unreadable, not a reason to refuse the archive (CHOICES.md, "BYAF, reading").
+        // The size limit counts every entry.
+        const dir = readCharx(bytes, { maxTotalBytes, only: [] });
+        if (!dir.ok || dir.names.includes("card.json") || dir.names.includes("card_v4.json"))
             return refuse("not a BYAF archive");
-        const files = zip.files;
+        const names = new Set(dir.names);
+        const inflated = new Map();
+        const fetched = new Set(); // inflated once, even if let go since
+        const damaged = new Set(); // inflated past its declared size: unreadable, as a missing entry is
+        /** Inflates these entries from the directory already read (RESULT.audit3 B6); a damaged one is unreadable. */
+        const fetch = (want) => {
+            const todo = [...new Set(want)].filter(n => names.has(n) && !fetched.has(n));
+            if (todo.length === 0)
+                return;
+            for (const n of todo)
+                fetched.add(n);
+            const r = dir.inflate(todo);
+            for (const [n, b] of r.files)
+                inflated.set(n, b);
+            for (const n of r.failed)
+                damaged.add(n);
+        };
+        const files = {
+            has: (n) => names.has(n),
+            get: (n) => {
+                if (!names.has(n) || damaged.has(n))
+                    return undefined;
+                fetch([n]);
+                return inflated.get(n);
+            },
+        };
+        let parsedBytes = 0;
+        const warned = new Set();
         const warnings = [];
+        // Each entry is parsed once however often the manifest names it: a small archive can name one large scenario
+        // thousands of times. The objects are only read, never changed, so sharing them is safe.
+        const parsed = new Map();
         const readJson = (name) => {
+            if (!parsed.has(name))
+                parsed.set(name, parseJson(name));
+            return parsed.get(name);
+        };
+        const parseJson = (name) => {
+            // Past the card limit, or past what the archive may parse in all (three times the card limit: the manifest, the
+            // character and the first scenario, and whatever later scenarios fit), an entry is unreadable and not even
+            // inflated (RESULT.audit3 B5).
+            const size = dir.sizes.get(name) ?? 0;
+            if (size > cap || parsedBytes + size > 3 * cap)
+                return undefined;
+            parsedBytes += size;
             const f = files.get(name);
-            if (f === undefined)
+            // An entry past the core's card limit is not parsed (CHOICES.md, "Card size limit").
+            if (f === undefined || f.length > cap)
                 return undefined;
             try {
                 // Invalid UTF-8 is replaced, not refused; exactly one byte order mark is removed.
                 const d = decodeLenient(f);
                 const text = stripBom(d.text);
-                if (d.replaced && !warnings.includes(warningFor(name)))
-                    warnings.push(warningFor(name)); // once for each entry path
+                if (d.replaced && !warned.has(name)) {
+                    warned.add(name);
+                    warnings.push(warningFor(name));
+                } // once for each entry path
                 const v = JSON.parse(text);
-                return isObject(v) && !tooDeep(v) ? v : undefined;
+                if (!isObject(v) || tooDeep(v))
+                    return undefined;
+                // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+                const fin = finiteCopy(v);
+                if (fin === null)
+                    return undefined; // more than MAX_NON_FINITE: the entry is unreadable
+                const { value, at } = fin;
+                for (const p of at)
+                    drop(1, name, ...p);
+                return value;
             }
             catch {
                 return undefined;
@@ -91,30 +152,51 @@ export function readByaf(input) {
         const M = ["manifest.json"];
         const chars = manifest.characters;
         const charPath = Array.isArray(chars) ? chars[0] : undefined;
+        // The character and the first scenario in one pass; later scenarios in groups, each let go once read.
+        // The scenarios that could be read, each once, in the manifest's order: a name that is no scenario path, isn't in
+        // the archive or is past the card limit is never inflated (RESULT.audit3 B7, B10).
+        const scenarioQueue = [...new Set(Array.isArray(manifest.scenarios) ? manifest.scenarios : [])]
+            .filter((x) => typeof x === "string" && SCENARIO_PATH.test(x) && names.has(x) && (dir.sizes.get(x) ?? 0) <= cap);
+        const queueIndex = new Map(scenarioQueue.map((n, i) => [n, i]));
+        fetch([typeof charPath === "string" ? charPath : "", ...scenarioQueue.slice(0, 1)]);
         const character = typeof charPath === "string" && CHARACTER_PATH.test(charPath) ? readJson(charPath) : undefined;
         if (character === undefined || typeof charPath !== "string")
             return refuse("no character");
         chars.forEach((x, i) => { if (i > 0 && present(x))
             drop(2, ...M, "characters", i); });
         const scenarioPaths = [];
-        const scenarios = [];
+        const scenarios = []; // the first only: a later scenario is read for its schemaVersion and let go
+        let laterVersions = true;
         if (Array.isArray(manifest.scenarios)) {
             manifest.scenarios.forEach((x, i) => {
                 if (x === null || x === undefined)
                     return;
+                if (typeof x === "string" && !fetched.has(x) && queueIndex.has(x)) {
+                    const k = queueIndex.get(x);
+                    fetch(scenarioQueue.slice(k, k + 64));
+                }
                 const s = typeof x === "string" && SCENARIO_PATH.test(x) ? readJson(x) : undefined;
-                if (s === undefined)
+                if (s === undefined) {
                     drop(2, ...M, "scenarios", i);
-                else {
-                    scenarioPaths.push(x);
+                    return;
+                }
+                scenarioPaths.push(x);
+                if (scenarios.length === 0) {
                     scenarios.push(s);
+                    return;
+                }
+                if (s.schemaVersion !== 1)
+                    laterVersions = false;
+                if (x !== scenarioPaths[0]) {
+                    parsed.set(x, { schemaVersion: s.schemaVersion });
+                    inflated.delete(x);
                 }
             });
         }
         else if (present(manifest.scenarios))
             drop(2, ...M, "scenarios");
         // Step 3, the version checks.
-        if (character.schemaVersion !== 1 || scenarios.some(s => s.schemaVersion !== 1))
+        if (character.schemaVersion !== 1 || scenarios.some(s => s.schemaVersion !== 1) || !laterVersions)
             return refuse("unsupported schemaVersion");
         // The author.
         let authorName;
@@ -206,22 +288,72 @@ export function readByaf(input) {
             drop(10, ...C, "loreItems");
         // Steps 11 and 12.
         const folder = charPath.slice(0, charPath.lastIndexOf("/") + 1);
+        // Each entry is encoded once however many images name it; the URIs share one string.
+        const encoded = new Map();
+        // The pictures go into the card as `data:` URIs, so together they may take no more than the card size limit:
+        // past it the card could not be read back (CHOICES.md, "BYAF, reading"). A picture that doesn't fit is dropped.
+        let uriBytes = 0;
+        const fits = (path, bytes) => {
+            const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+            const n = `data:${MIME[ext]};base64,`.length + 4 * Math.ceil(bytes.length / 3);
+            if (uriBytes + n > cap)
+                return false;
+            uriBytes += n;
+            return true;
+        };
         const asset = (type, aname, path, bytes) => {
             const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-            return { type, uri: `data:${MIME[ext]};base64,${encodeBase64(bytes)}`, name: aname, ext };
+            let b64 = encoded.get(bytes);
+            if (b64 === undefined) {
+                b64 = encodeBase64(bytes);
+                encoded.set(bytes, b64);
+            }
+            return { type, uri: `data:${MIME[ext]};base64,${b64}`, name: aname, ext };
         };
         const assets = [];
+        const seenPaths = new Set(); // a path named again is not usable (step 11)
         const images = character.images;
+        // The pictures and the background are inflated as they are reached, in groups that together declare no more than
+        // the room left under the card limit; one that can't fit by its declared size is never inflated.
+        const pictureNames = [...(Array.isArray(images)
+                ? images.map(x => (isObject(x) && typeof x.path === "string" && IMAGE_PATH.test(x.path) ? folder + x.path : "")) : []),
+            ...(first !== undefined && typeof first.backgroundImage === "string" ? [first.backgroundImage] : [])];
+        const pictureIndex = new Map();
+        pictureNames.forEach((n, i) => { if (!pictureIndex.has(n))
+            pictureIndex.set(n, i); });
+        const room = () => cap - uriBytes;
+        const uriSize = (declared) => 4 * Math.ceil(declared / 3);
+        const picture = (name) => {
+            const declared = dir.sizes.get(name);
+            if (declared === undefined || uriSize(declared) > room())
+                return undefined;
+            if (!inflated.has(name)) {
+                const group = [];
+                let sum = 0;
+                for (const n of pictureNames.slice(pictureIndex.get(name) ?? pictureNames.length)) {
+                    const d = dir.sizes.get(n);
+                    if (d === undefined || inflated.has(n) || uriSize(d) > room())
+                        continue;
+                    if (sum + uriSize(d) > room() && group.length > 0)
+                        break;
+                    group.push(n);
+                    sum += uriSize(d);
+                }
+                fetch(group);
+            }
+            return inflated.get(name);
+        };
         if (Array.isArray(images)) {
             images.forEach((x, i) => {
                 if (x === null || x === undefined)
                     return;
                 const path = isObject(x) ? x.path : undefined;
-                const data = typeof path === "string" && IMAGE_PATH.test(path) ? files.get(folder + path) : undefined;
-                if (!isObject(x) || typeof path !== "string" || data === undefined) {
+                const data = typeof path === "string" && IMAGE_PATH.test(path) && !seenPaths.has(path) ? picture(folder + path) : undefined;
+                if (!isObject(x) || typeof path !== "string" || data === undefined || seenPaths.has(path) || !fits(path, data)) {
                     drop(11, ...C, "images", i);
                     return;
                 }
+                seenPaths.add(path);
                 assets.push(asset("icon", assets.length === 0 ? "main" : `image${assets.length + 1}`, path, data));
                 if (present(x.label))
                     drop(11, ...C, "images", i, "label");
@@ -231,8 +363,8 @@ export function readByaf(input) {
             drop(11, ...C, "images");
         if (first !== undefined && present(first.backgroundImage)) {
             const bg = first.backgroundImage;
-            const data = typeof bg === "string" && PICTURE_END.test(bg) ? files.get(bg) : undefined;
-            if (typeof bg === "string" && data !== undefined)
+            const data = typeof bg === "string" && PICTURE_END.test(bg) && names.has(bg) ? picture(bg) : undefined;
+            if (typeof bg === "string" && data !== undefined && fits(bg, data))
                 assets.push(asset("background", "main", bg, data));
             else
                 drop(12, ...S, "backgroundImage");
@@ -272,6 +404,9 @@ export function readByaf(input) {
                 drop(16, ...S, "messages");
         }
         const card = { spec: "chara_card_v3", spec_version: "3.0", data };
+        // Values are copied a level or more below where they were, so the card can be too deep (Convention 9).
+        if (tooDeep(card))
+            return refuse(TOO_DEEP);
         return { cards: [{ card, losses: losses.sorted() }], ...(warnings.length > 0 ? { warnings } : {}) };
     }
     catch {

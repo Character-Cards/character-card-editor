@@ -30,9 +30,30 @@ export interface DetectResult {
     cards: FoundCard[];
     warnings?: string[];
 }
+/**
+ * A file read from a card. `path` comes from the file and is untrusted: `unsafe` is set when it is a path the
+ * writers refuse (packages/CHOICES.md, "CHARX, asset paths": `..`, a leading `/` or drive `C:`, `\`, a control
+ * character, a card file's name in another case, …). Never join an unsafe path to a folder; a caller that extracts
+ * files should also resolve each safe path and check that it stays inside its folder.
+ */
 export interface Asset {
     path: string;
     bytes: Uint8Array;
+    unsafe?: true;
+}
+/** Options for `detect` and `read` (packages/CHOICES.md, "CHARX, size limit"). */
+export interface ReadOptions {
+    /**
+     * Refuse a CHARX archive whose files hold more than this many bytes in all, by their declared sizes: no card is
+     * read. Default `DEFAULT_MAX_TOTAL_BYTES` (512 MiB).
+     */
+    maxTotalBytes?: number | undefined;
+    /**
+     * Don't parse one card's JSON text longer than this many bytes: a JSON input, a PNG card chunk (by its base64 text,
+     * 4 characters to 3 bytes) or a CHARX card file (by its declared size, before inflating). Such a card is read as JSON
+     * that doesn't parse. Default `DEFAULT_MAX_CARD_BYTES` (8 MiB). Parsing costs many times the text's size.
+     */
+    maxCardBytes?: number | undefined;
 }
 export interface ReadResult {
     card: Card | null;

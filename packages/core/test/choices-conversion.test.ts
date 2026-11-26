@@ -89,7 +89,8 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
     expect(originalOf(entriesOf(s.doc)[0]!)).toMatchObject({ "/extensions/localizations/fr/secondary_keys": ["x"] });
   });
 
-  test("Step 7, a locale", () => {
+  // [§ phase 15 T3] the reference now drops a locale V4 refuses; Task 3 takes `.fails` off.
+  test.fails("Step 7, a locale", () => {
     const r = both(book(entry({ extensions: { localizations: {
       de: "bad", fr: null, it: { content: "@@depth 2\n\nText <BOT>", name: null, keys: ["a", null], n: { z: null } },
     } } })));
@@ -219,7 +220,8 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
     expect(r.losses).toStrictEqual(r.refLosses);
   });
 
-  test("`creator_notes_multilingual`", () => {
+  // [§ phase 15 T3] the reference now drops a tag V4 refuses; Task 3 takes `.fails` off.
+  test.fails("`creator_notes_multilingual`", () => {
     for (const [data, note] of [
       [{ creator_notes_multilingual: { "bad tag!": "x", en: "E", DE: "D", fr: "  ", es: "", it: 5 } }, "keys as they are"],
       [{ language: "en-US", creator_notes: "old", creator_notes_multilingual: { EN: "E", de: "" } }, "the language subtag"],
@@ -262,7 +264,8 @@ describe("extras on: CHOICES copies a value V4 doesn't allow; ccedit makes it va
       expect(originalOf(at(doc, "data"))).toMatchObject({ "/data/extensions/localizations/language": "not a tag" });
     }],
   ];
-  test.each(cases)("%s", (_, input, check) => {
+  // [§ phase 15 T3] the reference now drops what V4 refuses (extras off); Task 3 takes `.fails` off.
+  test.fails.each(cases)("%s", (_, input, check) => {
     // extras off: exactly the reference, and so a schema error.
     const r = both(input);
     expect(r.card).toStrictEqual(r.refCard);

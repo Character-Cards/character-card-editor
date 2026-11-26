@@ -1,0 +1,5 @@
+[
+  {"pointer": "/data/character_book/entries/0/secondary_keys/1", "kind": "dropped", "rule": "§13.4 step 5"},
+  {"pointer": "/data/character_book/entries/1/secondary_keys/0", "kind": "dropped", "rule": "§13.4 step 5"},
+  {"pointer": "/data/character_book/entries/2/secondary_keys", "kind": "dropped", "rule": "§13.4 step 5"}
+]

@@ -1,14 +1,23 @@
+import { isObject } from "./json.js";
 import { CardError, writeJson } from "character-card-specs";
 import { encodeBase64 } from "./base64.js";
 import { writeCharx as zipFiles } from "./charx.js";
 import { exportV3 } from "./export.js";
-import { unsafeAssetPath } from "./paths.js";
+import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "./paths.js";
 import { PNG_SIGNATURE, TINY_PNG, chunkBytes, readChunks } from "./png.js";
 // references/v3-export.md, "Files". The writers take the V4 card, call the export on it, and hold both cards.
 const utf8 = (s) => new TextEncoder().encode(s);
 const ascii = (s) => Uint8Array.from(s, c => c.charCodeAt(0) & 255);
 /** The V3 card of a V4 card, or `CardError` when the export refuses it (Step 1). */
 function v3Of(card) {
+    // The V4 card is written too, as it is: one whose assets name a file by a path the writers refuse is not written
+    // (packages/CHOICES.md, "CHARX, asset paths"). The V3 card leaves such an asset out (step 10).
+    const assets = isObject(card) && isObject(card.data) && Array.isArray(card.data.assets) ? card.data.assets : [];
+    for (const a of assets) {
+        const uri = isObject(a) ? a.uri : undefined;
+        if (unsafeEmbeddedUri(uri))
+            throw new CardError(`unsafe asset uri: ${JSON.stringify(uri)}`);
+    }
     const r = exportV3(card);
     if (r.error !== undefined)
         throw new CardError(r.error);
@@ -31,8 +40,16 @@ function jsonSafe(write) {
         throw new CardError("the card holds a value JSON cannot hold");
     }
 }
+/** As the core's writers: a number that isn't finite throws (packages/CHOICES.md, "Writing, numbers"). */
+function strict(_key, value) {
+    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too.
+    if ((typeof value === "number" || value instanceof Number) && !Number.isFinite(Number(value))) {
+        throw new CardError("cannot write a number that is not finite");
+    }
+    return value;
+}
 function textChunk(keyword, card) {
-    const k = ascii(keyword), v = ascii(encodeBase64(utf8(jsonSafe(() => JSON.stringify(card)))));
+    const k = ascii(keyword), v = ascii(encodeBase64(utf8(jsonSafe(() => JSON.stringify(card, strict)))));
     const data = new Uint8Array(k.length + 1 + v.length);
     data.set(k, 0);
     data.set(v, k.length + 1);
@@ -84,12 +101,16 @@ export function writeCharxWithV3(card, assets = []) {
     const v3 = v3Of(card);
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
+    const keys = new Set();
     for (const a of assets) {
         if (typeof a !== "object" || a === null || typeof a.path !== "string" || !(a.bytes instanceof Uint8Array)) {
             throw new CardError("an asset is {path, bytes}");
         }
         if (unsafeAssetPath(a.path))
             throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
+        if (keys.has(assetPathKey(a.path)))
+            throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
+        keys.add(assetPathKey(a.path));
     }
     const [v4Json, v3Json] = jsonSafe(() => [writeJson(card), writeJson(v3)]);
     return zipFiles([["card_v4.json", v4Json], ["card.json", v3Json],

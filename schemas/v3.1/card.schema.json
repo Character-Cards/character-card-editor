@@ -203,7 +203,7 @@
             },
             {
               "type": "string",
-              "pattern": "^\\s*[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?\\s*$"
+              "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*$"
             }
           ],
           "description": "specs/v3.1/SPEC.md, extensions.talkativeness: a number or a string holding a number. The text says it is between 0 and 1 but also says how an out-of-range value is read, so the range is not enforced."

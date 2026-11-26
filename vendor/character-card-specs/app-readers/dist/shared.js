@@ -1,4 +1,5 @@
 import { hasKey, isObject, TOO_DEEP } from "./json.js";
+import { bytesOf } from "./input.js";
 /**
  * A refused input (Convention 9): the input as the card, unchanged and not copied, and no losses. Input nested too
  * deeply is refused with the core's error text; input that is no JSON gives an empty card.
@@ -14,3 +15,11 @@ export const isAgnaiCharacter = (o) => noSpec(o) && (o.kind === "character" || [
 export const isWorldInfo = (o) => noSpec(o) && isObject(o.entries);
 /** JavaScript truthiness of a parsed JSON value. */
 export const truthy = (v) => !(v === undefined || v === null || v === false || v === 0 || v === "");
+/**
+ * The refusal of an input whose card would be nested too deeply (Convention 9): `{}` when the input was text or
+ * bytes, the input as given when it was a parsed value.
+ */
+export function tooDeepRefusal(input) {
+    const text = typeof input === "string" || bytesOf(input) !== undefined;
+    return refusal({ kind: "deep", value: text ? {} : input }, TOO_DEEP);
+}

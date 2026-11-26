@@ -1,6 +1,6 @@
 import type { Converted } from "character-card-specs";
 import { type Obj } from "./json.js";
-import type { Parsed } from "./input.js";
+import { type Parsed } from "./input.js";
 import type { Losses } from "./losses.js";
 /** A reader's result: the core's `Converted`, with `warnings` when invalid UTF-8 was replaced (CHOICES.md, "Warnings"). */
 export interface AppResult extends Converted {
@@ -18,3 +18,8 @@ export declare const isWorldInfo: (o: Obj) => boolean;
 /** JavaScript truthiness of a parsed JSON value. */
 export declare const truthy: (v: unknown) => boolean;
 export type { Losses };
+/**
+ * The refusal of an input whose card would be nested too deeply (Convention 9): `{}` when the input was text or
+ * bytes, the input as given when it was a parsed value.
+ */
+export declare function tooDeepRefusal(input: unknown): AppResult;

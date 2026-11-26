@@ -1,3 +1,15 @@
+/**
+ * Removes spaces (U+0020 only) from both ends, as Python's `str.strip(" ")` does. Index loops, not `/^ +| +$/g`:
+ * that regex is tried at every position of a long run of spaces and is quadratic on one not at the end.
+ */
+export function trimSpaces(s) {
+    let a = 0, b = s.length;
+    while (a < b && s.charCodeAt(a) === 32)
+        a++;
+    while (b > a && s.charCodeAt(b - 1) === 32)
+        b--;
+    return s.slice(a, b);
+}
 /** Reads one line as a decorator, or returns null when it doesn't start with `@@`. */
 export function parseLine(line) {
     if (!line.startsWith("@@"))
@@ -65,7 +77,7 @@ export function splitList(value) {
     if (/^ *$/.test(value))
         return items;
     let raw = "";
-    const flush = () => { items.push(unescapeItem(raw.replace(/^ +| +$/g, ""))); raw = ""; };
+    const flush = () => { items.push(unescapeItem(trimSpaces(raw))); raw = ""; };
     for (let i = 0; i < value.length; i++) {
         const c = value[i];
         if (c === "\\" && (value[i + 1] === "," || value[i + 1] === "\\")) {

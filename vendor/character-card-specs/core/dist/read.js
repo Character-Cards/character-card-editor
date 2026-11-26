@@ -1,7 +1,6 @@
 import { decodeBase64 } from "./base64.js";
-import { readCharx } from "./charx.js";
-import { bytesOf, detectWithSources, versionOf, warning } from "./detect.js";
-import { readChunks } from "./png.js";
+import { checkedOptions, detectWithSources, versionOf, warning } from "./detect.js";
+import { assetPathKey, unsafeAssetPath } from "./write.js";
 const ASSET_PREFIX = "chara-ext-asset_";
 /** §4.2: a PNG's card, in a V4 reader's order: ccv4, then ccv3, then chara (Appendix D); the first of its keyword. */
 const PNG_ORDER = ["ccv4", "ccv3", "chara"];
@@ -22,16 +21,17 @@ function pick(order, cards, replaced) {
     return null;
 }
 /** Reads the card a V4 reader takes from a JSON, PNG or CHARX input (§4.1 to §4.3, §13.1). Never throws. */
-export function read(input) {
+export function read(input, options = {}) {
+    checkedOptions(options); // a bad option throws TypeError; bad input never throws
     try {
-        const { result: d, replaced } = detectWithSources(input);
+        // The container is parsed once, with its assets (`full`), and the card and the assets are taken from it.
+        const { result: d, replaced, chunks, files } = detectWithSources(input, options, true);
         if (d.container === null)
             return empty();
         const result = pick(d.container === "png" ? PNG_ORDER : d.container === "charx" ? CHARX_ORDER : ["json"], d.cards, replaced);
         if (d.container === "json")
             return result ?? empty();
-        const bytes = bytesOf(input);
-        const assets = d.container === "png" ? pngAssets(bytes) : charxAssets(bytes);
+        const assets = d.container === "png" ? pngAssets(chunks ?? []) : charxAssets(files ?? new Map());
         if (!result)
             return { ...empty(), assets };
         // A warning about the file itself (CHOICES.md, "PNG, damage") comes before the card's own.
@@ -44,12 +44,10 @@ export function read(input) {
     }
 }
 /** §4.2 (legacy assets): `chara-ext-asset_:{path}` holds the file in base64; the card names it `__asset:{path}`. */
-function pngAssets(bytes) {
-    const r = readChunks(bytes);
-    if (!r.ok)
-        return [];
+function pngAssets(chunks) {
+    const seen = new Set();
     const out = [];
-    for (const c of r.chunks) {
+    for (const c of chunks) {
         if (c.type !== "tEXt" || !c.keyword?.startsWith(ASSET_PREFIX))
             continue;
         let suffix = c.keyword.slice(ASSET_PREFIX.length);
@@ -57,15 +55,23 @@ function pngAssets(bytes) {
             suffix = suffix.slice(1);
         const data = decodeBase64(c.text ?? "");
         if (data !== null)
-            out.push({ path: "__asset:" + suffix, bytes: data });
+            out.push(flagged({ path: "__asset:" + suffix, bytes: data }, suffix, seen));
     }
     return out;
 }
 /** §4.3: every file of the archive other than the two card files is an asset, named by its path. */
-function charxAssets(bytes) {
-    const r = readCharx(bytes);
-    if (!r.ok)
-        return [];
-    return [...r.files].filter(([p]) => !CHARX_ORDER.includes(p)).map(([path, b]) => ({ path, bytes: b }));
+function charxAssets(files) {
+    const seen = new Set();
+    return [...files].filter(([p]) => !CHARX_ORDER.includes(p)).map(([path, b]) => flagged({ path, bytes: b }, path, seen));
+}
+/**
+ * Marks an asset whose path (for a PNG asset, the part after `__asset:`) the writers refuse, or that an earlier asset
+ * has up to case and Unicode form, so that extracted they would be one file (CHOICES.md, "CHARX, asset paths").
+ */
+function flagged(asset, path, seen) {
+    const key = assetPathKey(path);
+    const repeated = seen.has(key);
+    seen.add(key);
+    return repeated || unsafeAssetPath(path) ? { ...asset, unsafe: true } : asset;
 }
 export { versionOf };

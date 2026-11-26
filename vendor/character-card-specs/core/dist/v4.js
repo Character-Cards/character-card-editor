@@ -3,9 +3,10 @@
  * (src/v3.ts), §13.2 and §13.3 convert the card, and §13.4 its lorebook entries (src/lorebook.ts).
  */
 import { versionOf } from "./detect.js";
-import { clone, deepEqual, hasKey, isObject, setKey, tooDeep, TOO_DEEP } from "./json.js";
+import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { convertEntries } from "./lorebook.js";
 import { Losses } from "./losses.js";
+import { dropRefusedFields, v4Valid } from "./validate.js";
 import { toV3 } from "./v3.js";
 const leaf = { kind: "leaf" };
 const opaque = { kind: "opaque" };
@@ -241,8 +242,14 @@ export function step13_2_4_creatorNotesMultilingual(s) {
             }
             continue;
         }
-        if (text !== "")
-            setKey(locales, tag, { creator_notes: text });
+        if (text === "")
+            continue;
+        // A key that is no language tag can't name a locale in V4 (CHOICES.md, "Step 3, schema").
+        if (!v4Valid("#/$defs/LanguageTag", tag)) {
+            losses.add(["data", "creator_notes_multilingual", tag], "dropped", rule);
+            continue;
+        }
+        setKey(locales, tag, { creator_notes: text });
     }
     if (Object.keys(locales).length > 0)
         data.localizations = locales;
@@ -331,7 +338,9 @@ function take(ext, key) {
     delete ext[key];
     return v === null ? undefined : v;
 }
-const NUMBER_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+// A decimal number as text. `\d+(?:\.\d*)?`, not `\d+\.?\d*`: the second splits a run of digits two ways and
+// backtracks quadratically on a long one that doesn't match.
+const NUMBER_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /**
  * §13.3, the table: "In `extensions` | Becomes". Each key moves to its V4 field and is read as that field is
  * (§2.3), so no `null` reaches the V4 card; a required field then gets its default. A value of the wrong type
@@ -342,11 +351,14 @@ export function step13_3_keys(s) {
     if (!isObject(ext))
         return;
     /** Moves the value when it is of its field's type; otherwise it is read as absent and reported dropped. */
+    // A value of the wrong type, or one V4's schema refuses for its field (a gender twice or unknown, a `role` V4
+    // has no name for, a licence without its `id`), is read as absent and reported (CHOICES.md, "Step 3, schema").
     const move = (field, value, ok, from, make = () => value) => {
         if (value === undefined)
             return;
-        if (ok)
-            setMoved(s, field, make(), from);
+        const made = ok ? make() : undefined;
+        if (ok && v4Valid(`#/$defs/CardData/properties/${field}`, made))
+            setMoved(s, field, made, from);
         else
             s.losses.add(from, "dropped", RULE_13_3);
     };
@@ -356,7 +368,17 @@ export function step13_3_keys(s) {
         const language = take(lz, "language");
         move("language", language, typeof language === "string", [...lzPath, "language"]);
         const locales = take(lz, "locales");
-        move("localizations", locales, isObject(locales), [...lzPath, "locales"], () => readNulls(locales, LOCALIZATIONS));
+        move("localizations", locales, isObject(locales), [...lzPath, "locales"], () => {
+            // One locale V4 refuses (its tag, or what it holds) is dropped and reported, not every locale.
+            const all = readNulls(locales, LOCALIZATIONS);
+            for (const tag of Object.keys(all)) {
+                if (!v4Valid("#/$defs/LanguageTag", tag) || !v4Valid("#/$defs/Localization", all[tag])) {
+                    s.losses.add([...lzPath, "locales", tag], "dropped", RULE_13_3);
+                    delete all[tag];
+                }
+            }
+            return all;
+        });
         if (Object.keys(lz).length === 0)
             delete ext.localizations;
     }
@@ -501,8 +523,31 @@ function convertV3(v3, losses) {
     step13_2_5_assets(s);
     step13_2_6_lorebook(s);
     step13_2_7_placeholders(s);
+    dropRefused(s.data, ["data"], "CardData", losses);
     card.data = s.data;
     return card;
+}
+/**
+ * The end of conversion (packages/CHOICES.md, "Step 3, schema"): V2 and V3 allow keys of their own in `data`, an
+ * asset and the lorebook, and where such a key has a V4 name it is kept as it is. Each one V4's schema refuses is
+ * dropped and reported, as a value of the wrong type is (§2.3); an asset whose required field is refused is dropped
+ * whole. The entries are checked in §13.4 (lorebook.ts). So the output is a valid V4 card.
+ */
+function dropRefused(data, at, def, losses) {
+    const report = (p) => losses.add(p, "dropped", "§2.3");
+    dropRefusedFields(data, def, at, report, ["assets", "character_book", "entries"]);
+    if (Array.isArray(data.assets)) {
+        data.assets = data.assets.filter((a, i) => {
+            if (!isObject(a) || v4Valid("#/$defs/Asset", a))
+                return true;
+            const keep = dropRefusedFields(a, "Asset", [...at, "assets", i], report) && v4Valid("#/$defs/Asset", a);
+            if (!keep)
+                report([...at, "assets", i]);
+            return keep;
+        });
+    }
+    if (isObject(data.character_book))
+        dropRefused(data.character_book, [...at, "character_book"], "Lorebook", losses);
 }
 /**
  * End of §13.4: "A lorebook file labelled `lorebook_v3` is converted the same way: its `data` is converted as a
@@ -519,6 +564,7 @@ function convertLorebookFile(file, losses) {
     if (Array.isArray(book.entries))
         book.entries = convertEntries(book.entries, losses, ["data", "entries"], inputEntries);
     replaceInEntries(book);
+    dropRefused(book, ["data"], "Lorebook", losses);
     return { spec: "lorebook_v4", spec_version: "4.0", data: book };
 }
 /**
@@ -526,10 +572,27 @@ function convertLorebookFile(file, losses) {
  * Any other input is returned unchanged with an empty report. An input nested deeper than `MAX_DEPTH` is returned
  * as it is, with `error` set. Never throws, and doesn't change its input.
  */
-export function toV4(card) {
-    if (tooDeep(card))
-        return { card: card, losses: [], error: TOO_DEEP };
+export function toV4(input) {
+    // Never throws: a value built in code that JSON has no form for (a getter that throws, a revoked Proxy) is refused
+    // as a result, as in Python.
+    try {
+        return toV4Unsafe(input);
+    }
+    catch (e) {
+        return { card: input, losses: [], error: `not a JSON value: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+function toV4Unsafe(input) {
+    if (tooDeep(input))
+        return { card: input, losses: [], error: TOO_DEEP };
     const losses = new Losses();
+    // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+    const fin = finiteCopy(input);
+    if (fin === null)
+        return { card: input, losses: [], error: TOO_MANY_NON_FINITE };
+    const { value: card, at } = fin;
+    for (const p of at)
+        losses.add(p, "dropped", "§2.3");
     switch (versionOf(card)) {
         case "v1":
         case "v2": {
@@ -543,6 +606,6 @@ export function toV4(card) {
         case "lorebook_v3":
             return { card: convertLorebookFile(card, losses), losses: losses.sorted() };
         default:
-            return { card: clone(card), losses: [] };
+            return { card: clone(card), losses: losses.sorted() };
     }
 }

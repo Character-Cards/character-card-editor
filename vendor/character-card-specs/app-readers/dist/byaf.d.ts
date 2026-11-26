@@ -1,5 +1,11 @@
 import type { Converted } from "character-card-specs";
 /** `warnings` is present only when an entry that was read had invalid UTF-8 replaced (CHOICES.md, "Warnings"). */
+/** Options for `readByaf` and `detectApp`, as for the core's `read` (packages/CHOICES.md, "CHARX, size limit",
+ * "Card size limit"). */
+export interface ByafOptions {
+    maxTotalBytes?: number | undefined;
+    maxCardBytes?: number | undefined;
+}
 export interface ByafResult {
     cards: Converted[];
     error?: string;
@@ -10,4 +16,4 @@ export interface ByafResult {
  * archive"). The result holds one card for a version 1 archive; `error` is set, and `cards` empty, when the input is
  * refused. Never throws.
  */
-export declare function readByaf(input: Uint8Array | ArrayBuffer | ArrayBufferView): ByafResult;
+export declare function readByaf(input: Uint8Array | ArrayBuffer | ArrayBufferView, options?: ByafOptions): ByafResult;

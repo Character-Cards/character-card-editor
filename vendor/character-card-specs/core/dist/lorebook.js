@@ -4,8 +4,10 @@
  * Each step takes the whole list (step 2 needs it) and the loss report. An item of the list that is not an object
  * (and not `null`, which §13.2 step 2 dropped) is removed and reported before the steps (§2.3).
  */
-import { formatRun, joinList, parseRun, splitList } from "./decorators.js";
+import { formatRun, joinList, parseRun, splitList, trimSpaces } from "./decorators.js";
 import { clone, deepEqual, hasKey, isObject, setKey } from "./json.js";
+import { dropRefusedFields, v4Valid } from "./validate.js";
+const ENTRY_LOCALES = "#/$defs/LorebookEntry/properties/localizations";
 const rule = (n) => `§13.4 step ${n}`;
 /** The placement decorators of steps 3 and 6. */
 const PLACEMENT = new Set(["position", "depth", "reverse_depth", "instruct_depth", "reverse_instruct_depth", "end"]);
@@ -54,7 +56,24 @@ export function convertEntries(entries, losses, path, input) {
     step7Localizations(works, losses);
     step8Decorators(works, losses);
     step9EndAndPriority(works, losses);
-    return works.map(w => w.entry ?? w.item);
+    return stepSchema(works, losses).map(w => w.entry ?? w.item);
+}
+/**
+ * The end of §13.4 (packages/CHOICES.md, "Step 3, schema"): a field of the entry V4's schema refuses (a key of V3's own
+ * with a V4 name, such as `localizations: "x"`) is dropped and reported; an entry whose required field is refused is
+ * dropped whole. So each entry is a valid V4 entry.
+ */
+function stepSchema(works, losses) {
+    return works.filter(w => {
+        // Most entries are valid: the fields are looked at one by one only for one that isn't.
+        if (w.entry === null || v4Valid("#/$defs/LorebookEntry", w.entry))
+            return true;
+        const ok = dropRefusedFields(w.entry, "LorebookEntry", w.at, p => losses.add(p, "dropped", "§2.3"))
+            && v4Valid("#/$defs/LorebookEntry", w.entry);
+        if (!ok)
+            losses.add(w.at, "dropped", "§2.3");
+        return ok;
+    });
 }
 /**
  * §2.3 (packages/CHOICES.md, "Non-object items"): an item of the list that is not an object is read as absent. It is
@@ -133,8 +152,8 @@ export function step2Ids(works, losses) {
                 e.id = Math.floor(id);
             return;
         }
-        if (typeof id === "string")
-            return;
+        if (typeof id === "string" && id !== "")
+            return; // V4 has no empty id: "" is read as absent, and reported
         if (id !== null && id !== undefined)
             losses.add([...w.at, "id"], "dropped", rule(2));
         delete e.id;
@@ -151,16 +170,21 @@ export function step2Ids(works, losses) {
         kept.add(t);
         return false;
     });
+    // Places only grow down the list, and every number from an earlier entry's place up to the id it was given was
+    // taken then; so a later entry can start from just past that id. The search is linear in all, not quadratic.
     const given = new Set();
+    let lastPlace = -Infinity, cursor = -Infinity;
     works.forEach((w, at) => {
         if (!renew[at])
             return;
         const place = w.at[w.at.length - 1]; // the index in the input list (CHOICES.md, "Step 2, place")
-        let n = place;
+        let n = place >= lastPlace ? Math.max(place, cursor) : place;
         while (kept.has(String(n)) || given.has(n))
             n++;
         given.add(n);
         w.entry.id = n;
+        lastPlace = place;
+        cursor = n + 1;
     });
 }
 /**
@@ -198,7 +222,7 @@ const REGEX_FORM = /^\/[\s\S]+\/[dgimsuvy]*$/;
  */
 function readSecondary(v) {
     if (typeof v === "string") {
-        return v.split(",").map(k => k.replace(/^ +| +$/g, "")).filter(k => k !== "")
+        return v.split(",").map(trimSpaces).filter(k => k !== "")
             .map(key => ({ key, at: ["secondary_keys"] }));
     }
     if (!Array.isArray(v))
@@ -244,21 +268,33 @@ function placeBefore(w, name, lines) {
  * §13.4 step 5: "**`secondary_keys` and `selective`** are removed."
  * When `selective` is `true`, the keys are not empty and `use_regex` is not `true`, they become decorator lines
  * chosen by `extensions.selectiveLogic`; otherwise they are dropped and reported. Beside the author's
- * `@@exclude_keys` they join that line; beside the author's `@@exclude_keys_all` they are dropped and reported.
+ * `@@exclude_keys` they join that line; beside the author's `@@exclude_keys_all` they are dropped and reported. A
+ * key that holds a line end (CR or LF) is dropped and reported.
  */
 export function step5SecondaryKeys(works, losses) {
     each(works, (e, w) => {
         const selective = e.selective;
-        const keys = readSecondary(e.secondary_keys).map(k => k.key);
+        const read = readSecondary(e.secondary_keys);
         delete e.selective;
         delete e.secondary_keys;
-        if (keys.length === 0)
+        if (read.length === 0)
             return;
         const dropped = () => losses.add([...w.at, "secondary_keys"], "dropped", rule(5));
         if (selective !== true || e.use_regex === true) {
             dropped();
             return;
         }
+        // A decorator is one line: a key with a line end would end it and start lines of its own (CHOICES.md, "Step 5,
+        // line ends"). Such a key is dropped and reported.
+        const keys = [];
+        for (const k of read) {
+            if (/[\r\n]/.test(k.key))
+                losses.add([...w.at, ...k.at], "dropped", rule(5));
+            else
+                keys.push(k.key);
+        }
+        if (keys.length === 0)
+            return;
         switch (selectiveLogic(e)) {
             case 0:
                 placeBefore(w, "additional_keys", [line("additional_keys", joinList(keys))]);
@@ -286,6 +322,13 @@ export function step5SecondaryKeys(works, losses) {
 const ROLES = ["system", "user", "assistant"];
 const isRole = (v) => v === 0 || v === 1 || v === 2;
 /** §13.4 step 6, as §13.3 reads `depth_prompt.depth`: rounded down, a negative one 0, a value not a number 4. */
+/**
+ * A whole number as decimal digits, as §9.1 wants a decorator's number: String(n) writes `1e+21` from 10^21 up, which
+ * is no whole number to a V4 reader (RESULT.audit2 A18).
+ */
+function wholeText(n) {
+    return Number.isSafeInteger(n) || Math.abs(n) < 1e21 ? String(n) : BigInt(n).toString();
+}
 function stDepth(v) {
     return typeof v === "number" ? Math.max(0, Math.floor(v)) : 4;
 }
@@ -312,7 +355,7 @@ export function step6SillyTavern(works, losses) {
                     kept("role");
             }
             else {
-                w.tail.push(line("depth", String(stDepth(ext.depth))));
+                w.tail.push(line("depth", wholeText(stDepth(ext.depth))));
                 const role = ext.role === undefined || ext.role === null ? "system" : isRole(ext.role) ? ROLES[ext.role] : undefined;
                 if (role !== undefined) {
                     if (!has(w.run, "role"))
@@ -380,9 +423,9 @@ export function step7Localizations(works, losses) {
             if (locale === null)
                 continue;
             if (!isObject(locale)) {
-                setKey(out, tag, clone(locale));
+                losses.add([...from, tag], "dropped", rule(7));
                 continue;
-            }
+            } // V4 has no such locale
             const l = {};
             for (const [k, v] of Object.entries(locale)) {
                 if (k === "secondary_keys")
@@ -404,6 +447,12 @@ export function step7Localizations(works, losses) {
                 else {
                     l.additional_keys = [...(Array.isArray(l.additional_keys) ? l.additional_keys : []), ...keys];
                 }
+            }
+            // A locale V4 refuses (its tag, or text such as content that starts with `@@`) is dropped and reported
+            // (CHOICES.md, "Step 3, schema").
+            if (!v4Valid(ENTRY_LOCALES, { [tag]: l })) {
+                losses.add([...from, tag], "dropped", rule(7));
+                continue;
             }
             setKey(out, tag, l);
         }
@@ -436,13 +485,28 @@ function removeLine(run, i) {
         n++;
     run.splice(i, n);
 }
+/**
+ * Removes every line of this name (not a fallback line), each with the fallback lines that follow it (§9.2), in one
+ * pass: removing them one at a time is quadratic in the number of lines.
+ */
+function removeAll(run, name) {
+    let kept = 0, removing = false;
+    for (const d of run) {
+        if (d.fallback === 0)
+            removing = d.name === name;
+        if (!removing)
+            run[kept++] = d;
+    }
+    run.length = kept;
+}
 const WHOLE = /^-?\d+$/;
 /**
  * §13.4 step 9: "**Two decorators that V4 has another form for.** `@@end` becomes `@@depth 0`."
  * Beside a `@@depth`, the later of the two decides. `@@priority N` is removed, and N becomes `priority`; a
  * `priority` field it replaces is reported dropped when it differs. Only the first line of each name counts (§9.1):
  * later `@@end` and `@@priority` lines are removed too, with their fallbacks. A fallback `@@@end` becomes
- * `@@@depth 0`. A `@@priority` whose value is not a whole number is left as it is.
+ * `@@@depth 0`. A `@@priority` whose value is not a whole number, or is too long to be a finite double, is left as
+ * it is.
  */
 export function step9EndAndPriority(works, losses) {
     each(works, (e, w) => {
@@ -459,8 +523,7 @@ export function step9EndAndPriority(works, losses) {
                     run[depth] = { ...run[depth], value: "0" };
                 removeLine(run, end);
             }
-            for (let i = firstOf(run, "end"); i >= 0; i = firstOf(run, "end"))
-                removeLine(run, i);
+            removeAll(run, "end");
         }
         for (let i = 0; i < run.length; i++) {
             const d = run[i];
@@ -470,15 +533,15 @@ export function step9EndAndPriority(works, losses) {
             }
         }
         const pri = firstOf(run, "priority");
-        const value = pri >= 0 ? run[pri].value.replace(/^ +| +$/g, "") : "";
-        if (pri >= 0 && WHOLE.test(value)) {
+        const value = pri >= 0 ? trimSpaces(run[pri].value) : "";
+        // A value too long for a double (Infinity) is no number a card can hold, so it is left as it is too.
+        if (pri >= 0 && WHOLE.test(value) && Number.isFinite(Number(value))) {
             changed = true;
             const n = Number(value);
             if (!absent(e, "priority") && !deepEqual(e.priority, n))
                 losses.add([...w.at, "priority"], "dropped", rule(9));
             e.priority = n;
-            for (let i = firstOf(run, "priority"); i >= 0; i = firstOf(run, "priority"))
-                removeLine(run, i);
+            removeAll(run, "priority");
         }
         if (changed)
             e.content = formatRun(run, w.rest);

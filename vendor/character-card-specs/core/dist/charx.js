@@ -10,8 +10,13 @@ const u64 = (b, i) => u32(b, i) + u32(b, i + 4) * 0x100000000;
 const EOCD = 0x06054b50, EOCD64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
 const MAX32 = 0xffffffff;
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true }); // keeps a leading U+FEFF: a name like `card.json` is not it
-const latin1 = (b) => { let s = ""; for (const x of b)
-    s += String.fromCharCode(x); return s; };
+/** Latin-1 text of a name, built from slices: one join per byte kept every rope cell alive (RESULT.audit2 A13). */
+const latin1 = (b) => {
+    const parts = [];
+    for (let i = 0; i < b.length; i += 0x8000)
+        parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
+    return parts.join("");
+};
 /** The end of central directory record, searched for from the end: a comment of up to 65,535 bytes may follow it. */
 function findEocd(b) {
     for (let e = b.length - 22; e >= 0 && b.length - e <= 22 + 0xffff; e--)
@@ -23,10 +28,12 @@ function findEocd(b) {
 const INFLATE_STEP = 4096;
 /**
  * Inflates raw deflate data whose declared size is `size`. Returns `null` once the output passes `size`, without
- * decoding the rest. A stream that ends early throws; one that ends short of `size` gives what it holds.
+ * decoding the rest. A stream that ends early throws; one that ends short of `size` gives what it holds. The output
+ * is collected in pieces and copied once into an array of its real length: memory follows what the stream holds, not
+ * what the archive declares.
  */
 function inflateAtMost(data, size) {
-    const out = new Uint8Array(size);
+    const pieces = [];
     let n = 0, over = false;
     const inflater = new Inflate((chunk) => {
         if (over)
@@ -35,7 +42,7 @@ function inflateAtMost(data, size) {
             over = true;
             return;
         }
-        out.set(chunk, n);
+        pieces.push(chunk);
         n += chunk.length;
     });
     let at = 0;
@@ -44,17 +51,44 @@ function inflateAtMost(data, size) {
         inflater.push(data.subarray(at, end), end === data.length);
         at = end;
     } while (at < data.length && !over);
-    return over ? null : out.subarray(0, n);
+    if (over)
+        return null;
+    const out = new Uint8Array(n);
+    let k = 0;
+    for (const piece of pieces) {
+        out.set(piece, k);
+        k += piece.length;
+    }
+    return out;
 }
+/**
+ * The `maxTotalBytes` option, or the default. Anything but a number from 0 up (NaN, a string from a failed parse)
+ * throws `TypeError`: it is a mistake in the caller, and NaN would otherwise pass every size check.
+ */
+export function checkedMax(max) {
+    return checkedLimit("maxTotalBytes", max, DEFAULT_MAX_TOTAL_BYTES);
+}
+/** A size option, or its default; anything but a number from 0 up throws `TypeError` (see `checkedMax`). */
+export function checkedLimit(name, value, fallback) {
+    if (value === undefined)
+        return fallback;
+    if (typeof value !== "number" || !(value >= 0))
+        throw new TypeError(`${name} must be a number from 0 up, not ${String(value)}`);
+    return value;
+}
+/** The default limit on the bytes an archive's files hold once inflated (packages/CHOICES.md, "CHARX, size limit"). */
+export const DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
  * prefix that happens to hold the bytes of a local file header doesn't matter, and an archive whose offsets were
  * already adjusted for the prefix (`zip -A`) reads too. ZIP64 records are read. Directory entries are left out.
- * An archive is refused when two entries overlap (records sharing one stream would each inflate it again), and when
- * a compressed entry inflates to more than its declared size.
+ * An archive is refused when two entries overlap (records sharing one stream would each inflate it again), when
+ * a compressed entry inflates to more than its declared size, and when its files hold more than `maxTotalBytes`
+ * (checked from the central directory, before anything is inflated).
  */
-export function readCharx(bytes) {
+export function readCharx(bytes, options = {}) {
+    const max = checkedMax(options.maxTotalBytes); // throws for a bad option, before the try
     try {
         const e = findEocd(bytes);
         if (e < 0)
@@ -84,9 +118,15 @@ export function readCharx(bytes) {
             const name = flags & 0x800 ? utf8.decode(nameBytes) : latin1(nameBytes);
             if (zip64 && (packed === MAX32 || size === MAX32 || offset === MAX32)) {
                 // The ZIP64 extra field (id 1) holds, in this order, each of these three that is 0xFFFFFFFF above.
+                // Each field must lie inside the extra field and the file: read past the end, a value would be NaN, and NaN
+                // passes every size check (CHOICES.md, "CHARX, size limit").
+                const need = 8 * [size, packed, offset].filter(v => v === MAX32).length;
                 for (let x = p + 46 + nameLen, end = x + extraLen; x + 4 <= end; x += 4 + u16(bytes, x + 2)) {
                     if (u16(bytes, x) !== 1)
                         continue;
+                    if (end > bytes.length || x + 4 + u16(bytes, x + 2) > end || u16(bytes, x + 2) < need) {
+                        return { ok: false, error: `bad ZIP: ZIP64 field of ${name}` };
+                    }
                     let at = x + 4;
                     if (size === MAX32) {
                         size = u64(bytes, at);
@@ -102,6 +142,9 @@ export function readCharx(bytes) {
                 }
             }
             p += 46 + nameLen + extraLen + commentLen;
+            if (p > bytes.length || ![size, packed, offset].every(Number.isFinite) || (zip64 && [size, packed, offset].includes(MAX32))) {
+                return { ok: false, error: `bad ZIP: central directory entry of ${name}` };
+            }
             const local = prefix + offset;
             if (local + 30 > bytes.length || u32(bytes, local) !== LOCAL)
                 return { ok: false, error: `bad ZIP: local header of ${name}` };
@@ -120,22 +163,65 @@ export function readCharx(bytes) {
             if (it.local < before.start + before.packed)
                 return { ok: false, error: `bad ZIP: ${it.name} overlaps another entry` };
         }
+        // A stored file holds its packed bytes; a deflated one at most its declared size.
+        let total = 0;
+        for (const it of entries)
+            if (!it.name.endsWith("/"))
+                total += it.method === 0 ? it.packed : it.size;
+        if (!(total <= max))
+            return { ok: false, error: `archive too large: its files hold ${total} bytes, more than ${max}` };
+        if (options.only !== undefined && !Array.isArray(options.only))
+            throw new TypeError("only must be an array of paths");
+        /** One file's bytes, or null when it inflates past its declared size. */
+        const content = (it) => {
+            const data = bytes.subarray(it.start, it.start + it.packed);
+            return it.method === 0 ? data.slice() : inflateAtMost(data, it.size);
+        };
+        const only = options.only === undefined ? undefined : new Set(options.only);
         const files = new Map();
-        for (const { name, method, start, packed, size } of entries) {
-            const data = bytes.subarray(start, start + packed);
-            let content;
-            if (method === 0)
-                content = data.slice();
-            else {
-                const inflated = inflateAtMost(data, size);
-                if (inflated === null)
-                    return { ok: false, error: `bad ZIP: ${name} is larger than its declared size` };
-                content = inflated;
-            }
-            if (!name.endsWith("/"))
-                files.set(name, content);
+        for (const it of entries) {
+            if (it.name.endsWith("/") || (only !== undefined && !only.has(it.name)))
+                continue;
+            const c = content(it);
+            if (c === null)
+                return { ok: false, error: `bad ZIP: ${it.name} is larger than its declared size` };
+            files.set(it.name, c);
         }
-        return { ok: true, files };
+        const names = [...new Set(entries.filter(it => !it.name.endsWith("/")).map(it => it.name))];
+        const sizes = new Map();
+        const byName = new Map();
+        for (const it of entries) {
+            if (it.name.endsWith("/"))
+                continue;
+            sizes.set(it.name, Math.max(sizes.get(it.name) ?? 0, it.method === 0 ? it.packed : it.size));
+            const list = byName.get(it.name);
+            if (list)
+                list.push(it);
+            else
+                byName.set(it.name, [it]);
+        }
+        const inflate = (want) => {
+            const out = new Map(), failed = new Set();
+            for (const n of new Set(want)) {
+                for (const it of byName.get(n) ?? []) {
+                    let c = null;
+                    try {
+                        c = content(it);
+                    }
+                    catch {
+                        c = null;
+                    }
+                    if (c === null) {
+                        failed.add(n);
+                        out.delete(n);
+                        break;
+                    }
+                    out.set(n, c); // a path given twice keeps the last file's bytes
+                }
+            }
+            return { files: out, failed };
+        };
+        return { ok: true, files, names, sizes, inflate };
     }
     catch (err) {
         return { ok: false, error: `bad ZIP: ${err instanceof Error ? err.message : String(err)}` };

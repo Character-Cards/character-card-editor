@@ -1,0 +1,59 @@
+{
+  "spec": "chara_card_v4",
+  "spec_version": "4.0",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "tags": [],
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "creator_notes": "",
+    "extensions": {},
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "embeded://assets/icon/images/main.png",
+        "name": "main",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://../../evil.png",
+        "name": "a",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded:///etc/passwd",
+        "name": "b",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://C:/x.png",
+        "name": "c",
+        "ext": "png"
+      },
+      {
+        "type": "background",
+        "uri": "embeded://a\\b.png",
+        "name": "d",
+        "ext": "png"
+      },
+      {
+        "type": "emotion",
+        "uri": "embeded://assets/emotion/images/happy.png",
+        "name": "happy",
+        "ext": "png"
+      }
+    ]
+  }
+}

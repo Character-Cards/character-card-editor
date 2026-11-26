@@ -21,7 +21,13 @@ export function encodeBase64(bytes) {
 }
 /** Decodes base64, ignoring whitespace; returns null on any other invalid character. */
 export function decodeBase64(text) {
-    const clean = text.replace(/[\s]/g, "").replace(/=+$/, "");
+    const spaceless = text.replace(/[\s]/g, "");
+    // `=` at the end is trimmed by a loop: the regex /=+$/ backtracks quadratically on a long run of `=` that is not
+    // at the end.
+    let end = spaceless.length;
+    while (end > 0 && spaceless.charCodeAt(end - 1) === 61)
+        end--;
+    const clean = spaceless.slice(0, end);
     const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
     let bits = 0, value = 0, pos = 0;
     for (let i = 0; i < clean.length; i++) {

@@ -58,6 +58,10 @@ const roundTripWanted = (c: ExportCase): unknown =>
  */
 const KNOWN: Record<string, string> = {
   "localizations-empty: roundtrip": "/data/localizations", // round trip; ccedit's lift reads extensions.localizations {"locales": {}} back as no localizations, toV4 as {} (the export is the reference's, V3X 5)
+  // Phase 15 Task 0 (character-card-specs 0435b11), [§ phase 15 T1]: ccedit keeps and exports an asset whose embeded:// path the reference refuses; Task 1 aligns it (V3X step 10).
+  "assets-unsafe-embeded": "/data/assets/1/name",
+  "assets-unsafe-embeded: losses": "/0",
+  "assets-unsafe-embeded: roundtrip": "/data/assets/1/name",
 };
 
 function check(name: string, actual: Json, expected: unknown): void {
@@ -134,7 +138,7 @@ function cceditFile(c: ExportFileCase): () => Uint8Array {
 
 describe("spec export fixtures (fixtures/spec/export)", () => {
   test("every case directory is covered", () => {
-    expect(cases).toHaveLength(113);
+    expect(cases).toHaveLength(114);
     expect(fileCases).toHaveLength(9);
   });
   test("every known difference names a test", () => {

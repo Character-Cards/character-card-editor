@@ -10,6 +10,7 @@ export interface Chunk {
     type: string;
     data: Uint8Array;
     keyword?: string;
+    /** The text of a tEXt card or asset chunk (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`); other chunks have none. */
     text?: string;
     compressed?: boolean;
 }
@@ -24,5 +25,10 @@ export type ChunksResult = {
 };
 /** CRC-32 (ISO 3309), as PNG chunks and ZIP entries use it, over the parts in order. */
 export declare function crc32(parts: Uint8Array[]): number;
-export declare function readChunks(bytes: Uint8Array): ChunksResult;
+/**
+ * The chunks of a PNG, in order, up to and including IEND. With `onlyCards`, only the text chunks a reader takes cards
+ * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
+ * costs no object for each (RESULT.audit2 A23). Every chunk's CRC is checked either way.
+ */
+export declare function readChunks(bytes: Uint8Array, onlyCards?: boolean): ChunksResult;
 export declare function chunkBytes(type: string, data: Uint8Array): Uint8Array;

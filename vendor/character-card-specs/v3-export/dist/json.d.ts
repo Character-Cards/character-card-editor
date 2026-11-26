@@ -20,6 +20,30 @@ export declare const TOO_DEEP = "nested deeper than 1000 levels";
  */
 export declare function tooDeep(v: unknown, max?: number): boolean;
 /**
+ * The paths of the numbers in a value that aren't finite (NaN, ±Infinity: JSON `1e400` parses to Infinity). Only
+ * objects and arrays are kept on the stack, each with a link to its parent, and a path is built only for a number
+ * that is found: memory follows the value's size, not its size times its depth. Each object is walked once, so
+ * shared sub-objects (a value built in code) cost nothing more, and a shared one is reported at the first path that
+ * reaches it. Iterative.
+ */
+/** At most this many numbers that aren't finite are reported; past it a card is refused (CHOICES.md, "Conversion, numbers"). */
+export declare const MAX_NON_FINITE = 1000;
+export declare const TOO_MANY_NON_FINITE = "more than 1000 numbers that are not finite";
+/**
+ * Returns null, and stops walking, once more than MAX_NON_FINITE are found: each path costs as much as the value is
+ * deep, so a report of many deep ones would cost their count times the depth (RESULT.audit3 B1).
+ */
+export declare function nonFinitePaths(v: unknown): (string | number)[][] | null;
+/**
+ * The value with each number that isn't finite read as `null`, and the path of each (packages/CHOICES.md,
+ * "Conversion, numbers"). A converter reads the result, where such a number is absent, as `null` is, and reports
+ * each path. A value with no such number is returned as it is, not copied; otherwise a copy is changed.
+ */
+export declare function finiteCopy<T>(v: T): {
+    value: T;
+    at: (string | number)[][];
+} | null;
+/**
  * A deep copy of a JSON value. Values JSON has no form for (functions, undefined) become `null` in an array and are
  * left out of an object. Iterative: deep nesting doesn't overflow the stack (callers check `tooDeep` first).
  */

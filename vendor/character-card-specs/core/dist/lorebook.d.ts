@@ -76,7 +76,8 @@ export declare function step4RegexPlainKeys(works: readonly EntryWork[], losses:
  * §13.4 step 5: "**`secondary_keys` and `selective`** are removed."
  * When `selective` is `true`, the keys are not empty and `use_regex` is not `true`, they become decorator lines
  * chosen by `extensions.selectiveLogic`; otherwise they are dropped and reported. Beside the author's
- * `@@exclude_keys` they join that line; beside the author's `@@exclude_keys_all` they are dropped and reported.
+ * `@@exclude_keys` they join that line; beside the author's `@@exclude_keys_all` they are dropped and reported. A
+ * key that holds a line end (CR or LF) is dropped and reported.
  */
 export declare function step5SecondaryKeys(works: readonly EntryWork[], losses: Losses): void;
 /**
@@ -111,6 +112,7 @@ export declare function step8Decorators(works: readonly EntryWork[], _losses: Lo
  * Beside a `@@depth`, the later of the two decides. `@@priority N` is removed, and N becomes `priority`; a
  * `priority` field it replaces is reported dropped when it differs. Only the first line of each name counts (§9.1):
  * later `@@end` and `@@priority` lines are removed too, with their fallbacks. A fallback `@@@end` becomes
- * `@@@depth 0`. A `@@priority` whose value is not a whole number is left as it is.
+ * `@@@depth 0`. A `@@priority` whose value is not a whole number, or is too long to be a finite double, is left as
+ * it is.
  */
 export declare function step9EndAndPriority(works: readonly EntryWork[], losses: Losses): void;

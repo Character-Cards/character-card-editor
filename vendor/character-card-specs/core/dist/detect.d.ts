@@ -1,4 +1,5 @@
-import type { DetectResult, Version } from "./types.js";
+import type { Chunk } from "./png.js";
+import type { DetectResult, ReadOptions, Version } from "./types.js";
 /** Bytes (`Uint8Array`, `ArrayBuffer`, `DataView` or any typed array), a JSON string, or a parsed object. */
 export type Input = Uint8Array | ArrayBuffer | ArrayBufferView | string | object;
 /**
@@ -13,17 +14,26 @@ export declare function bytesOf(input: unknown): Uint8Array | undefined;
  * V1 card; a `spec` of `null` is read as absent (§2.3).
  */
 export declare function versionOf(card: unknown): Version | null;
-/** A detect result, and for each of its `cards` (by index) whether its text had invalid UTF-8 replaced. */
+/**
+ * A detect result, and for each of its `cards` (by index) whether its text had invalid UTF-8 replaced. With `full`,
+ * the parsed container too, so `read` takes its assets without parsing the file again.
+ */
 export interface Detected {
     result: DetectResult;
     replaced: boolean[];
+    chunks?: Chunk[];
+    files?: Map<string, Uint8Array>;
 }
 /**
  * §4.1 to §4.3: finds the container and every card in it. JSON nested deeper than `MAX_DEPTH` (a JSON input, a
  * chunk or a card file) is read as JSON that doesn't parse. Invalid UTF-8 in a source is replaced, not refused,
  * and `warnings` says so (packages/CHOICES.md, "Warnings"); it is absent when there is none. Never throws.
  */
-export declare function detect(input: Input): DetectResult;
+export declare function detect(input: Input, options?: ReadOptions): DetectResult;
+/** The default limit on the bytes of one card's JSON text (packages/CHOICES.md, "Card size limit"). */
+export declare const DEFAULT_MAX_CARD_BYTES: number;
+/** Checks the size options; anything but a number from 0 up throws `TypeError`. Returns the card limit. */
+export declare function checkedOptions(options: ReadOptions): number;
 export declare const warning: (source: string) => string;
 /** The warning for a PNG whose empty IEND chunk has a wrong CRC (CHOICES.md, "PNG, damage"). */
 export declare const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
@@ -31,4 +41,4 @@ export declare const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
  * `detect`, with the sources that had text replaced, for `read` to pick from. Its result's `warnings` holds only the
  * warning about the file itself (a PNG's end chunk), when there is one.
  */
-export declare function detectWithSources(input: Input): Detected;
+export declare function detectWithSources(input: Input, options?: ReadOptions, full?: boolean): Detected;

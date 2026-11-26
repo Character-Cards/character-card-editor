@@ -1,6 +1,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { versionOf } from "./detect.js";
-import { tooDeep, TOO_DEEP } from "./json.js";
+import { nonFinitePaths, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
+import { pointerOf } from "./losses.js";
 import v1 from "./schemas/v1/card.schema.json" with { type: "json" };
 import v2 from "./schemas/v2/card.schema.json" with { type: "json" };
 import v3 from "./schemas/v3/card.schema.json" with { type: "json" };
@@ -27,40 +28,148 @@ const PATH = {
     lorebook_v3: "v3/lorebook.schema.json",
     lorebook_v4: "v4/lorebook.schema.json",
 };
-let ajv;
+// Two instances: `full` reports every error (allErrors), `fast` stops at the first. Ajv's allErrors joins the error
+// lists of the items of an array with concat, so a value with many bad items costs their number squared; a yes or
+// no needs none of that (RESULT.audit3 B2, B3).
+const instances = {};
 const compiled = new Map();
-function validatorFor(path) {
-    let fn = compiled.get(path);
+function instance(kind) {
+    let a = instances[kind];
+    if (!a) {
+        // Built whole before it is kept: adding a schema compiles it, and a compile that fails must not leave a
+        // half-built instance for the next call. `logger: false`: Ajv would print the failing code to the console.
+        const built = new Ajv2020({ strict: false, allErrors: kind === "full", logger: false });
+        for (const [p, schema] of Object.entries(SCHEMAS))
+            built.addSchema(schema, BASE + p);
+        a = instances[kind] = built;
+    }
+    return a;
+}
+function validatorFor(ref, kind = "full") {
+    const key = kind + " " + ref;
+    let fn = compiled.get(key);
     if (fn)
         return fn;
-    if (!ajv) {
-        ajv = new Ajv2020({ strict: false, allErrors: true });
-        for (const [p, schema] of Object.entries(SCHEMAS))
-            ajv.addSchema(schema, BASE + p);
+    const a = instance(kind);
+    try {
+        fn = a.getSchema(BASE + ref);
     }
-    fn = ajv.getSchema(BASE + path);
+    catch (e) {
+        // A schema that doesn't compile (no code generation under a CSP or --disallow-code-generation-from-strings)
+        // leaves the instance half built: it is dropped, so the next call starts again.
+        delete instances[kind];
+        for (const k of [...compiled.keys()])
+            if (k.startsWith(kind + " "))
+                compiled.delete(k);
+        throw e;
+    }
     if (!fn)
-        throw new Error("schema not registered: " + path);
-    compiled.set(path, fn);
+        throw new Error("schema not registered: " + ref);
+    compiled.set(key, fn);
     return fn;
+}
+/** Errors are collected in full only for a card of at most this many values; past it, the first one is reported. */
+const FULL_ERRORS_MAX_VALUES = 20_000;
+/** Whether a value holds more than `max` objects, arrays and scalars in all. Iterative; stops at `max`. */
+function moreValuesThan(v, max) {
+    let n = 0;
+    const stack = [v];
+    while (stack.length > 0) {
+        const x = stack.pop();
+        if (++n > max)
+            return true;
+        if (Array.isArray(x))
+            for (const y of x)
+                stack.push(y);
+        else if (typeof x === "object" && x !== null)
+            for (const k of Object.keys(x))
+                stack.push(x[k]);
+    }
+    return false;
+}
+/**
+ * Whether a value is valid against one part of the V4 card schema, named by a JSON pointer into it (such as
+ * `#/$defs/CardData/properties/user_pov`). `toV4` drops what would make its output invalid (CHOICES.md, "Step 3,
+ * schema"). A pointer the schema doesn't have throws: that is a bug here, not bad input.
+ */
+export function v4Valid(pointer, value) {
+    return validatorFor(PATH.v4 + pointer, "fast")(value) === true;
+}
+/** The fields one V4 definition (`CardData`, `Asset`, `Lorebook`, `LorebookEntry`) names, and those it requires. */
+export function v4Fields(def) {
+    const d = v4.$defs[def];
+    if (!d)
+        throw new Error("no such V4 definition: " + def);
+    return { fields: Object.keys(d.properties ?? {}), required: new Set(d.required ?? []) };
+}
+/**
+ * Drops from an object each field of a V4 definition whose value that definition refuses, and reports it `dropped`
+ * at `at` and the field (packages/CHOICES.md, "Step 3, schema"). Returns false when a required field is refused: the
+ * caller drops the whole object. `skip` names fields the caller checks itself.
+ */
+export function dropRefusedFields(o, def, at, report, skip = []) {
+    const { fields, required } = v4Fields(def);
+    let ok = true;
+    for (const f of fields) {
+        if (!Object.hasOwn(o, f) || skip.includes(f) || v4Valid(`#/$defs/${def}/properties/${f}`, o[f]))
+            continue;
+        if (required.has(f)) {
+            ok = false;
+            continue;
+        }
+        delete o[f];
+        report([...at, f]);
+    }
+    return ok;
 }
 const unknown = { valid: false, errors: [{ pointer: "", message: "unknown card version" }] };
 /**
  * Validates a card against its version's schema (the version comes from `versionOf` when not given). A card nested
  * deeper than `MAX_DEPTH` is invalid, with the one error "nested deeper than 1000 levels" at pointer "". Never throws.
  */
+/** The message for a number that isn't finite (packages/CHOICES.md, "Validation, numbers"). */
+export const NON_FINITE = "a number that is not finite: JSON has none";
+/** Code point order, as Python sorts strings (UTF-16 order differs for characters past U+FFFF). */
+function byCodePoint(a, b) {
+    const x = [...a], y = [...b];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+        if (d !== 0)
+            return d;
+    }
+    return x.length - y.length;
+}
+/** The pointers of the numbers in a value that aren't finite (NaN, ±Infinity), in code point order. */
+function nonFinite(value) {
+    const paths = nonFinitePaths(value);
+    return paths === null ? null : paths.map(pointerOf).sort(byCodePoint);
+}
 export function validate(card, version) {
     try {
         if (tooDeep(card))
             return { valid: false, errors: [{ pointer: "", message: TOO_DEEP }] };
+        // No schema type tells a finite number from NaN or Infinity, and a writer can't write either (CHOICES.md).
+        const bad = nonFinite(card);
+        if (bad === null)
+            return { valid: false, errors: [{ pointer: "", message: TOO_MANY_NON_FINITE }] };
+        if (bad.length > 0)
+            return { valid: false, errors: bad.map(pointer => ({ pointer, message: NON_FINITE })) };
         const v = version ?? versionOf(card);
         const path = v ? PATH[v] : undefined;
         if (!path || !Object.hasOwn(PATH, v))
             return { valid: false, errors: [...unknown.errors] };
-        const fn = validatorFor(path);
-        if (fn(card))
+        // First a yes or no, which stops at the first error; the errors in full only for a card small enough that
+        // collecting them is cheap (CHOICES.md, "Validation errors").
+        const fast = validatorFor(path, "fast");
+        if (fast(card))
             return { valid: true, errors: [] };
-        return { valid: false, errors: (fn.errors ?? []).map(e => ({ pointer: e.instancePath, message: e.message ?? "invalid" })) };
+        const fn = moreValuesThan(card, FULL_ERRORS_MAX_VALUES) ? fast : validatorFor(path);
+        if (fn !== fast)
+            fn(card);
+        const errors = (fn.errors ?? []).map(e => ({ pointer: e.instancePath, message: e.message ?? "invalid" }));
+        if (fn === fast)
+            errors.push({ pointer: "", message: `more errors are not listed: the card holds more than ${FULL_ERRORS_MAX_VALUES} values` });
+        return { valid: false, errors };
     }
     catch (e) {
         return { valid: false, errors: [{ pointer: "", message: e instanceof Error ? e.message : "validation failed" }] };

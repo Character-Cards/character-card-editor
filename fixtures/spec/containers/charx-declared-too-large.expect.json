@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "`card.json` of a CHARX file is a few hundred bytes of deflate whose declared size is over 600 MiB. The archive's files hold more than the 512 MiB limit by their declared sizes, so it is refused before anything is inflated and no card is read (packages/CHOICES.md, \"CHARX, size limit\").",
+  "basis": "convention"
+}

@@ -2,7 +2,7 @@
  * V4 Appendix D: reading V1 and V2 cards, each made into a V3 card.
  */
 import { versionOf } from "./detect.js";
-import { clone, deepEqual, isObject, setKey, tooDeep, TOO_DEEP } from "./json.js";
+import { clone, deepEqual, finiteCopy, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
 const RULE = "Appendix D";
 const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes", "mes_example"];
@@ -104,10 +104,27 @@ export function appendixDFromV1WithData(card, losses) {
  * V1 and V2 cards become V3 cards (Appendix D). Any other input is returned unchanged. An input nested deeper than
  * `MAX_DEPTH` is returned as it is, with `error` set. Never throws.
  */
-export function toV3(card) {
-    if (tooDeep(card))
-        return { card: card, losses: [], error: TOO_DEEP };
+export function toV3(input) {
+    // Never throws: a value built in code that JSON has no form for (a getter that throws, a revoked Proxy) is refused
+    // as a result, as in Python.
+    try {
+        return toV3Unsafe(input);
+    }
+    catch (e) {
+        return { card: input, losses: [], error: `not a JSON value: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+function toV3Unsafe(input) {
+    if (tooDeep(input))
+        return { card: input, losses: [], error: TOO_DEEP };
     const losses = new Losses();
+    // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+    const fin = finiteCopy(input);
+    if (fin === null)
+        return { card: input, losses: [], error: TOO_MANY_NON_FINITE };
+    const { value: card, at } = fin;
+    for (const p of at)
+        losses.add(p, "dropped", "§2.3");
     const version = versionOf(card);
     if (version === "v1") {
         const c = card;
@@ -116,5 +133,5 @@ export function toV3(card) {
     }
     if (version === "v2")
         return { card: appendixDFromV2(card, losses), losses: losses.sorted() };
-    return { card: clone(card), losses: [] };
+    return { card: clone(card), losses: losses.sorted() };
 }

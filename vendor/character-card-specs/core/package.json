@@ -5,7 +5,8 @@
   "description": "Reference reader, validator, converter and writer for character cards (V1–V4).",
   "license": "MIT",
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "engines": { "node": ">=22" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" } },
   "files": ["dist"],
   "scripts": {
     "schemas": "node scripts/copy-schemas.mjs",

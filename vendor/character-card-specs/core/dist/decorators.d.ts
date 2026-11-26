@@ -13,6 +13,11 @@ export interface Run {
     lines: Decorator[];
     rest: string;
 }
+/**
+ * Removes spaces (U+0020 only) from both ends, as Python's `str.strip(" ")` does. Index loops, not `/^ +| +$/g`:
+ * that regex is tried at every position of a long run of spaces and is quadratic on one not at the end.
+ */
+export declare function trimSpaces(s: string): string;
 /** Reads one line as a decorator, or returns null when it doesn't start with `@@`. */
 export declare function parseLine(line: string): Decorator | null;
 /** Writes one decorator line: `@@name` with no value, `@@name value` otherwise. */

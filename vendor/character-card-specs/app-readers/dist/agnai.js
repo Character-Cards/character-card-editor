@@ -1,7 +1,7 @@
 import { parseInput, present, warningsOf } from "./input.js";
-import { clone, deepEqual, hasKey, isObject, setKey } from "./json.js";
+import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
-import { isAgnaiCharacter, refusal, truthy } from "./shared.js";
+import { isAgnaiCharacter, refusal, tooDeepRefusal, truthy } from "./shared.js";
 const ERROR = "not an Agnai character";
 const NOT_LOADED = "[Character not fully loaded]";
 const READ = new Set([
@@ -56,11 +56,18 @@ export function readAgnai(input) {
     try {
         if (parsed.kind !== "value")
             return refusal(parsed, ERROR);
-        const c = parsed.value;
-        if (!isObject(c) || !isAgnaiCharacter(c))
+        const raw = parsed.value;
+        if (!isObject(raw) || !isAgnaiCharacter(raw))
             return refusal(parsed, ERROR);
         const losses = new Losses();
         const drop = (n, ...at) => losses.add(at, "dropped", `AGNAI step ${n}`);
+        // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
+        const fin = finiteCopy(raw);
+        if (fin === null)
+            return refusal(parsed, TOO_MANY_NON_FINITE);
+        const { value: c, at: nonFinite } = fin;
+        for (const p of nonFinite)
+            drop(1, ...p);
         const str = (field, step) => {
             const v = c[field];
             if (typeof v === "string")
@@ -137,6 +144,9 @@ export function readAgnai(input) {
             spec: "chara_card_v3", spec_version: "3.0", data,
             name, first_mes, scenario, description, personality: "", mes_example,
         };
+        // Values are copied a level or more below where they were, so the output can be too deep (Convention 9).
+        if (tooDeep(card))
+            return tooDeepRefusal(input);
         return { card: card, losses: losses.sorted(), ...warningsOf(parsed) };
     }
     catch {
