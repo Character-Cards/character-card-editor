@@ -117,11 +117,11 @@ function choose(payloads: Payload[], skipped: readonly string[] = []): Payload {
 const sourceName = (location: PayloadLocation): string =>
   location.kind === "json-file" ? "json" : location.kind === "png-chunk" ? location.keyword : location.kind === "charx-file" ? location.path : "";
 
-/** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). */
 /** An asset whose path the writers refuse is kept; the note names it for a caller that extracts files. */
 const unsafeNote = (path: string, why: string): UnpackNote => ({ kind: "info",
-  message: `The asset ${JSON.stringify(path)} ${why}; it is kept, but writing the card as it is will be refused until the asset is renamed or removed.` });
+  message: `The asset ${JSON.stringify(path)} ${why}; it is kept, but writing the card as a CHARX will refuse it until the asset is renamed or removed.` });
 
+/** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). */
 function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: readonly string[] = []): Payload {
   const chosen = choose(payloads, skipped);
   if (chosen.replaced) notes.push(replacedNote(sourceName(chosen.location)));

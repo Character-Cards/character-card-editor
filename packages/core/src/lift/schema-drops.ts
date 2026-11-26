@@ -42,6 +42,17 @@ const describe = (v: Json): string => {
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 };
 
+/** The pointers (into the source) of the not-finite numbers this conversion read as absent; each has its own loss
+ * change and kept original (lift.ts, readFinite). Set by dropRefused for the length of one pass. */
+let FOUND: ReadonlySet<string> = new Set();
+
+/** A dropped value that only holds what a not-finite number left of it (null, or containers of nothing else) and sits
+ * at or around one: the value's loss is already reported and kept by readFinite, so the pass adds neither again. */
+function reportedAlready(sourcePointer: string, v: Json): boolean {
+  const hollow = (x: Json): boolean => x === null || (Array.isArray(x) ? x.every(hollow) : isObject(x) && Object.values(x).every(hollow));
+  return hollow(v) && [...FOUND].some((p) => p === sourcePointer || p.startsWith(`${sourcePointer}/`));
+}
+
 function lossChange(rec: Recorder, path: string, before: Json, what: string): void {
   rec.add({ step: "schema", kind: "loss", path, before, after: undefined, specRef: "§2.3, App. C",
     message: `${what} ${describe(before)} is a value V4's schema refuses, so it was dropped. It is kept in extensions.ccedit.` });
@@ -92,8 +103,9 @@ function entryPass(e: JsonObject, path: string, book: JsonObject, bookAt: string
     });
   }
   const ok = dropRefusedFields(e, "LorebookEntry", (f, v) => {
-    keepOriginalOnce(e, pointer(f), v);
     rec.specLoss(`${at}${pointer(f)}`, "dropped", "§2.3");
+    if (reportedAlready(`${at}${pointer(f)}`, v)) return;
+    keepOriginalOnce(e, pointer(f), v);
     lossChange(rec, `${path}${pointer(f)}`, v, `The entry's ${f}`);
   }) && v4Valid("#/$defs/LorebookEntry", e);
   if (ok) return true;
@@ -197,11 +209,16 @@ function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
 
 /** The schema pass over a lifted document. `converted`: the document was converted from an older form (extras off,
  * a V4 document is left as it was read). */
-export function dropRefused(doc: JsonObject, kind: "card" | "lorebook", rec: Recorder, extras: boolean, converted: boolean): void {
+export function dropRefused(doc: JsonObject, kind: "card" | "lorebook", rec: Recorder, extras: boolean, converted: boolean, found: ReadonlySet<string> = new Set()): void {
   // A V4 document is read as it is, extras on too: a value it holds that V4 refuses stays for the editor to show with
   // its warning (permissive reading; validation lists it). The reference's toV4 returns a V4 card as it is.
   if (!converted) return;
   if (!isObject(doc.data)) return;
-  if (kind === "lorebook") bookPass(doc.data, "/data", rec, extras);
-  else cardPass(doc.data, rec, extras);
+  FOUND = found;
+  try {
+    if (kind === "lorebook") bookPass(doc.data, "/data", rec, extras);
+    else cardPass(doc.data, rec, extras);
+  } finally {
+    FOUND = new Set();
+  }
 }

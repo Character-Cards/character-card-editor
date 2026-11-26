@@ -13,8 +13,8 @@ import {
   type FolderFiles, type FolderMeta, type FolderProblemCode,
 } from "../src/folder/index.ts";
 import { makePng } from "./helpers/png.ts";
+import { unsafeAssetPath } from "../src/asset-path.ts";
 import { book, card, entry } from "./helpers/lint.ts";
-
 const root = new URL("../../../fixtures/golden/inputs/", import.meta.url);
 const inputs = readdirSync(root).filter((f) => f.endsWith(".json")).sort();
 const lifted = (file: string): JsonObject => liftJson(JSON.parse(readFileSync(new URL(file, root), "utf8"))).doc;
@@ -273,7 +273,8 @@ describe("fast-check: unpack → pack is exact for generated V4 cards and lorebo
     fc.tuple(...ids.map((i) => fc.record({ content: prose, extra: anyJson }).map(({ content, extra }) => entry({ id: i, content, x_extra: extra })))));
   const extras = fc.dictionary(fc.string({ maxLength: 6 }).filter((k) => k !== "$file"), anyJson, { maxKeys: 3 });
   const bytes = fc.uint8Array({ maxLength: 8 });
-  const assetPaths = fc.uniqueArray(fc.stringMatching(/^[a-z]{1,4}(\/[a-z]{1,4}){0,2}\.png$/), { maxLength: 3 });
+  // Paths the asset path rule accepts (a generated "nul.png" or "aux/a.png" is a Windows device name), none a duplicate of another.
+  const assetPaths = fc.uniqueArray(fc.stringMatching(/^[a-z]{1,4}(\/[a-z]{1,4}){0,2}\.png$/).filter((p) => unsafeAssetPath(p) === null), { maxLength: 3 });
 
   test("cards", () => {
     fc.assert(fc.property(
@@ -582,5 +583,20 @@ describe("folderDigest", () => {
     renamed.delete("a.md");
     expect(await folderDigest(renamed)).not.toBe(d);
     expect(await folderDigest(new Map([["ab", enc.encode("")]]))).not.toBe(await folderDigest(new Map([["a", enc.encode("b")]])));
+  });
+});
+
+describe("unpackCard applies the asset path rule", () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const run = (keys: string[]) =>
+    unpackCard(card(), "card", { assets: Object.fromEntries(keys.map((k) => [k, bytes])) }, { container: "json" });
+  test.each(["embeded://assets/aux.png", "embeded://assets/a:b.png", "embeded://assets/x./y.png"])("refuses %s, naming it", (key) => {
+    expect(() => run([key])).toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: key, code: "bad-marker" })] }));
+  });
+  test("refuses two keys that are one file once case is folded", () => {
+    expect(() => run(["embeded://a/B.png", "embeded://a/b.png"])).toThrow(FolderError);
+  });
+  test("still writes a plain path", () => {
+    expect([...run(["embeded://a/b.png"]).keys()]).toContain("assets/a/b.png");
   });
 });

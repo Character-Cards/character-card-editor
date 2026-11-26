@@ -3,6 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts";
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
+import { assetPathKey, unsafeAssetPath } from "../asset-path.ts";
 
 /** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
 export type FolderFiles = Map<string, Uint8Array>;
@@ -101,11 +102,11 @@ function replaceKey(obj: JsonObject, key: string, as: string, value: Json): Json
 function assetPath(key: string): string | undefined {
   if (key.startsWith(EMBEDDED)) {
     const rel = key.slice(EMBEDDED.length);
-    return safeRelative(rel) && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
+    return safeRelative(rel) && unsafeAssetPath(rel) === null && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
   }
   if (key.startsWith(LEGACY)) {
     const rel = key.slice(LEGACY.length);
-    return safeRelative(rel) ? ASSETS + LEGACY_DIR + rel : undefined;
+    return safeRelative(rel) && unsafeAssetPath(rel) === null ? ASSETS + LEGACY_DIR + rel : undefined;
   }
   return undefined;
 }
@@ -224,10 +225,17 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
 
   if (binaries.image && kind === "lorebook") problem("image", "bad-marker", "A lorebook has no picture, so a lorebook folder can't hold one (pack would not accept it).");
   else if (binaries.image) files.set(PICTURE, binaries.image);
+  const assetKeys = new Map<string, string>();
   for (const [key, bytes] of Object.entries(binaries.assets)) {
     const path = assetPath(key);
-    if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".").`);
-    else files.set(path, bytes);
+    if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".", and one the asset path rule accepts).`);
+    else {
+      const same = assetKeys.get(assetPathKey(path));
+      // The generic check below already reports a pair that differs only in case or normalization (sameName).
+      if (same !== undefined && sameName(assetPath(same) ?? "") !== sameName(path)) problem(key, "bad-marker", `The binaries ${same} and ${key} are one file once case and Unicode normalization are ignored.`);
+      else assetKeys.set(assetPathKey(path), key);
+      files.set(path, bytes);
+    }
   }
   // Case-insensitive file systems: no two paths, and no file and folder, may be equal ignoring case.
   const lower = sameName;

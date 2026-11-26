@@ -39,7 +39,7 @@ export function schemaDiagnostics(doc: unknown, kind: "card" | "lorebook"): Diag
   const validate = big ? fast : VALIDATORS[kind];
   if (!big) validate(doc);
   const errors: Diagnostic[] = (validate.errors ?? []).map((e) => ({ rule: "schema", severity: "error", path: e.instancePath || "/", message: message(e), specRef: "App. C" }));
-  if (big) errors.push({ rule: "schema", severity: "error", path: "/", message: `more errors are not listed: the card holds more than ${FULL_ERRORS_MAX_VALUES} values`, specRef: "App. C" });
+  if (big) errors.push({ rule: "schema", severity: "error", path: "/", message: `more errors are not listed: the ${kind} holds more than ${FULL_ERRORS_MAX_VALUES} values`, specRef: "App. C" });
   return errors;
 }
 

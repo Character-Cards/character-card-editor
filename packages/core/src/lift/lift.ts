@@ -86,7 +86,7 @@ function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
     const why = unsafeEmbeddedUri(uri);
     if (why === null) return;
     rec.add({ step: "lift.assets", kind: "info", path: `/data/assets/${i}/uri`, before: uri as string, after: uri as string, specRef: "§4.3",
-      message: `The asset uri ${JSON.stringify(uri)} ${why}. It is kept, but writing or exporting the card will refuse it until it is changed or the asset removed.` });
+      message: `The asset uri ${JSON.stringify(uri)} ${why}. It is kept, but writing the card refuses it until it is changed or the asset removed; a V3 export leaves the asset out.` });
   });
 }
 
@@ -144,7 +144,7 @@ export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult 
   if (!fromV4 && options.extras !== false) tidyBrokenMacros(doc, detected.kind, rec);
   // packages/CHOICES.md, "Step 3, schema": what V4 refuses is dropped and kept, after every repair (schema-drops.ts).
   // Before restoreKeptV4: what this editor kept of a V4 card it wrote as V3 goes back as that card had it.
-  dropRefused(doc, detected.kind, rec, options.extras !== false, !fromV4);
+  dropRefused(doc, detected.kind, rec, options.extras !== false, !fromV4, new Set(found.map(([at]) => at)));
   // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
   if (!fromV4) restoreKeptV4(doc, detected.kind, rec);
   // The originals, keyed by their pointer from the source root (recorder.ts, keepOriginal).
