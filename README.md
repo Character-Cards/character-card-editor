@@ -13,7 +13,7 @@ phase 3 adds V3.1 output, `ccedit export`, decisions replay, the remaining edito
 adds blank cards and lorebooks and lorebook extraction in the editor, decisions-file import there, an installable
 offline web app and an npm-ready CLI; phase 5 adds card folders (`unpack`, `pack`, `--format folder`), `ccedit diff`
 and `--image` on the command line; phase 6 adds SillyTavern World Info and library comforts in the editor; phase 7
-reads the native files of Agnai, RisuAI and Voxta (see Imports from other apps); phase 8 keeps a field you deleted
+reads the native files of Agnai, RisuAI, Voxta and AICC (see Imports from other apps); phase 8 keeps a field you deleted
 deleted through V4 → V3.1 → V4 (no variable or entry decorator you removed comes back, except in an entry whose own
 decorator lines conflict with its SillyTavern settings, which keeps the old behaviour), makes autosave count errors
 only (the Problems panel still shows everything), and tightens the command line's folder checks (see Card folders).
@@ -242,6 +242,10 @@ them); an Agnai textgen file's or memory book's under `extensions.agnai`, and Ri
   Voxta's published field list. **`.voxpak` and `.vxz` files are refused** ("Voxta's .voxpak format isn't documented;
   export as .zip from Voxta instead"). A `.voxpkg` is found in directories like a card; a `.zip` is read only when
   named on the command line.
+- **AICC:** PNG cards from aicharactercards.com (spec `aicc_card`), mapped as V3. Its background, its behaviour rules
+  and speech style, and its display name are folded in as judgements you can reject (they then stay in
+  `extensions.aicc`). A card that embeds its original V2/V3 card is built from that original, with a judgement for each
+  field AICC's copy changed. Everything else is kept in `extensions.aicc`. Read only; ccedit never writes this format.
 - **V1 cards** that carry old text-generation keys still read as V1.
 
 **Files that hold several items.** A Voxta package holds several characters and books; every other file holds one.

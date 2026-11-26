@@ -607,6 +607,12 @@ design.*
    card and asset chunks of every text kind from the picture. Known follow-up: `localizations` of `{"locales": {}}`
    is read as none on import. Detailed in `2026-11-25-ccedit-phase12-design.md`.
 
+13. **AICC card import.** PNG cards from aicharactercards.com (spec `aicc_card`) are read as a new source form
+    `aicc-card` and lifted to V4 as V3 cards: background, behaviour rules and speech style, and the display name are
+    folded in as judgements, a card that embeds its original V2/V3 card is built from it (a judgement for each field
+    AICC's copy changed), and every other key is kept in `extensions.aicc`. Read only. Detailed in
+    `2026-11-25-ccedit-phase13-aicc-design.md`.
+
 14. **Lossless repairs with extras on.** (Phase 13 is the AICC card import, `2026-11-25-ccedit-phase13-aicc-design.md`.) With extras on, ccedit's output is schema-valid wherever a repair loses
     nothing; a card that arrives invalid in other ways keeps its errors, which validation lists. Each repair keeps the
     original under `extensions.ccedit.original` and records a mechanical change; with `extras: false` nothing
