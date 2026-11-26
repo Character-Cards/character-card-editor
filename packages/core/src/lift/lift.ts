@@ -1,6 +1,7 @@
 import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { Recorder } from "../recorder.ts";
+import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
@@ -73,6 +74,19 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder, extras: 
   return { spec: "lorebook_v4", spec_version: "4.0", data };
 }
 
+/** An asset uri the writers refuse is kept as read (permissive reading); an info note names it. */
+function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
+  const assets = dictOf(doc.data).assets;
+  if (!Array.isArray(assets)) return;
+  assets.forEach((a, i) => {
+    const uri = isObject(a) ? a.uri : undefined;
+    const why = unsafeEmbeddedUri(uri);
+    if (why === null) return;
+    rec.add({ step: "lift.assets", kind: "info", path: `/data/assets/${i}/uri`, before: uri as string, after: uri as string, specRef: "§4.3",
+      message: `The asset uri ${JSON.stringify(uri)} ${why}. It is kept, but writing or exporting the card will refuse it until it is changed or the asset removed.` });
+  });
+}
+
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
 export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
   const detected = detect(json);
@@ -113,6 +127,7 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
     // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
     restoreKeptV4(doc, detected.kind, rec);
   }
+  noteUnsafeAssetUris(doc, rec);
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes,
     // The steps' pointers point into what the first step made, not into another application's file.
     specLosses: hasFirstStep(detected.form) ? [] : rec.sortedSpecLosses() } };
