@@ -175,9 +175,10 @@ describe("AICC with an embedded original (phase 13 §4)", () => {
     (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: 6.7, role: "user" };
     r = liftJson(aicc);
     expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual({ prompt: "Stay.", depth: 6, role: "user" });
-    // The same as the lift makes of that depth prompt in a V3 card of its own.
-    const own = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "A", extensions: { depth_prompt: { prompt: "Stay.", depth: -3.5, role: "sys" } } } });
-    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: -3.5, role: "sys" };
+    // The same as the lift makes of that depth prompt in a V3 card of its own. (A role V4 has no name for, such as
+    // "sys", is dropped with the depth prompt there, CHOICES "Step 3, schema".)
+    const own = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "A", extensions: { depth_prompt: { prompt: "Stay.", depth: -3.5, role: "assistant" } } } });
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: -3.5, role: "assistant" };
     r = liftJson(aicc);
     expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual((own.doc.data as any).depth_prompt);
   });

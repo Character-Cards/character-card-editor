@@ -28,16 +28,22 @@ describe("a __proto__ key survives the lift as an own property", () => {
     const data = P(doc.data);
     expect(proto(data)).toEqual({ field: 2 });
     expect(proto(data.extensions)).toEqual({ ext: 3 });
-    const locales = P(data.localizations);
-    expect(proto(locales)).toEqual({ description: "d", meta: { origin: "author", base_hashes: { description: "0123456789abcdef", ["__proto__"]: "0123456789abcdef" } } });
-    const hashes = P(P(P(proto(locales)).meta).base_hashes);
+    // `__proto__` is no language tag: the locale is dropped as V4 refuses it (CHOICES "Step 3, schema") and kept whole,
+    // its own `__proto__` keys too.
+    expect(data.localizations).toEqual({});
+    const original = P(P(P(data.extensions).ccedit).original);
+    const locale = P(original["/data/extensions/localizations/locales/__proto__"]);
+    expect(locale).toEqual({ description: "d", meta: { origin: "author", base_hashes: { description: "0123456789abcdef", ["__proto__"]: "0123456789abcdef" } } });
+    const hashes = P(P(locale.meta).base_hashes);
     expect(Object.getOwnPropertyDescriptor(hashes, "__proto__")!.value).toBe("0123456789abcdef");
     const book = P(data.character_book);
     expect(proto(book)).toEqual({ book: 4 });
     const entry = P((book.entries as unknown[])[0]);
     expect(proto(entry)).toEqual({ entry: 5 });
-    expect(proto(entry.localizations)).toEqual({ content: "x", additional_keys: ["y"] });
-    for (const o of [data, data.extensions, locales, hashes, book, entry]) expect(Object.getPrototypeOf(o)).toBe(Object.prototype);
+    expect(entry.localizations).toEqual({});
+    const entryOriginal = P(P(P(entry.extensions).ccedit).original);
+    expect(entryOriginal["/extensions/localizations/__proto__"]).toEqual({ content: "x", secondary_keys: ["y"] });
+    for (const o of [data, data.extensions, locale, hashes, book, entry]) expect(Object.getPrototypeOf(o)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).field).toBeUndefined();
   });
 

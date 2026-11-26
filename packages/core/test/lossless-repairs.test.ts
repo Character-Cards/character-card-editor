@@ -46,10 +46,14 @@ describe("1. numeric strings become numbers", () => {
     const input = { spec: "lorebook_v3", spec_version: "3.0", data: book({ scan_depth: "7" }) };
     check(input, { path: "/data/scan_depth", at: (x) => x.scan_depth!, fixed: 7, kept: "/scan_depth", keptValue: "7", kind: "lorebook" });
   });
-  test("a string that is not wholly a number stays", () => {
+  test("a string that is not wholly a number has no repair: dropped as V4 refuses it, and kept (phase 15)", () => {
     const r = liftJson(v3({ character_book: book({ scan_depth: "5 pages" }), creation_date: "2024-01-02" }));
-    expect((data(r.doc).character_book as JsonObject).scan_depth).toBe("5 pages");
-    expect(data(r.doc).creation_date).toBe("2024-01-02");
+    const b = data(r.doc).character_book as JsonObject;
+    expect(b.scan_depth).toBeUndefined();
+    expect(original(b)["/scan_depth"]).toBe("5 pages");
+    expect(data(r.doc).creation_date).toBeUndefined();
+    expect(original(data(r.doc))["/data/creation_date"]).toBe("2024-01-02");
+    expect(schemaErrors(r.doc)).toEqual([]);
   });
   test("creation_date and modification_date", () => {
     const input = v3({ creation_date: "1700000000", modification_date: "1700000001.5" });
@@ -74,9 +78,11 @@ describe("2. fractions where a whole number is required are floored", () => {
     expect(b.scan_depth).toBe(4);
     expect(original(b)["/scan_depth"]).toBe("4.7");
   });
-  test("a negative one stays", () => {
+  test("a negative one has no repair: dropped as V4 refuses it, and kept (phase 15)", () => {
     const r = liftJson(v3({ character_book: book({ scan_depth: -2 }) }));
-    expect((data(r.doc).character_book as JsonObject).scan_depth).toBe(-2);
+    const b = data(r.doc).character_book as JsonObject;
+    expect(b.scan_depth).toBeUndefined();
+    expect(original(b)["/scan_depth"]).toBe(-2);
   });
   test("depth_prompt.depth of a V4 card", () => {
     check(v4({ depth_prompt: { prompt: "p", depth: 3.9 } }), { path: "/data/depth_prompt/depth",
@@ -87,16 +93,17 @@ describe("2. fractions where a whole number is required are floored", () => {
 describe("3. asset ext", () => {
   const asset = (ext: string) => ({ type: "icon", uri: "ccdefault:", name: "main", ext });
   test("lowercased", () => {
-    check(v3({ assets: [asset("PNG")] }), { path: "/data/assets/0/ext", at: (x) => ((x.assets as JsonObject[])[0]!).ext!, fixed: "png",
+    check(v3({ assets: [asset("PNG")] }), { path: "/data/assets/0/ext", at: (x) => (x.assets as JsonObject[])[0]?.ext, fixed: "png",
       kept: "/data/assets/0/ext", keptValue: "PNG" });
   });
   test("one leading dot stripped", () => {
-    check(v4({ assets: [asset(".Webp")] }), { path: "/data/assets/0/ext", at: (x) => ((x.assets as JsonObject[])[0]!).ext!, fixed: "webp",
+    check(v4({ assets: [asset(".Webp")] }), { path: "/data/assets/0/ext", at: (x) => (x.assets as JsonObject[])[0]?.ext, fixed: "webp",
       kept: "/data/assets/0/ext", keptValue: ".Webp" });
   });
-  test("one that still fails the pattern stays", () => {
+  test("one that still fails the pattern has no repair: the asset is dropped as V4 refuses it, and kept (phase 15)", () => {
     const r = liftJson(v3({ assets: [asset("tar.gz"), asset("..png")] }));
-    expect((data(r.doc).assets as JsonObject[]).map((a) => a.ext)).toEqual(["tar.gz", "..png"]);
+    expect(data(r.doc).assets).toEqual([]);
+    expect(original(data(r.doc))).toMatchObject({ "/data/assets/0": asset("tar.gz"), "/data/assets/1": asset("..png") });
   });
 });
 
@@ -117,10 +124,17 @@ describe("4. locale tags", () => {
     const blocked = liftJson(v4({ localizations: { "en-US": { name: "A" }, en_US: { name: "B" } } }));
     expect(Object.keys(data(blocked.doc).localizations as JsonObject)).toEqual(["en-US", "en_US"]);
     expect((data(blocked.doc).localizations as JsonObject)["en-US"]).toEqual({ name: "A" });
+    // A converted card's blocked rename leaves a key V4 refuses: it is dropped and kept (phase 15).
+    const converted = liftJson(v3({ extensions: { localizations: { locales: { "en-US": { name: "A" }, en_US: { name: "B" } } } } }));
+    expect(Object.keys(data(converted.doc).localizations as JsonObject)).toEqual(["en-US"]);
+    expect(original(data(converted.doc))["/data/extensions/localizations/locales/en_US"]).toEqual({ name: "B" });
   });
-  test("a key that is no tag even normalised stays", () => {
+  test("a key that is no tag even normalised stays in a V4 card; a converted card drops it and keeps it (phase 15)", () => {
     const r = liftJson(v4({ localizations: { "not a tag": { name: "N" } } }));
     expect(Object.keys(data(r.doc).localizations as JsonObject)).toEqual(["not a tag"]);
+    const converted = liftJson(v3({ extensions: { localizations: { locales: { "not a tag": { name: "N" } } } } }));
+    expect(data(converted.doc).localizations).toEqual({});
+    expect(original(data(converted.doc))["/data/extensions/localizations/locales/not a tag"]).toEqual({ name: "N" });
   });
   test("entry locale key", () => {
     const input = v4({ character_book: book({ entries: [entry({ id: "a", localizations: { pt_br: { name: "x" } } })] }) });

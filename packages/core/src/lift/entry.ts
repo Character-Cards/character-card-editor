@@ -8,6 +8,7 @@ import {
   type RunParts,
 } from "../decorators.ts";
 import { isPatternForm } from "../validate/pattern.ts";
+import { v4Valid } from "../validate/schema.ts";
 import { atDepthLines, derivesDecorators, PLACEMENT, probabilityLines, wordMatchLines } from "./st-settings.ts";
 
 export interface EntryContext {
@@ -194,7 +195,9 @@ function step2Id(b: Building, ctx: EntryContext): void {
     keepOriginal(e, "/id", id);
     rec.add({ step: "lorebook.ids", kind: "mechanical", path: `${path}/id`, before: id, after: e.id, specRef: "§13.4 step 2, §8.2",
       message: "The entry's id was empty text, so it was given a new one. The old value is kept in extensions.ccedit." });
-  } else if (id !== undefined && !isIdLike(id)) {
+  } else if (id !== undefined && !isIdLike(id, !ctx.fromV4)) {
+    // packages/CHOICES.md, "Step 3, schema": converting, an id of "" is read as absent and reported, as one of the wrong
+    // type is.
     keepOriginal(e, "/id", id);
     rec.specLoss(`${at}/id`, "dropped", "§13.4 step 2");
     rec.add({ step: "lorebook.ids", kind: "loss", path: `${path}/id`, before: id, after: e.id, specRef: "§13.4 step 2, §2.3",
@@ -404,12 +407,12 @@ function step7Locales(b: Building, ctx: EntryContext): void {
     for (const [tag, found] of Object.entries(locales)) {
       if (found === null) continue;
       if (!isObject(found)) {
-        if (ctx.extras !== false) {
-          // ccedit's extra: V4 has no such locale (§8), so it is left out, kept, and the loss recorded.
-          keepOriginal(e, pointer("extensions", "localizations", tag), clone(found));
-          rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: found, after: undefined,
-            specRef: "§13.4 step 7, §8", message: `The ${tag} translation wasn't an object and was left out. It is kept in extensions.ccedit.` });
-        } else own(moved, tag, clone(found));
+        // V4 has no such locale (§8): it is left out, kept, and the loss recorded; extras off, reported dropped
+        // (packages/CHOICES.md, "Step 3, schema").
+        keepOriginal(e, pointer("extensions", "localizations", tag), clone(found));
+        if (ctx.extras === false) rec.specLoss(`${at}${pointer("extensions", "localizations", tag)}`, "dropped", "§13.4 step 7");
+        rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: found, after: undefined,
+          specRef: "§13.4 step 7, §8", message: `The ${tag} translation wasn't an object and was left out. It is kept in extensions.ccedit.` });
         continue;
       }
       const loc: JsonObject = {};
@@ -435,6 +438,15 @@ function step7Locales(b: Building, ctx: EntryContext): void {
           if (!Array.isArray(second) || keys.length !== second.length) keepOriginal(e, p, second);
           loc.additional_keys = [...(Array.isArray(had) ? had : []), ...keys];
         }
+      }
+      if (ctx.extras === false && !v4Valid("#/$defs/LorebookEntry/properties/localizations", { [tag]: loc })) {
+        // packages/CHOICES.md, "Step 3, schema": a locale V4 refuses (its tag, or text such as content that starts with
+        // `@@`) is dropped and reported; the others move. Extras on, the repairs come first (schema-drops.ts after).
+        keepOriginal(e, pointer("extensions", "localizations", tag), clone(found));
+        rec.specLoss(`${at}${pointer("extensions", "localizations", tag)}`, "dropped", "§13.4 step 7");
+        rec.add({ step: "lorebook.entry-locales", kind: "loss", path: `${path}${pointer("localizations", tag)}`, before: found, after: undefined,
+          specRef: "§13.4 step 7, §8", message: `The ${tag} translation is a locale V4's schema refuses and was left out. It is kept in extensions.ccedit.` });
+        continue;
       }
       if (typeof loc.content === "string") {
         const plain = withoutDecorators(loc.content);

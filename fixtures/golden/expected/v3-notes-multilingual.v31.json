@@ -10,9 +10,6 @@
         "locales": {
           "en": {
             "creator_notes": "Hi"
-          },
-          "bad tag!": {
-            "creator_notes": "x"
           }
         }
       }

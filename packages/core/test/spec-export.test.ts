@@ -56,9 +56,9 @@ const roundTripWanted = (c: ExportCase): unknown =>
  * (references/v3-export.md) that decides the first difference; a `losses` entry names the rules of the case's
  * losses.json that ccedit's export doesn't report yet (every step reports). The task that fixes one removes it.
  */
-const KNOWN: Record<string, string> = {
-  "localizations-empty: roundtrip": "/data/localizations", // round trip; ccedit's lift reads extensions.localizations {"locales": {}} back as no localizations, toV4 as {} (the export is the reference's, V3X 5)
-};
+// Phase 15 Task 3 fixed the last one ("localizations-empty: roundtrip": the lift now reads a moved empty locales map as
+// an empty localizations, as toV4 does).
+const KNOWN: Record<string, string> = {};
 
 function check(name: string, actual: Json, expected: unknown): void {
   const pinned = Object.hasOwn(KNOWN, name) ? KNOWN[name] : undefined;

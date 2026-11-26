@@ -139,7 +139,8 @@ describe("kept locale keys", () => {
     expect(originals(card({
       content: "l", secondary_keys: ["a"], selective: true,
       extensions: { selectiveLogic: 2, localizations: { "a/b": { secondary_keys: ["q"] } } },
-    }))).toEqual({ "/extensions/localizations/a~1b/secondary_keys": ["q"] });
+    // `a/b` is no language tag, so the locale left is dropped and kept too (CHOICES "Step 3, schema").
+    }))).toEqual({ "/extensions/localizations/a~1b/secondary_keys": ["q"], "/extensions/localizations/a~1b": {} });
   });
   test("keys from the entry's own localizations are pointed at there", () => {
     expect(originals(card({

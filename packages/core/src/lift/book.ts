@@ -2,6 +2,7 @@ import { clone, dictOf, isObject, listed, own, withoutNulls, type Json, type Jso
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { entryIds, v4Entry } from "./entry.ts";
 import { repairBookNumbers } from "./lossless.ts";
+import { noteBook, noteEntry } from "./schema-drops.ts";
 
 const BOOK_FIELDS = ["name", "description", "scan_depth", "token_budget", "recursive_scanning", "localizations"];
 
@@ -46,10 +47,14 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   }
   // §13.4 step 2 (packages/CHOICES.md, "Step 2, `id`"): a number that is not whole counts as its whole part.
   const idOf = (id: Json | undefined) => (!fromV4 && typeof id === "number" && !Number.isInteger(id) ? Math.floor(id) : id);
-  const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })), lossless);
+  // packages/CHOICES.md, "Step 3, schema": V4 has no empty id, so a converter reads "" as absent and gives a new one.
+  const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })), lossless || !fromV4);
   if (wrongEntries && !extras) book.entries = badEntries as Json;
-  else book.entries = rows.map(({ e, place }, i) =>
-    v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras, lossless }));
+  else book.entries = rows.map(({ e, place }, i) => {
+    const converted = v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras, lossless });
+    noteEntry(converted, { at: `${at}/entries/${place}`, place, source: e, movedLocales: !fromV4 && isObject(e.extensions) && isObject(e.extensions.localizations) });
+    return converted;
+  });
   for (const key of BOOK_FIELDS) {
     if (!(key in book)) continue;
     const v = book[key]!;
@@ -58,5 +63,6 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   }
   book.extensions = dictOf(book.extensions);
   if (lossless) repairBookNumbers(book, path, rec);
+  noteBook(book, { at });
   return book;
 }

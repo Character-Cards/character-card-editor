@@ -12,14 +12,7 @@
           "content": "{{char}} sees a tower",
           "extensions": {
             "other": null,
-            "localizations": {
-              "fr": {
-                "content": "@@depth 1\n\n{{char}} voit une tour",
-                "keys": [
-                  "clé"
-                ]
-              }
-            }
+            "localizations": {}
           },
           "use_regex": false,
           "enabled": true,

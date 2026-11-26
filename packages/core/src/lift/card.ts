@@ -8,6 +8,8 @@ import { normalizeTag, repairCard, SCHEMA_TAG } from "./lossless.ts";
 import { convertBook } from "./book.ts";
 import { liftedNotes, readPov } from "./pov.ts";
 import { detect } from "../detect.ts";
+import { v4Valid } from "../validate/schema.ts";
+import { noteCard } from "./schema-drops.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 
 export const V4_STANDARD = ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"] as const;
@@ -185,6 +187,7 @@ function keep(data: JsonObject, rel: string, value: Json): void {
 function copyData(src: JsonObject, rec: Recorder, base: string): JsonObject {
   const data: JsonObject = {};
   BASE.set(data, base);
+  noteCard(data, base);
   const nulls: string[] = [];
   for (const [k, v] of Object.entries(src)) {
     if (v === null && V4_FIELDS.has(k)) nulls.push(k);
@@ -288,14 +291,15 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
   if (Object.keys(locales).length === 0) {
     const ownLang = typeof data.language === "string" ? data.language.split("-")[0] : undefined;
     const lifted = liftedNotes(notes, ownLang);
-    if (repair) {
-      // ccedit's extra: a key that is no language tag makes no locale (V4 keys locales by tag, §6.2); its text is
-      // kept and the loss recorded. The reference libraries make a locale of every key (packages/CHOICES.md).
+    {
+      // packages/CHOICES.md, "Step 3, schema": a key that is no language tag makes no locale (V4 keys locales by tag,
+      // §6.2), reported dropped by §13.2 step 4; its text is kept. (Extras on, the loss is recorded as a change only.)
       for (const [tag, loc] of Object.entries(lifted.locales)) {
-        if (SCHEMA_TAG.test(tag)) continue;
+        if (v4Valid("#/$defs/LanguageTag", tag)) continue;
         delete lifted.locales[tag];
         const text = (loc as JsonObject).creator_notes!;
         keep(data, `/creator_notes_multilingual${pointer(tag)}`, text);
+        if (!repair) rec.specLoss(`${base}/creator_notes_multilingual${pointer(tag)}`, "dropped", "§13.2 step 4");
         rec.add({ step: "notes-multilingual", kind: "loss", path: "/data/localizations", before: { [tag]: text }, after: undefined,
           specRef: "§13.2 step 4, §6.2", message: `creator_notes_multilingual's key ${JSON.stringify(tag)} isn't a language tag, so it made no locale. Its text is kept in extensions.ccedit.` });
       }
@@ -360,6 +364,18 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
     rec.add({ step: "v31-keys", kind: "loss", path: "/data/assets", before: unplaced, after: undefined, specRef: "§13.3",
       message: "asset_info items that name no asset of the card were dropped." });
   }
+}
+
+/** A moved 3.1 key as its V4 field holds it after §13.3 reads it (readFieldsValid): talkativeness between 0 and 1, a
+ * depth_prompt's depth rounded down and at least 0 (one that is not a number left out), its prompt defaulted. */
+function movedAsRead(key: string, read: Json): Json {
+  if (key === "talkativeness" && typeof read === "number") return Math.min(1, Math.max(0, read));
+  if (key !== "depth_prompt" || !isObject(read)) return read;
+  const dp: JsonObject = { ...read };
+  if (typeof dp.depth === "number") dp.depth = Math.max(0, Math.floor(dp.depth));
+  else delete dp.depth;
+  if (dp.prompt === undefined) dp.prompt = "";
+  return dp;
 }
 
 /** §13.3: `talkativeness` and `depth_prompt` as V4 reads them (§5.2, §5.5). `std` holds the 3.1 keys that moved: a
@@ -524,10 +540,14 @@ function readLocalizations(data: JsonObject, ext: JsonObject, rec: Recorder, bas
     const read = withoutNulls(indexedNulls(raw)!) as JsonObject;
     const lost: JsonObject = {};
     for (const [tag, found] of Object.entries(read)) {
-      if (isObject(found)) own(locales, tag, { ...found });
-      // packages/CHOICES.md, "Step 7, a locale": toV4 copies a locale that is not an object. ccedit's extra: V4 has no
-      // such locale (§6.2), so it is left out and kept, unreported (the base path loses nothing).
-      else if (!extras) own(locales, tag, clone(found));
+      if (!extras) {
+        // packages/CHOICES.md, "Step 3, schema": a locale V4 refuses (its tag, or what it holds) is dropped and
+        // reported by §13.3, one at a time; the others move.
+        if (v4Valid("#/$defs/LanguageTag", tag) && v4Valid("#/$defs/Localization", found)) own(locales, tag, { ...(found as JsonObject) });
+        else drop31(data, `${here}/locales${pointer(tag)}`, clone(raw[tag]!), rec, base, "is a locale V4's schema refuses");
+      } else if (isObject(found)) own(locales, tag, { ...found });
+      // ccedit's extra: V4 has no locale that is not an object (§6.2), so it is left out and kept, unreported (what the
+      // repairs can't fix is dropped after them, schema-drops.ts).
       else lost[`/data${here}/locales${pointer(tag)}`] = found;
     }
     if (Object.keys(lost).length) {
@@ -593,7 +613,11 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   if (language !== undefined) {
     const lzLanguage = "/extensions/localizations/language";
     const tag = language.trim();
-    if (!extras || (tag === language && SCHEMA_TAG.test(tag))) moveTo("language", language, "extensions.localizations.language");
+    if (!extras) {
+      // packages/CHOICES.md, "Step 3, schema": a language that is no language tag is dropped and reported by §13.3.
+      if (v4Valid("#/$defs/CardData/properties/language", language)) moveTo("language", language, "extensions.localizations.language");
+      else drop31(data, lzLanguage, language, rec, base, "isn't a language tag");
+    } else if (tag === language && SCHEMA_TAG.test(tag)) moveTo("language", language, "extensions.localizations.language");
     else if (SCHEMA_TAG.test(tag)) {
       // ccedit's extra: the tag without the spaces around it (V4's language is a tag, §6.1), the original kept.
       keep(data, lzLanguage, language);
@@ -620,6 +644,19 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     if (value === undefined || value === null) continue;
     const read = read31Key(key, value, data, rec, base);
     if (read === undefined) continue;
+    if (!extras && !v4Valid(`#/$defs/CardData/properties/${key}`, movedAsRead(key, read))) {
+      // packages/CHOICES.md, "Step 3, schema": a value V4's schema refuses for its field (a gender twice or unknown, a
+      // role V4 has no name for, a licence without its id) is read as absent, reported dropped by §13.3, and kept.
+      // A depth_prompt's depth is read first, and reported as readFieldsValid reports it.
+      if (key === "depth_prompt" && isObject(read) && read.depth !== undefined) {
+        const depth = read.depth;
+        const at = `${base}/extensions/depth_prompt/depth`;
+        if (typeof depth !== "number") rec.specLoss(at, "dropped", "§13.3");
+        else if (!Number.isInteger(depth)) rec.specLoss(at, "changed", "§13.3");
+      }
+      drop31(data, `/extensions/${key}`, value, rec, base, "is a value V4's schema refuses");
+      continue;
+    }
     std[key] = value;
     moveTo(key, read);
   }
@@ -629,6 +666,14 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
       message: `Version 3.1's keys moved from extensions to their fields: ${Object.keys(std).join(", ")}.` });
   }
   readFieldsValid(data, std, rec, base, extras);
+  // Where each moved value came from, for the schema pass after the repairs (schema-drops.ts).
+  const moved = new Map<string, { rel: string; value: Json }>();
+  for (const key of V4_STANDARD) if (std[key] !== undefined) moved.set(key, { rel: `/extensions/${key}`, value: std[key]! });
+  if (isObject(lzFrom)) {
+    if (lzFrom.language !== undefined && data.language !== undefined) moved.set("language", { rel: "/extensions/localizations/language", value: lzFrom.language });
+    if (isObject(lzFrom.locales)) moved.set("localizations", { rel: "/extensions/localizations/locales", value: lzFrom.locales });
+  }
+  noteCard(data, base, moved);
 
   // The older forms 3.1 keeps beside its keys (§13.3): read once; the tags stay tags.
   const tags = data.tags as string[];
@@ -660,7 +705,10 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
   }
 
   liftNotes(data, locales, rec, base, extras);
-  if (Object.keys(locales).length) data.localizations = locales;
+  // Extras off, moved locales that end up empty (each refused, packages/CHOICES.md "Step 3, schema") are an empty
+  // localizations, as toV4 moves them.
+  const movedEmpty = !extras && isObject(lzFrom) && isObject(lzFrom.locales);
+  if (Object.keys(locales).length || movedEmpty) data.localizations = locales;
 
   const info = ext.asset_info;
   delete ext.asset_info;

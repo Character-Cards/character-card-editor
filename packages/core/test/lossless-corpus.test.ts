@@ -12,32 +12,10 @@ const INVALID = "fixtures/spec/invalid";
 
 interface StillInvalid { file: string; pointer: string; reason: string }
 
-/** `file` is relative to fixtures/spec/invalid. */
+/** `file` is relative to fixtures/spec/invalid. Phase 15 Task 3: a converted card is valid V4, since what no lossless
+ * repair reaches is dropped as V4 refuses it and kept under extensions.ccedit.original (packages/CHOICES.md, "Step 3,
+ * schema"; schema-drops.ts). A V4 document is read as it is, so these are V4 files only. */
 const STILL_INVALID: StillInvalid[] = [
-  { file: "v2/book-recursive-not-boolean.json", pointer: "/data/character_book/recursive_scanning", reason: "recursive_scanning is not true or false: the intended value cannot be known" },
-  { file: "v3/asset-missing-ext.json", pointer: "/data/assets/1", reason: "an asset missing a required key: a name, type, uri or ext cannot be invented, and dropping the asset loses it" },
-  { file: "v3/asset-missing-name.json", pointer: "/data/assets/1", reason: "an asset missing a required key: a name, type, uri or ext cannot be invented, and dropping the asset loses it" },
-  { file: "v3/asset-missing-type.json", pointer: "/data/assets/1", reason: "an asset missing a required key: a name, type, uri or ext cannot be invented, and dropping the asset loses it" },
-  { file: "v3/asset-missing-uri.json", pointer: "/data/assets/1", reason: "an asset missing a required key: a name, type, uri or ext cannot be invented, and dropping the asset loses it" },
-  { file: "v3/asset-uri-not-string.json", pointer: "/data/assets/1/uri", reason: "an asset's uri or type that is empty or not text cannot be invented; dropping the asset loses it" },
-  { file: "v3/assets-not-array.json", pointer: "/data/assets", reason: "assets is not a list: there is no asset list to repair, and the value would be lost" },
-  { file: "v3/creation-date-string.json", pointer: "/data/creation_date", reason: "a date that is text but no number (a date string, or a negative number): reading it as a Unix time would be a guess" },
-  { file: "v3/modification-date-string.json", pointer: "/data/modification_date", reason: "a date that is text but no number (a date string, or a negative number): reading it as a Unix time would be a guess" },
-  { file: "v3/nickname-not-string.json", pointer: "/data/nickname", reason: "a card field of the wrong type; the intended value cannot be known" },
-  { file: "v3.1/asset-info-bad-lang.json", pointer: "/data/assets/0/lang", reason: "a language that is no tag even normalised (not en_US/EN-us form); no lossless form" },
-  { file: "v3.1/depth-prompt-bad-role.json", pointer: "/data/depth_prompt/role", reason: "role is not system, user or assistant: the intended role cannot be known" },
-  { file: "v3.1/entry-localizations-keys-not-array.json", pointer: "/data/character_book/entries/0/localizations/fr/keys", reason: "an entry locale with a field of the wrong kind or decorators in its content; repairing it would lose translation text" },
-  { file: "v3.1/license-empty-id.json", pointer: "/data/license/id", reason: "a license without a usable id, or a url that is not https: rewriting it would change what it says" },
-  { file: "v3.1/license-missing-id.json", pointer: "/data/license", reason: "a license without a usable id, or a url that is not https: rewriting it would change what it says" },
-  { file: "v3.1/license-url-http.json", pointer: "/data/license/url", reason: "a license without a usable id, or a url that is not https: rewriting it would change what it says" },
-  { file: "v3.1/localization-bad-origin.json", pointer: "/data/localizations/fr/meta/origin", reason: "a card or book locale with a field of the wrong kind (meta, hashes, greetings, name); repairing it would lose translation data" },
-  { file: "v3.1/localization-greetings-not-array.json", pointer: "/data/localizations/fr/alternate_greetings", reason: "a card or book locale with a field of the wrong kind (meta, hashes, greetings, name); repairing it would lose translation data" },
-  { file: "v3.1/localization-meta-missing-origin.json", pointer: "/data/localizations/fr/meta", reason: "a card or book locale with a field of the wrong kind (meta, hashes, greetings, name); repairing it would lose translation data" },
-  { file: "v3.1/localization-name-not-string.json", pointer: "/data/localizations/fr/name", reason: "a card or book locale with a field of the wrong kind (meta, hashes, greetings, name); repairing it would lose translation data" },
-  { file: "v3.1/narration-bad-person.json", pointer: "/data/narration/person", reason: "a narration or voice value outside its allowed list: the intended value cannot be known" },
-  { file: "v3.1/narration-bad-tense.json", pointer: "/data/narration/tense", reason: "a narration or voice value outside its allowed list: the intended value cannot be known" },
-  { file: "v3.1/user-pov-bad-gender.json", pointer: "/data/user_pov/genders/1", reason: "a user_pov value that is not an allowed gender or text: the intended value cannot be known" },
-  { file: "v3.1/user-pov-role-not-string.json", pointer: "/data/user_pov/role", reason: "a user_pov value that is not an allowed gender or text: the intended value cannot be known" },
   { file: "v4/appearance-not-string.json", pointer: "/data/appearance", reason: "a card field of the wrong type; the intended value cannot be known" },
   { file: "v4/asset-bad-lang.json", pointer: "/data/assets/0/lang", reason: "a language that is no tag even normalised (not en_US/EN-us form); no lossless form" },
   { file: "v4/asset-bad-rating.json", pointer: "/data/assets/0/rating", reason: "an asset's optional field of the wrong value (rating, license, variant_of): the right value cannot be known" },

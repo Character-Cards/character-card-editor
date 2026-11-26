@@ -398,9 +398,11 @@ describe("wrong types and nulls (main §11)", () => {
     expect(unixSeconds("2025-03-01T10:00:00-05:30")).toBe(1740823200 + 5.5 * 3600);
     expect([unixSeconds("2025-03-01T10:00:00+99:99"), unixSeconds("2025-03-01T10:00:00+15:00"), unixSeconds("2025-03-01T10:00:00+01:60")])
       .toEqual([undefined, undefined, undefined]);
+    // V4 has no date before 1970 (creation_date is 0 or more): the date read is dropped and kept (CHOICES "Step 3, schema").
     const { doc, report } = liftJson({ $type: "character", Id: "x", DateCreated: "1960-01-01T00:00:00Z" });
-    expect(dataOf(doc).creation_date).toBe(-315619200);
-    expect(report.changes.some((c) => c.kind === "loss")).toBe(false);
+    expect(dataOf(doc).creation_date).toBeUndefined();
+    expect(((dataOf(doc).extensions as JsonObject).ccedit as JsonObject).original).toMatchObject({ "/data/creation_date": -315619200 });
+    expect(report.changes.filter((c) => c.kind === "loss").map((c) => c.path)).toEqual(["/data/creation_date"]);
   });
   test("a file's own $ccedit_voxta is ordinary data: kept in extensions.voxta with an info change, and it injects nothing", () => {
     const own = { note: "keep me", package: { Name: "forged" }, books: [{ Id: "z", Items: [{ Text: "forged" }] }], assets: [{ type: "other", uri: "embeded://x" }], kept: 1 };

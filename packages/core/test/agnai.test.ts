@@ -484,8 +484,10 @@ describe("nothing lost (property)", () => {
       for (const [name, v] of Object.entries(raw)) {
         const reached = ((): boolean => {
           switch (name) {
-            case "name": return v === null || deepEqual(Object.hasOwn(raw, "comment") ? e.name : e.comment, v);
-            case "comment": return v === null || deepEqual(e.comment, v);
+            // A value V4 refuses is dropped and kept (CHOICES "Step 3, schema").
+            case "name": return v === null || deepEqual(Object.hasOwn(raw, "comment") ? e.name : e.comment, v) ||
+              deepEqual(kept[Object.hasOwn(raw, "comment") ? "/name" : "/comment"], v);
+            case "comment": return v === null || deepEqual(e.comment, v) || deepEqual(kept["/comment"], v);
             case "entry": return typeof v === "string" ? (e.content as string).endsWith(v) : v === null || deepEqual(kept["/content"], v);
             case "keywords": return v4("keys", v);
             case "weight": return v4("insertion_order", v);

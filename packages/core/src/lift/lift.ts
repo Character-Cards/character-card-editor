@@ -12,6 +12,7 @@ import { appendixDWith, keepTopLevel, readV4, v3AsV4 } from "./card.ts";
 import { tidyBrokenMacros, tidyDocMacros } from "../macro-tidy.ts";
 import { tidyOwnNamespaces } from "./namespace.ts";
 import { restoreKeptV4 } from "./kept-v4.ts";
+import { dropRefused } from "./schema-drops.ts";
 import { worldInfoAsV3 } from "./world-info.ts";
 import { agnaiCharacterAsV3, agnaiMemoryAsV2, agnaiTextgenAsV3 } from "./agnai.ts";
 import { risuLorebookAsV2 } from "./risu-lorebook.ts";
@@ -140,11 +141,12 @@ export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult 
   if (options.extras !== false && detected.kind === "card" && form !== "v4") {
     applyAppendixFCard(doc.data as JsonObject, rec);
   }
-  if (!fromV4) {
-    if (options.extras !== false) tidyBrokenMacros(doc, detected.kind, rec);
-    // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
-    restoreKeptV4(doc, detected.kind, rec);
-  }
+  if (!fromV4 && options.extras !== false) tidyBrokenMacros(doc, detected.kind, rec);
+  // packages/CHOICES.md, "Step 3, schema": what V4 refuses is dropped and kept, after every repair (schema-drops.ts).
+  // Before restoreKeptV4: what this editor kept of a V4 card it wrote as V3 goes back as that card had it.
+  dropRefused(doc, detected.kind, rec, options.extras !== false, !fromV4);
+  // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
+  if (!fromV4) restoreKeptV4(doc, detected.kind, rec);
   // The originals, keyed by their pointer from the source root (recorder.ts, keepOriginal).
   if (isObject(doc.data)) for (const [at, n] of found) keepOriginal(doc.data, at, keptText(n));
   noteUnsafeAssetUris(doc, rec);

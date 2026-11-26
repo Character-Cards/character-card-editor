@@ -5,7 +5,7 @@
 // the value under extensions.ccedit.original. The rows whose output differs with extras on check that output too:
 // valid V4, the original kept.
 import { describe, expect, test } from "vitest";
-import { appendixD, liftJson, validate, type Json, type JsonObject, type SpecLoss } from "../src/index.ts";
+import { appendixD, isObject, liftJson, validate, type Json, type JsonObject, type SpecLoss } from "../src/index.ts";
 import { Recorder } from "../src/recorder.ts";
 import { toV3, toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
@@ -218,11 +218,12 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
       [loss("/data/character_book/entries/1/extensions/delay", "§13.4 step 6", "kept")]);
   });
 
-  // [§ phase 15 T3] the reference now drops what V4 refuses (extras off); Task 3 takes `.fails` off these three.
-  test.fails("Step 7, a locale (the card's): a locale that is not an object is copied; with extras, left out and kept", () => {
+  // Phase 15 (CHOICES "Step 3, schema"): extras off, what V4 refuses is dropped and reported as the reference does.
+  test("Step 7, a locale (the card's): a locale that is not an object is dropped and reported; with extras, left out and kept", () => {
     const input = v31({ localizations: { locales: { fr: "x", de: null, es: { name: "B" } } } });
-    same(input, []);
+    const { ours } = same(input, [loss("/data/extensions/localizations/locales/fr", "§13.3")]);
     sameCard(input);
+    expect(originalOf(ours.doc.data as Json)["/data/extensions/localizations/locales/fr"]).toBe("x");
     const on = liftJson(structuredClone(input));
     expect(on.report.specLosses).toStrictEqual([]);
     expect(at(on.doc, "data", "localizations")).toStrictEqual({ es: { name: "B" } });
@@ -230,11 +231,12 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
     expect(schemaErrors(on.doc)).toStrictEqual([]);
   });
 
-  test.fails("3.1 keys of the wrong type: the card's own talkativeness is copied as it is; with extras, made valid and kept", () => {
+  test("3.1 keys of the wrong type: the card's own talkativeness V4 refuses is dropped and reported; with extras, made valid and kept", () => {
     for (const talk of ["0.5", "lots", 3, -1, {}, true] as Json[]) {
       const input = v3({ talkativeness: talk });
-      same(input, []);
+      const { ours } = same(input, [loss("/data/talkativeness", "§2.3")]);
       sameCard(input);
+      expect(originalOf(ours.doc.data as Json)["/data/talkativeness"], JSON.stringify(talk)).toStrictEqual(talk);
       const on = liftJson(structuredClone(input));
       expect(on.report.specLosses, JSON.stringify(talk)).toStrictEqual([]);
       expect(schemaErrors(on.doc), JSON.stringify(talk)).toStrictEqual([]);
@@ -246,11 +248,12 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
     sameCard(v31({ talkativeness: 3 }));
   });
 
-  test.fails("3.1 keys of the wrong type: the card's own depth_prompt is copied as it is; with extras, made valid and kept", () => {
+  test("3.1 keys of the wrong type: the card's own depth_prompt V4 refuses is dropped and reported; with extras, made valid and kept", () => {
     const cases: Json[] = ["x", { prompt: 5, depth: "x" }, { prompt: "p", depth: 2.5 }, { prompt: "p", depth: -3 }, { depth: 1 }];
     for (const dp of cases) {
       const input = v3({ depth_prompt: dp });
-      same(input, []);
+      // Only the last is valid once its prompt is filled (CHOICES "Required defaults").
+      same(input, isObject(dp) && dp.prompt === undefined ? [] : [loss("/data/depth_prompt", "§2.3")]);
       sameCard(input);
       const on = liftJson(structuredClone(input));
       expect(on.report.specLosses, JSON.stringify(dp)).toStrictEqual([]);
@@ -260,9 +263,10 @@ describe("CHOICES rows: reading, with their losses (phase 11 Task 3)", () => {
     expect(on("x")["/data/depth_prompt"]).toBe("x");
     expect(on({ prompt: 5, depth: "x" })).toMatchObject({ "/data/depth_prompt/prompt": 5, "/data/depth_prompt/depth": "x" });
     expect(on({ prompt: "p", depth: 2.5 })["/data/depth_prompt/depth"]).toBe(2.5);
-    // 3.1's extensions.depth_prompt: a prompt that is not text is copied without extras (as toV4 does).
+    // 3.1's extensions.depth_prompt: a prompt that is not text is refused without extras, so the depth prompt is dropped
+    // (as toV4 does), its depth reported first.
     const ext = v31({ depth_prompt: { prompt: 5, depth: "x" } });
-    same(ext, [loss("/data/extensions/depth_prompt/depth", "§13.3")]);
+    same(ext, [loss("/data/extensions/depth_prompt", "§13.3"), loss("/data/extensions/depth_prompt/depth", "§13.3")]);
     sameCard(ext);
     const extOn = liftJson(structuredClone(ext));
     expect(schemaErrors(extOn.doc)).toStrictEqual([]);

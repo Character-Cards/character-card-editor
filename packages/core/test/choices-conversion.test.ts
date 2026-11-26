@@ -89,16 +89,28 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
     expect(originalOf(entriesOf(s.doc)[0]!)).toMatchObject({ "/extensions/localizations/fr/secondary_keys": ["x"] });
   });
 
-  // [§ phase 15 T3] the reference now drops a locale V4 refuses; Task 3 takes `.fails` off.
-  test.fails("Step 7, a locale", () => {
+  test("Step 7, a locale", () => {
+    // Phase 15 (CHOICES "Step 3, schema"): a locale that is no object, or one whose content starts with `@@`, is a
+    // locale V4 refuses: dropped, reported and kept.
     const r = both(book(entry({ extensions: { localizations: {
       de: "bad", fr: null, it: { content: "@@depth 2\n\nText <BOT>", name: null, keys: ["a", null], n: { z: null } },
     } } })));
     expect(r.card).toStrictEqual(r.refCard);
     expect(r.losses).toStrictEqual(r.refLosses);
-    expect(at(entriesOf(r.card)[0]!, "localizations")).toStrictEqual({
-      de: "bad", it: { content: "@@depth 2\n\nText {{char}}", keys: ["a"], n: { z: null } },
+    expect(r.losses).toStrictEqual([
+      { pointer: "/data/character_book/entries/0/extensions/localizations/de", kind: "dropped", rule: "§13.4 step 7" },
+      { pointer: "/data/character_book/entries/0/extensions/localizations/it", kind: "dropped", rule: "§13.4 step 7" },
+    ]);
+    expect(at(entriesOf(r.card)[0]!, "localizations")).toStrictEqual({});
+    expect(originalOf(entriesOf(r.doc)[0]!)).toMatchObject({
+      "/extensions/localizations/de": "bad",
+      "/extensions/localizations/it": { content: "@@depth 2\n\nText <BOT>", name: null, keys: ["a", null], n: { z: null } },
     });
+    // A locale V4 takes: nulls are read as absent, unknown fields copied.
+    const ok = both(book(entry({ extensions: { localizations: { it: { content: "Text <BOT>", name: null, keys: ["a", null], n: { z: null } } } } })));
+    expect(ok.card).toStrictEqual(ok.refCard);
+    expect(ok.losses).toStrictEqual(ok.refLosses);
+    expect(at(entriesOf(ok.card)[0]!, "localizations")).toStrictEqual({ it: { content: "Text {{char}}", keys: ["a"], n: { z: null } } });
     // An empty map becomes an empty localizations.
     const e = both(book(entry({ extensions: { localizations: {} } })));
     expect(e.card).toStrictEqual(e.refCard);
@@ -220,8 +232,7 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
     expect(r.losses).toStrictEqual(r.refLosses);
   });
 
-  // [§ phase 15 T3] the reference now drops a tag V4 refuses; Task 3 takes `.fails` off.
-  test.fails("`creator_notes_multilingual`", () => {
+  test("`creator_notes_multilingual`", () => {
     for (const [data, note] of [
       [{ creator_notes_multilingual: { "bad tag!": "x", en: "E", DE: "D", fr: "  ", es: "", it: 5 } }, "keys as they are"],
       [{ language: "en-US", creator_notes: "old", creator_notes_multilingual: { EN: "E", de: "" } }, "the language subtag"],
@@ -231,11 +242,15 @@ describe("CHOICES rows: reading and conversion (phase 11 Task 1)", () => {
       expect(r.card, note).toStrictEqual(r.refCard);
       expect(r.losses, note).toStrictEqual(r.refLosses);
     }
+    // Phase 15 (CHOICES "Step 3, schema"): a key that is no language tag makes no locale, reported and kept.
+    const r = both(v3({ creator_notes_multilingual: { "bad tag!": "x", en: "E" } }));
+    expect(r.losses).toStrictEqual([{ pointer: "/data/creator_notes_multilingual/bad tag!", kind: "dropped", rule: "§13.2 step 4" }]);
+    expect(originalOf(at(r.doc, "data"))).toMatchObject({ "/data/creator_notes_multilingual/bad tag!": "x" });
   });
 });
 
 
-describe("extras on: CHOICES copies a value V4 doesn't allow; ccedit makes it valid and keeps it (fix round 1)", () => {
+describe("a value V4 doesn't allow: extras off, dropped as the reference drops it; extras on, repaired first (fix round 1, phase 15)", () => {
   const schemaErrors = (input: JsonObject, extras: boolean) => {
     const { doc, kind } = liftJson(structuredClone(input), { extras });
     return validate(doc, kind).filter((d) => d.rule === "schema").map((d) => d.path);
@@ -264,13 +279,13 @@ describe("extras on: CHOICES copies a value V4 doesn't allow; ccedit makes it va
       expect(originalOf(at(doc, "data"))).toMatchObject({ "/data/extensions/localizations/language": "not a tag" });
     }],
   ];
-  // [§ phase 15 T3] the reference now drops what V4 refuses (extras off); Task 3 takes `.fails` off.
-  test.fails.each(cases)("%s", (_, input, check) => {
-    // extras off: exactly the reference, and so a schema error.
+  test.each(cases)("%s", (_, input, check) => {
+    // extras off: exactly the reference, which drops and reports the value (CHOICES "Step 3, schema"): valid V4.
     const r = both(input);
     expect(r.card).toStrictEqual(r.refCard);
     expect(r.losses).toStrictEqual(r.refLosses);
-    expect(schemaErrors(input, false)).not.toStrictEqual([]);
+    expect(r.losses).not.toStrictEqual([]);
+    expect(schemaErrors(input, false)).toStrictEqual([]);
     // extras on (the default): valid, and the value kept.
     expect(schemaErrors(input, true)).toStrictEqual([]);
     check(liftJson(structuredClone(input)).doc);
