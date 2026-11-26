@@ -36,57 +36,90 @@ describe("the AICC fixtures (phase 13 §7)", () => {
 });
 
 // Every non-empty leaf of an AICC document reaches the card, extensions.aicc or extensions.ccedit.original (§7).
+// Every string, number and unknown key name is unique to its place in the document, so a hit can only come from it.
 describe("no AICC key is lost (property)", () => {
-  const word = fc.stringMatching(/^[xyzqj]{3,6}$/);
-  const words = fc.array(word, { maxLength: 2 });
-  const entry = fc.record({ id: fc.integer({ min: 0, max: 99 }), keys: fc.array(word, { minLength: 1, maxLength: 2 }), content: word,
-    position: fc.constantFrom("before_char", "after_char"), extra: fc.option(word, { nil: undefined }) })
-    .map((e) => ({ id: e.id, keys: e.keys, secondary_keys: [], content: e.content, comment: "", enabled: true, constant: false,
-      selective: false, insertion_order: 100, position: e.position, use_regex: false, extensions: {}, ...(e.extra ? { zzextra: e.extra } : {}) }));
-  const doc = fc.record({
-    name: word, desc: word, appearance: word, background: word, world: word, core: word, rules: words,
-    tone: word, verbosity: word, format: word, patterns: words, greetings: fc.array(word, { maxLength: 3 }),
-    examples: words, group: words, sys: word, post: word, depthText: word, depth: fc.integer({ min: 1, max: 9 }),
-    bookName: word, entries: fc.array(entry, { maxLength: 2 }), ui: word, creator: word, notes: word, version: word,
-    tags: words, unknown: fc.option(word, { nil: undefined }), topUnknown: fc.option(word, { nil: undefined }),
-  }).map((g): JsonObject => ({
-    spec: "aicc_card", spec_version: "1.0", id: `id-${g.name}`, aicc_id: `aid-${g.desc}`, aicc_version: { id: 3, number: 2 },
-    ...(g.topUnknown ? { zztop: g.topUnknown } : {}),
-    data: {
-      name: g.name, general_description: g.desc, appearance: g.appearance, background_history: g.background, world_setting_context: g.world,
-      personality: { core: g.core, behavior_rules: g.rules, speech_style: { tone: g.tone, verbosity: g.verbosity, format: g.format, patterns: g.patterns } },
-      dialogue: { greetings: g.greetings, dialogue_examples: g.examples, group_only_greetings: g.group },
-      prompts: { system_prompt: g.sys, post_history_instructions: g.post, depth_prompt: { text: g.depthText, depth: g.depth, role: "system" } },
-      world: { worldbook_name: g.bookName, worldbook_entries: g.entries },
-      metadata: { card_format: "AICC-Chat", char_ui_name: g.ui, creator: g.creator, notes: g.notes, version: g.version, tags: g.tags },
-      ...(g.unknown ? { zzunknown: g.unknown } : {}),
-    },
-  }));
+  const flags = fc.record({
+    desc: fc.boolean(), appearance: fc.boolean(), background: fc.boolean(), world: fc.boolean(), core: fc.boolean(),
+    tone: fc.boolean(), verbosity: fc.boolean(), format: fc.boolean(), sys: fc.boolean(), post: fc.boolean(), depthText: fc.boolean(),
+    bookName: fc.boolean(), ui: fc.boolean(), creator: fc.boolean(), notes: fc.boolean(), version: fc.boolean(),
+    rules: fc.nat(2), patterns: fc.nat(2), greetings: fc.nat(3), examples: fc.nat(2), group: fc.nat(2), tags: fc.nat(2), entries: fc.nat(2),
+    position: fc.array(fc.constantFrom("before_char", "after_char"), { minLength: 2, maxLength: 2 }),
+    topUnknown: fc.boolean(), dataUnknown: fc.boolean(), metaUnknown: fc.boolean(), entryUnknown: fc.boolean(),
+  });
 
-  /** Non-empty string/number/boolean leaves with their key paths. */
-  const leaves = (v: unknown, path = ""): [string, string | number | boolean][] => {
-    if (typeof v === "string") return v === "" ? [] : [[path, v]];
-    if (typeof v === "number" || typeof v === "boolean") return [[path, v]];
-    if (Array.isArray(v)) return v.flatMap((x, i) => leaves(x, `${path}/${i}`));
-    if (v && typeof v === "object") return Object.entries(v).flatMap(([k, x]) => leaves(x, `${path}/${k}`));
+  /** The document and the unknown keys it adds (key name, path under extensions.aicc, value). */
+  const build = (f: any) => {
+    let n = 0;
+    const tok = () => `t${++n}_${"xyzqj"[n % 5]}${"qjxzy"[n % 5]}`;
+    const num = () => 70000 + ++n;
+    const str = (on: boolean) => (on ? tok() : "");
+    const list = (k: number) => Array.from({ length: k }, tok);
+    const unknowns: { path: string[]; value: string }[] = [];
+    const unknown = (on: boolean, path: string[]): JsonObject => {
+      if (!on) return {};
+      const key = `zz${++n}`;
+      const value = tok();
+      unknowns.push({ path: [...path, key], value });
+      return { [key]: value };
+    };
+    const entries = Array.from({ length: f.entries }, (_, i) => ({
+      id: num(), keys: list(1), secondary_keys: [], content: tok(), comment: "", enabled: true, constant: false, selective: false,
+      insertion_order: num(), position: f.position[i], use_regex: false, extensions: {}, ...(i === 0 ? unknown(f.entryUnknown, ["data", "world", "worldbook_entries", "0"]) : {}),
+    }));
+    const doc: JsonObject = {
+      spec: "aicc_card", spec_version: "1.0", id: tok(), aicc_id: tok(), aicc_version: { id: num(), number: num() },
+      ...unknown(f.topUnknown, []),
+      data: {
+        name: tok(), general_description: str(f.desc), appearance: str(f.appearance), background_history: str(f.background), world_setting_context: str(f.world),
+        personality: { core: str(f.core), behavior_rules: list(f.rules), speech_style: { tone: str(f.tone), verbosity: str(f.verbosity), format: str(f.format), patterns: list(f.patterns) } },
+        dialogue: { greetings: list(f.greetings), dialogue_examples: list(f.examples), group_only_greetings: list(f.group) },
+        prompts: { system_prompt: str(f.sys), post_history_instructions: str(f.post), depth_prompt: { text: str(f.depthText), depth: num(), role: "system" } },
+        world: { worldbook_name: str(f.bookName), worldbook_entries: entries },
+        metadata: { card_format: "AICC-Chat", char_ui_name: str(f.ui), creator: str(f.creator), notes: str(f.notes), version: str(f.version), tags: list(f.tags),
+          ...unknown(f.metaUnknown, ["data", "metadata"]) },
+        ...unknown(f.dataUnknown, ["data"]),
+      },
+    };
+    return { doc, unknowns };
+  };
+
+  type Leaf = { path: string; key: string; value: string | number | boolean };
+  const leaves = (v: unknown, path = "", key = ""): Leaf[] => {
+    if (typeof v === "string") return v === "" ? [] : [{ path, key, value: v }];
+    if (typeof v === "number" || typeof v === "boolean") return [{ path, key, value: v }];
+    if (Array.isArray(v)) return v.flatMap((x, i) => leaves(x, `${path}/${i}`, key));
+    if (v && typeof v === "object") return Object.entries(v).flatMap(([k, x]) => leaves(x, `${path}/${k}`, k));
     return [];
   };
   const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings)
     : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  /** Is there an equal primitive under a key named `key` anywhere in `v`? */
+  const hasKeyed = (v: unknown, key: string, value: unknown): boolean =>
+    Array.isArray(v) ? v.some((x) => hasKeyed(x, key, value))
+      : v !== null && typeof v === "object" && Object.entries(v).some(([k, x]) => (k === key && x === value) || hasKeyed(x, key, value));
+  const at = (v: unknown, path: string[]): unknown => path.reduce<any>((o, k) => (o && typeof o === "object" ? o[k] : undefined), v);
+  /** Where an unknown key's value is kept under extensions.aicc: the key's own path, without the leading "data" being doubled. */
+  const kept = (out: JsonObject, aicc: unknown, path: string[]) =>
+    path[1] === "world" ? at(out, ["character_book", "entries", "0", path.at(-1)!]) : at(aicc, path); // an entry keeps its own unknown keys
 
   test("every non-empty leaf is in the card, extensions.aicc or the kept original", () => {
-    fc.assert(fc.property(doc, (input) => {
-      const out = liftJson(structuredClone(input)).doc.data as JsonObject;
-      const ext = out.extensions as JsonObject;
+    fc.assert(fc.property(flags, (f) => {
+      const { doc, unknowns } = build(f);
+      const out = liftJson(structuredClone(doc)).doc.data as JsonObject;
+      const ext = out.extensions as JsonObject | undefined;
+      if (!ext) throw new Error("lost: extensions is missing");
       const text = strings(out).join("\u0000");
-      const aicc = JSON.stringify(ext.aicc ?? null);
-      const original = JSON.stringify((ext.ccedit as JsonObject | undefined)?.original ?? null);
-      const lost = leaves(input).filter(([path, v]) => {
-        if (path === "/spec") return false; // the form's own tag: the card is labelled chara_card_v4 instead
-        if (typeof v === "string") return !text.includes(v);
-        return !aicc.includes(String(v)) && !original.includes(String(v)) && !JSON.stringify(out).includes(String(v));
-      });
-      expect(lost).toEqual([]);
+      const aicc = ext.aicc;
+      const original = (ext.ccedit as JsonObject | undefined)?.original;
+      const lost: string[] = [];
+      for (const { path, key, value } of leaves(doc)) {
+        if (path === "/spec") continue; // the form's own tag: the card is labelled chara_card_v4 instead
+        if (typeof value === "string") {
+          if (!text.includes(value)) lost.push(path);
+        } else if (value !== false && !hasKeyed(out, key, value) && !hasKeyed(original, key, value)) lost.push(path);
+      }
+      for (const u of unknowns) if (kept(out, aicc, u.path) !== u.value) lost.push(`unknown key ${u.path.join("/")}`);
+      if (lost.length) throw new Error(`lost: ${lost.join(", ")}`);
     }), { numRuns: 100 });
   });
 });

@@ -25,9 +25,10 @@ export function noOriginal(): JsonObject {
 
 export function originalEdited(): JsonObject {
   const { aicc } = withOriginal();
-  const d = aicc.data as any;
+  const d = aicc.data as JsonObject;
+  const dialogue = d.dialogue as JsonObject;
   d.general_description = "{{char}} keeps the lamp.";
-  d.dialogue.greetings = ["*The lamp turns.* You're late.", "Another night."];
+  dialogue.greetings = ["*The lamp turns.* You're late.", "Another night."];
   return aicc;
 }
 
