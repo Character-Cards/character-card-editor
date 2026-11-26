@@ -137,6 +137,14 @@ describe("Base64", () => {
     expect([...decodeBase64("QQ")!]).toStrictEqual([65]);
     expect([...decodeBase64("Q")!]).toStrictEqual([]);
   });
+  test("a long run of '=' that is not at the end is decoded in linear time", () => {
+    // `/=+$/` retries at every '=' of the run, so 1 MB of '=' followed by a letter took minutes (quadratic).
+    const hostile = "=".repeat(1_000_000) + "A";
+    const started = performance.now();
+    expect(decodeBase64(hostile)).toBeNull();
+    expect(decodeBase64("QUI" + "=".repeat(1_000_000))).toStrictEqual(new Uint8Array([65, 66]));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
   test("any other character makes the chunk unreadable", () => {
     for (const t of [`${b64.slice(0, 8)}*${b64.slice(8)}`, `${b64.slice(0, 8)}=${b64.slice(8)}`, b64.replaceAll("+", "-"), `${b64}é`]) {
       if (t === b64) continue;

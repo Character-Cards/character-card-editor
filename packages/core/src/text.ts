@@ -1,11 +1,23 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
+/** `line` without the spaces and tabs at its end. */
+function trimLineEnd(line: string): string {
+  let end = line.length;
+  while (end > 0) {
+    const c = line.charCodeAt(end - 1);
+    if (c !== 32 && c !== 9) break;
+    end--;
+  }
+  return end === line.length ? line : line.slice(0, end);
+}
+
 /** §6.5: NFC, line feeds only, spaces and tabs at line ends removed; first 16 hex chars of SHA-256. */
 export function fingerprint(text: unknown): string {
   let t = typeof text === "string" ? text : "";
   t = t.normalize("NFC").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  t = t.split("\n").map((line) => line.replace(/[ \t]+$/, "")).join("\n");
+  // Trailing spaces and tabs removed with a loop: `/[ \t]+$/` is quadratic on a long run that does not end the line.
+  t = t.split("\n").map(trimLineEnd).join("\n");
   return bytesToHex(sha256(new TextEncoder().encode(t))).slice(0, 16);
 }
 

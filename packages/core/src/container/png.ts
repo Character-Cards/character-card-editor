@@ -39,7 +39,12 @@ for (let i = 0; i < 64; i++) BASE64_VALUE[BASE64.charCodeAt(i)] = i;
  * the end; any other character outside the alphabet gives null. A length that is not a multiple of four is read for
  * the bits that make whole bytes. */
 export function decodeBase64(text: string): Uint8Array | null {
-  const clean = text.replace(/\s/g, "").replace(/=+$/, "");
+  const spaced = text.replace(/\s/g, "");
+  // Trailing `=` trimmed with a loop: `/=+$/` retries at every `=` of a run that is not at the end, which is
+  // quadratic (1 MB of `=` then a letter took minutes).
+  let end = spaced.length;
+  while (end > 0 && spaced.charCodeAt(end - 1) === 61) end--;
+  const clean = end === spaced.length ? spaced : spaced.slice(0, end);
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
   let bits = 0;
   let value = 0;
