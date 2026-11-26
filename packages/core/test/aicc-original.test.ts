@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyDecisions, decisionKey } from "../src/decisions.ts";
+import { detect } from "../src/detect.ts";
 import { liftJson, type LiftResult } from "../src/lift/lift.ts";
 import { entriesForCompare, examplesForCompare, notesForCompare } from "../src/lift/aicc-compare.ts";
 import { withOriginal } from "./helpers/aicc-docs.ts";
@@ -85,6 +86,65 @@ describe("AICC with an embedded original (phase 13 §4)", () => {
     const doc = structuredClone(r.doc);
     delete (doc.data as any).extensions.aicc;
     expect(doc).toEqual(liftJson(orig).doc);
+  });
+
+  test("a faithful 3.1 original with its own depth prompt raises no judgement", () => {
+    const { original: orig, aicc } = withOriginal();
+    const od = orig.data as any;
+    od.depth_prompt = { prompt: "Stay in character.", depth: 2, role: "system" };
+    od.extensions = { license: "CC0-1.0" };
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay in character.", depth: 2, role: "system" };
+    expect(detect(orig).form).toBe("v3+3.1");
+    const r = liftJson(aicc);
+    expect(differs(r)).toEqual([]);
+    const doc = structuredClone(r.doc);
+    delete (doc.data as any).extensions.aicc;
+    expect(doc).toEqual(liftJson(orig).doc);
+  });
+
+  test("an extensions.aicc the original carries is kept, with a loss", () => {
+    const { original: orig, aicc } = withOriginal();
+    (orig.data as any).extensions.aicc = { mine: true };
+    const r = liftJson(aicc);
+    expect(r.report.changes.filter((c) => c.path === "/data/extensions/aicc")).toMatchObject([{ step: "aicc", kind: "loss", before: { mine: true } }]);
+    expect((r.doc.data as any).extensions.ccedit.original["/extensions/aicc"]).toEqual({ mine: true });
+    expect(ext(r).imported_from).toEqual({ format: "chara_card_v3", source: "json" });
+  });
+
+  test("a spec_version that isn't 1.x is noted on this path too", () => {
+    const { aicc } = withOriginal();
+    aicc.spec_version = "2.0";
+    const r = liftJson(aicc);
+    expect(r.report.changes[0]!.message).toBe(BUILT);
+    expect(r.report.changes.filter((c) => c.message === 'AICC spec_version "2.0" isn\'t 1.x; read as 1.0.'))
+      .toMatchObject([{ step: "aicc", kind: "info" }]);
+  });
+
+  test("nickname alternatives apply to the V4 card", () => {
+    const { original: orig, aicc } = withOriginal();
+    (aicc.data as any).metadata.char_ui_name = "Wren";
+    let r = liftJson(aicc);
+    expect(differs(r).map((c) => c.path)).toEqual(["/data/nickname"]);
+    expect((r.doc.data as any).nickname).toBeUndefined();
+    expect(reject(r, "/data/nickname").nickname).toBe("Wren");
+    (aicc.data as any).metadata.char_ui_name = "";
+    (orig.data as any).nickname = "Wrenny";
+    r = liftJson(aicc);
+    expect((r.doc.data as any).nickname).toBe("Wrenny");
+    expect(reject(r, "/data/nickname")).not.toHaveProperty("nickname");
+  });
+
+  test("depth prompt alternatives apply to the V4 card", () => {
+    const { original: orig, aicc } = withOriginal();
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: 2, role: "system" };
+    let r = liftJson(aicc);
+    expect(differs(r).map((c) => c.path)).toEqual(["/data/depth_prompt"]);
+    expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual({ prompt: "Stay.", depth: 2, role: "system" });
+    (aicc.data as any).prompts.depth_prompt = { text: "", depth: 4, role: "system" };
+    (orig.data as any).extensions.depth_prompt = { prompt: "Mine.", depth: 4, role: "system" };
+    r = liftJson(aicc);
+    expect((r.doc.data as any).depth_prompt.prompt).toBe("Mine.");
+    expect(reject(r, "/data/depth_prompt")).not.toHaveProperty("depth_prompt");
   });
 
   describe.each([

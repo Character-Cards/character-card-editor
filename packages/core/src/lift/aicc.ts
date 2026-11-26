@@ -4,7 +4,7 @@ import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../jso
 import type { SourceForm } from "../model.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
-import { differingFields } from "./aicc-compare.ts";
+import { depthPromptOf, differingFields } from "./aicc-compare.ts";
 
 const SPEC = "phase 13 §3";
 const STEP = "aicc";
@@ -118,8 +118,11 @@ export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObje
   rec.add({ step: STEP, kind: "mechanical", path: "", before: undefined, after: undefined, specRef: SPEC_ORIGINAL,
     message: "Read as an AICC card; built from the V2/V3 card it embeds" });
   const read = clone(original);
-  // AICC's reading, its changes discarded: only its values are compared and offered.
-  const theirs = readAicc(json, new Recorder());
+  // AICC's reading, its changes discarded (only its values are compared and offered), except the version note,
+  // which holds whichever path reads the document (§5).
+  const scratch = new Recorder();
+  const theirs = readAicc(json, scratch);
+  for (const { id: _, ...c } of scratch.changes) if (c.step === STEP && c.message.startsWith("AICC spec_version ")) rec.add(c);
   const ours = dictOf(read.data);
   const copy = dictOf(theirs.data);
   const { fields, book } = differingFields(read, theirs);
@@ -136,7 +139,13 @@ export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObje
   if (!isObject(read.data)) read.data = {};
   const data = read.data as JsonObject;
   if (!isObject(data.extensions)) data.extensions = {};
-  own(data.extensions as JsonObject, "aicc", doc);
+  const exts = data.extensions as JsonObject;
+  if (Object.hasOwn(exts, "aicc")) {
+    keepOriginal(data, "/extensions/aicc", clone(exts.aicc!));
+    rec.add({ step: STEP, kind: "loss", path: "/data/extensions/aicc", before: clone(exts.aicc!), after: undefined, specRef: SPEC_ORIGINAL,
+      message: "The original card's own extensions.aicc was replaced by the AICC document; it is kept in extensions.ccedit.original." });
+  }
+  own(exts, "aicc", doc);
   return { read, form };
 }
 
@@ -153,8 +162,8 @@ function differs(rec: Recorder, field: string, ours: JsonObject, copy: JsonObjec
     before = ours.first_mes;
     apply = [{ op: "add", path, value: clone(copy.first_mes ?? "") }, { op: "add", path: "/data/alternate_greetings", value: clone(copy.alternate_greetings ?? []) }];
   } else if (field === "depth_prompt") {
-    before = dictOf(ours.extensions).depth_prompt;
-    const theirs = dictOf(copy.extensions).depth_prompt;
+    before = depthPromptOf(ours);
+    const theirs = depthPromptOf(copy);
     apply = [setOrRemove(path, theirs === undefined ? undefined : clone(theirs))];
   } else if (OPTIONAL.has(field)) {
     apply = [setOrRemove(path, text(copy[field]))];

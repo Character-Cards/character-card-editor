@@ -32,9 +32,12 @@ export function entriesForCompare(entries: readonly unknown[]): { keys: string[]
 /** The greetings as one list, empties dropped. */
 const greetings = (d: JsonObject): string[] => [trimmed(d.first_mes), ...texts(d.alternate_greetings)].filter((g) => g !== "");
 
+/** A card's depth prompt: its own `depth_prompt` field (3.1), else the one in extensions. */
+export const depthPromptOf = (d: JsonObject): Json | undefined => d.depth_prompt ?? dictOf(d.extensions).depth_prompt;
+
 /** The depth prompt's text, and its depth and role only when the text is non-empty. */
 function depthPrompt(d: JsonObject): Json {
-  const dp = dictOf(dictOf(d.extensions).depth_prompt);
+  const dp = dictOf(depthPromptOf(d));
   const prompt = trimmed(dp.prompt);
   return prompt === "" ? "" : { prompt, depth: dp.depth ?? null, role: dp.role ?? null };
 }
