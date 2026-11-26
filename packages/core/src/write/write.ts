@@ -8,6 +8,7 @@ import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
+import { hasNonFinite } from "../finite.ts";
 import { tidyDocMacros } from "../macro-tidy.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
@@ -142,6 +143,12 @@ function checkAssetUris(doc: JsonObject): void {
   }
 }
 
+/** packages/CHOICES.md, "Writing, numbers": JSON.stringify would write `null` for a number that is not finite, a file
+ * that no longer says what the card said; every writer refuses it, for every target, and nothing is written. */
+function checkNumbers(doc: JsonObject): void {
+  if (hasNonFinite(doc)) throw new WriteError("not-finite", "cannot write a number that is not finite");
+}
+
 function archivePath(uri: string, keys: Map<string, string>): string {
   const path = uri.slice(EMBEDDED.length);
   const why = unsafeAssetPath(path);
@@ -183,6 +190,7 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
 function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
+  checkNumbers(source);
   const doc = clone(source);
   checkAssetUris(doc);
   if (options.provenance) withProvenance(doc, options.provenance);

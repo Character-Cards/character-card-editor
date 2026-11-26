@@ -20,8 +20,12 @@ export function atDepthLines(ext: JsonObject): string[] {
   const depth = typeof d === "number" && Number.isFinite(d) ? Math.max(0, Math.floor(d)) : 4;
   const r = ext.role;
   const role = r === undefined || r === null ? "system" : typeof r === "number" && Number.isInteger(r) ? ROLES[r] : undefined;
-  return [`@@depth ${depth}`, ...(role === undefined ? [] : [`@@role ${role}`])];
+  return [`@@depth ${wholeText(depth)}`, ...(role === undefined ? [] : [`@@role ${role}`])];
 }
+
+/** A whole number as decimal digits, as §9.1 wants a decorator's number: String(n) writes 1e+21 from 10^21 up, which
+ * is no whole number to a V4 reader (the reference's wholeText). */
+export const wholeText = (n: number): string => (Math.abs(n) < 1e21 ? String(n) : BigInt(n).toString());
 
 /** §13.4 step 6: `@@probability N` when `useProbability` is true and `probability` a whole number below 100 (one
  * below 0 gives 0). */
@@ -59,7 +63,7 @@ export const ST_SETTINGS: readonly StSetting[] = [
   { names: ["match_full_word", "match_partial_word"], keys: ["match_whole_words"], lines: wordMatchLines },
   { names: ["activate_only_after"], keys: ["delay"], lines: (ext) => {
     const d = wholeNumber(ext.delay);
-    return d !== undefined && d > 0 ? [`@@activate_only_after ${d}`] : [];
+    return d !== undefined && d > 0 ? [`@@activate_only_after ${wholeText(d)}`] : [];
   } },
 ];
 

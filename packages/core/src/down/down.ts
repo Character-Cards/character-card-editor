@@ -2,7 +2,8 @@ import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { Recorder, ownNamespace } from "../recorder.ts";
+import { Recorder, keepOriginal, ownNamespace } from "../recorder.ts";
+import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
 import { WriteError } from "../errors.ts";
 import { MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
@@ -391,8 +392,35 @@ class Down {
 
   /** extensions.ccedit.v4 on the holder: only what this conversion kept. */
   place(holder: JsonObject): void {
+    for (const [at, n] of this.notFinite) keepOriginal(holder, at, keptText(n));
     if (!Object.keys(this.kept).length) return;
     ownNamespace(holder).v4 = this.kept;
+  }
+
+  /** The numbers that are not finite read as absent, with their V4 pointers: in keep mode their text goes under
+   * extensions.ccedit.original (JSON can hold no NaN, and ccedit.v4 would put the text back in the number's place). */
+  readonly notFinite: [string, number][] = [];
+
+  /** packages/CHOICES.md, "Conversion, numbers" (V3X step 1): each number that is not finite is read as absent, as
+   * `null` is, and reported dropped at its own pointer; more than 1,000 refuse the card (WriteError). The document
+   * passed in is not changed. */
+  finite(doc: JsonObject, spec: boolean): JsonObject {
+    const found: [string, number][] = [];
+    const read = finiteCopy(doc, (at, n) => found.push([at, n]));
+    if (read === undefined) throw new WriteError("not-finite", `The card can't be exported to V3: ${TOO_MANY_NON_FINITE}.`);
+    for (const [at, n] of found) {
+      if (spec) this.rec.specLoss(at, "dropped", rule(1));
+      const text = keptText(n);
+      if (this.mode === "keep") {
+        this.notFinite.push([at, n]);
+        this.rec.add({ step: "down.not-finite", kind: "info", path: at, before: text, after: null, specRef: "§2.3",
+          message: `A number that is not finite (${text}) has no JSON form and was read as absent; it is kept in extensions.ccedit.original as the text ${JSON.stringify(text)}.` });
+      } else {
+        this.rec.add({ step: "down.not-finite", kind: "loss", path: at, before: text, after: null, specRef: "§2.3",
+          message: `A number that is not finite (${text}) has no JSON form and was read as absent.` });
+      }
+    }
+    return read;
   }
 }
 
@@ -700,8 +728,10 @@ function check(doc: JsonObject): JsonObject {
   return doc.data as JsonObject;
 }
 
-function card(doc: JsonObject, down: Down): JsonObject {
-  const src = check(doc);
+function card(input: JsonObject, down: Down): JsonObject {
+  check(input);
+  const doc = down.finite(input, true);
+  const src = doc.data as JsonObject;
   const data: JsonObject = {};
   frame(doc, src, data, down);
   const tags = copied(src, data, down);
@@ -845,7 +875,8 @@ function setDefaultVariables(down: Down, ext: JsonObject, had: Json | undefined,
     message: `${lines} variable${lines === 1 ? " was" : "s were"} written as RisuAI's defaultVariables${typeof had === "string" ? `, replacing what it held${dropped.length ? ` (lines for ${dropped.join(", ")} are gone: the card's variables don't have them)` : ""}` : ""}.` });
 }
 
-function lorebook(doc: JsonObject, down: Down): JsonObject {
+function lorebook(input: JsonObject, down: Down): JsonObject {
+  const doc = down.finite(input, false);
   const data = clone(dictOf(doc.data));
   down.priorKept((data.extensions = dictOf(data.extensions)));
   down.plainBook(data, "/data");

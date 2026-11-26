@@ -16,7 +16,6 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
  * `test.fails` keeps the list strict: an entry that starts to pass fails. (Phase 11 Task 3 fixed the last ones.) */
 const KNOWN_FAILURES = new Set<string>([
   // Phase 15 Task 0 (character-card-specs 0435b11).
-  "numbers-not-finite", "numbers-not-finite: losses", // [§ phase 15 T2]
   "schema-drops-locales", "schema-drops-locales: losses", "v31-schema-drops", "v31-schema-drops: losses", // [§ phase 15 T3]
 ]);
 const known = (name: string) => (KNOWN_FAILURES.has(name) ? test.fails : test);

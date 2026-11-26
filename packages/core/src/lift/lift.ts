@@ -1,6 +1,8 @@
 import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
-import { Recorder } from "../recorder.ts";
+import { keepOriginal, Recorder } from "../recorder.ts";
+import { ReadError } from "../errors.ts";
+import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
 import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
@@ -87,10 +89,26 @@ function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
   });
 }
 
+/** packages/CHOICES.md, "Conversion, numbers": each number that is not finite (NaN, an infinity; JSON `1e400`) is
+ * read as absent, as `null` is, and reported dropped at its own pointer by §2.3; an array keeps its places. More
+ * than 1,000 refuse the input (ReadError). The pointers point into the input. */
+function readFinite(json: unknown, rec: Recorder): { json: unknown; found: [string, number][] } {
+  const found: [string, number][] = [];
+  const read = finiteCopy(json, (at, n) => found.push([at, n]));
+  if (read === undefined) throw new ReadError("bad-json", `The file's JSON holds ${TOO_MANY_NON_FINITE}, so it was not read.`);
+  for (const [at, n] of found) {
+    rec.specLoss(at, "dropped", "§2.3");
+    rec.add({ step: "lift.not-finite", kind: "loss", path: at, before: keptText(n), after: null, specRef: "§2.3",
+      message: `A number that is not finite (${keptText(n)}) has no JSON form and was read as absent; it is kept in extensions.ccedit.original as the text ${JSON.stringify(keptText(n))}.` });
+  }
+  return { json: read, found };
+}
+
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
-export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
-  const detected = detect(json);
+export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult {
   const rec = new Recorder();
+  const { json, found } = readFinite(input, rec);
+  const detected = detect(json);
   // Another application's file is first read as the shape that application exports; the steps below take it from
   // there, as the form `form` (the report keeps the detected form).
   const { read, form } = hasFirstStep(detected.form)
@@ -127,6 +145,8 @@ export function liftJson(json: unknown, options: LiftOptions = {}): LiftResult {
     // Last, so kept scripts go back between the ones Appendix F read from SillyTavern's form.
     restoreKeptV4(doc, detected.kind, rec);
   }
+  // The originals, keyed by their pointer from the source root (recorder.ts, keepOriginal).
+  if (isObject(doc.data)) for (const [at, n] of found) keepOriginal(doc.data, at, keptText(n));
   noteUnsafeAssetUris(doc, rec);
   return { kind: detected.kind, doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes,
     // The steps' pointers point into what the first step made, not into another application's file.
