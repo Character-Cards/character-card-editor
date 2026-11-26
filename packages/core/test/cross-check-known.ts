@@ -11,8 +11,6 @@ export const REASON_TAGS = [
   ...["extras", "valid output", "V4 repair", "ccedit-only format", "one entry point", "CHARX write paths", "V4 PNG", "x-risu-asset"].map((t) => `[§1.2 ${t}] `),
   // Phase 12: a difference of the export aspect from the reference's V3 export, named by its V3X step.
   "[§ export] ",
-  // Phase 15: a difference at the reference's head (0435b11), named by the task that aligns it.
-  ...["T1", "T2", "T3", "T4", "T?"].map((t) => `[§ phase 15 ${t}] `),
 ];
 export interface Known { input: string; aspect: Aspect; row: string; reason: string; pointer: string | string[] }
 

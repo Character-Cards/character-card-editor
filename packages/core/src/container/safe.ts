@@ -64,7 +64,7 @@ const refuseRepeat: OnRepeat = (name) => {
  * declared size, which makes the archive unreadable (`onError`), as do central records whose local entries overlap
  * (each entry is read at most once) and a ZIP64 size or offset read from past the end of the file.
  */
-export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat): Map<string, Uint8Array> {
+export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat, cap?: MemberCap): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
   try {
     const e = endRecordOffset(bytes);
@@ -130,6 +130,11 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     const byPlace = records.toSorted((a, b) => a.local - b.local);
     for (let i = 1; i < byPlace.length; i++) if (byPlace[i]!.local < byPlace[i - 1]!.end) throw onError();
     for (const { name, method, size, start, end } of records) {
+      if (cap !== undefined && cap.names.has(name) && size > cap.max) {
+        // Declared over the cap: never inflated (a stream that expands past its declared size is refused anyway).
+        cap.over.set(name, size);
+        continue;
+      }
       const data = bytes.subarray(start, end);
       const content = method === 0 ? data.slice() : inflateBounded(data, size, onError);
       if (name.endsWith("/")) continue;
@@ -143,6 +148,10 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
   }
   return files;
 }
+
+/** A member cap for unzipMembers: each of `names` whose declared size passes `max` is not inflated and not returned;
+ * its declared size is put in `over` instead. */
+export interface MemberCap { names: ReadonlySet<string>; max: number; over: Map<string, number> }
 
 /** A central record, read before anything is inflated: `local` is where its local header starts, `start` and `end`
  * where its data does. */

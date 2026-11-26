@@ -81,8 +81,21 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 - **One entry point.** ccedit reads an app file the reference hands to an app reader (a SillyTavern World Info file)
   directly. A World Info file that also has a top-level `name` and no `spec` is a lorebook here; the reference's core
   `read` takes it for a V1 card.
-- **CHARX write path checks.** When writing, ccedit refuses an asset path with `..`, `\`, an empty segment or the
-  names `card.json` / `card_v4.json` at the root (names fold A to Z only). Reading is unaffected.
+- **Unsafe asset paths** (phase 15, as the reference): a path with `..`, `\`, an empty segment, a leading `/`, a drive
+  letter, a control character, or the names `card.json` / `card_v4.json` at the root (names fold A to Z only), or two
+  paths that are one file up to case and form, is refused by every writer (CHARX, PNG chunks, folder). Reading keeps
+  the asset and adds a note naming it; an export skips it. A V4 card's asset uris are checked the same way.
+- **Values the V4 schema refuses are dropped** (phase 15). On a converted card (V1, V2, V3, apps) with extras off, ccedit
+  drops a value V4 would refuse, as the reference's `toV4` does, and the loss report names it; the original is kept.
+  With extras on the repair (above) comes first, so only what has no lossless repair is dropped. A V4 input is read as
+  it is, not passed through this step.
+- **Numbers that are not finite** (phase 15): NaN and the infinities in input are read as absent and reported, more than
+  1,000 of them refuse the input, `validate` reports an error at each pointer, and the writers refuse with
+  `WriteError` "not-finite".
+- **Reading limits** (phase 15): JSON text over 8 MiB is refused ("too-large"); a PNG card chunk or CHARX card file over
+  it is read as one that does not parse, so another keyword or card file is used. A CHARX card file declared over the
+  cap is never inflated. Only the first tEXt chunk of a card keyword is read, and the second is reported. `validate`
+  lists every schema error for a card of up to 20,000 values, and past that the first and a note.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.

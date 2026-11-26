@@ -4,7 +4,7 @@ import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkDepth, endRecordOffset, unzipMembers, type OnRepeat } from "./safe.ts";
+import { checkDepth, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -229,12 +229,14 @@ export { unzipMembers };
 
 /** A CHARX's members, a path given twice keeping its first place and the last bytes (packages/CHOICES.md, "CHARX,
  * entries"); each repeat is reported in `notes`. */
-function charxMembers(bytes: Uint8Array, maxExpanded: number): { members: Map<string, Uint8Array>; repeats: { name: string; same: boolean }[] } {
+function charxMembers(bytes: Uint8Array, maxExpanded: number): { members: Map<string, Uint8Array>; repeats: { name: string; same: boolean }[]; over: Map<string, number> } {
   const repeats: { name: string; same: boolean }[] = [];
   const onRepeat: OnRepeat = (name, same) => {
     repeats.push({ name, same });
   };
-  return { members: unzipMembers(bytes, maxExpanded, undefined, onRepeat), repeats };
+  // A card file whose declared size is over the cap is never inflated (packages/CHOICES.md, "CHARX, size limit").
+  const cap: MemberCap = { names: new Set(["card_v4.json", "card.json"]), max: MAX_CARD_BYTES, over: new Map() };
+  return { members: unzipMembers(bytes, maxExpanded, undefined, onRepeat, cap), repeats, over: cap.over };
 }
 
 const repeatNote = ({ name, same }: { name: string; same: boolean }): UnpackNote => same
@@ -242,20 +244,21 @@ const repeatNote = ({ name, same }: { name: string; same: boolean }): UnpackNote
   : { kind: "loss", message: `The archive holds more than one file named ${JSON.stringify(name)}; a reader uses the last, so the earlier one was left out.` };
 
 function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
-  const { members, repeats } = charxMembers(bytes, maxExpanded);
-  return charxOf(members, repeats.map(repeatNote));
+  const { members, repeats, over } = charxMembers(bytes, maxExpanded);
+  return charxOf(members, repeats.map(repeatNote), over);
 }
 
-function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] = []): Unpacked {
+function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] = [], over: ReadonlyMap<string, number> = new Map()): Unpacked {
   const files = Object.fromEntries(members);
   const payloads: Payload[] = [];
   for (const path of ["card_v4.json", "card.json"] as const) {
-    const data = members.get(path);
-    if (!data) continue;
-    if (data.length > MAX_CARD_BYTES) {
-      payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} holds ${overCap(data.length)}` });
+    const big = over.get(path);
+    if (big !== undefined) {
+      payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} holds ${overCap(big)}` });
       continue;
     }
+    const data = members.get(path);
+    if (!data) continue;
     try {
       payloads.push({ location: { kind: "charx-file", path }, ...parseJsonBytes(data) });
     } catch (e) {
@@ -323,14 +326,14 @@ export interface UnpackedItem extends Unpacked {
 /** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
 export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
   if (isArchive(bytes)) {
-    const { members, repeats } = charxMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
+    const { members, repeats, over } = charxMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
     if (isVoxtaPackage(members)) {
       // A Voxta package is ccedit's own reading, not a CHARX: a repeated member name is refused there, as before.
       const repeat = repeats[0];
       if (repeat) throw new ReadError("bad-zip", `The archive has more than one member named "${repeat.name}", which can't be read without losing a file.`);
       return voxtaUnpacked(members);
     }
-    return [{ ...charxOf(members, repeats.map(repeatNote)), item: null }];
+    return [{ ...charxOf(members, repeats.map(repeatNote), over), item: null }];
   }
   return [{ ...unpack(bytes, options), item: null }];
 }

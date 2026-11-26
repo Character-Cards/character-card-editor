@@ -626,6 +626,15 @@ design.*
     unknown tags, a license without an id, non-numeric dates and the rest. `lossless-corpus.test.ts` pins which
     `fixtures/spec/invalid` files are still invalid, with the reason each has no lossless repair.
 
+15. **Alignment with the reference's head.** (Phase 15, `2026-11-26-ccedit-phase15-design.md`.) ccedit follows
+    character-card-specs at `0435b11`: every writer refuses an unsafe asset path (`..`, `\`, an empty segment, a
+    reserved name, two paths that are one file) and reading notes it; numbers that are not finite are read as absent
+    and reported (more than 1,000 refuse the input), `validate` errors at each, and the writers throw `not-finite`;
+    a converted card drops each value V4 refuses and reports it (extras on: the lossless repair first; a V4 input is
+    read as it is); JSON over 8 MiB is refused, a CHARX card file declared over it is never inflated, only the first
+    tEXt chunk of a card keyword is read, and `validate` stops listing errors past 20,000 values. The cross-check's
+    known lists hold only phase 11 §1.2 exceptions.
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

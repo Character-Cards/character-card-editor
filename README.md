@@ -204,6 +204,10 @@ converter version), unless you pass `--no-provenance`.
   at all. Keep the originals for them.
 - **Most real SillyTavern regex scripts stay unconverted.** A script with `runOnEdit: true` has no V4 equivalent
   (Appendix F.3 of the spec) and is left as it is, and most real SillyTavern scripts have it set.
+- **What ccedit refuses.** Writing a card is refused when an asset path is unsafe (`..`, a backslash, an empty segment,
+  a leading `/`, a drive letter, `card.json` at the root, or two paths that are one file); the asset is kept on
+  reading, with a note, until you rename or remove it. A number that is not finite (NaN, infinity) is read as absent
+  and reported, and writing one is refused. Card JSON over 8 MiB is not read.
 - What ccedit does beyond the spec's conversion rules (the extras, `extensions.ccedit`, stricter parsing) is listed in
   `docs/BEYOND-SPEC.md`.
 

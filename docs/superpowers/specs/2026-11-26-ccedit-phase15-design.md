@@ -60,3 +60,12 @@ phase 15 entry; README notes the user-visible refusals (unsafe asset paths on wr
 ## 5. Open questions
 
 None blocking. If the reference changes again before the tasks start, the head at that time is used.
+
+## 6. Plan rulings
+
+Controller rulings made while the plan ran:
+
+1. Task 0 copied 0435b11 (specs session confirmed clean and dist rebuilt).
+2. The 10 test.fails in choices-conversion/choices-losses were rewritten to the drop behaviour by Task 3.
+3. Task 2's timing test uses the reference's b2a980f shape (1,000,000 leaves, ~2 MB) instead of the plan's impossible "2 KB".
+4. A V4 input is read as it is, not passed through the schema drop pass; "every lifted fixture schema-valid" applies to converted cards.

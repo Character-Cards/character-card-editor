@@ -2,7 +2,7 @@ import type { Diagnostic } from "../model.ts";
 import type { ValidationError, Validator } from "./ajv-runtime.ts";
 import { cardSchema } from "./schemas.generated.ts";
 import { card, lorebook } from "./validators.generated.ts";
-import { V4_PARTS } from "./v4-parts.generated.ts";
+import { lorebookFile, V4_PARTS } from "./v4-parts.generated.ts";
 
 const VALIDATORS: Record<"card" | "lorebook", Validator> = { card, lorebook };
 
@@ -12,11 +12,35 @@ function message(e: ValidationError): string {
   return `${where} ${e.message ?? "is not valid"}${allowed ? `: ${allowed.join(", ")}` : ""}`;
 }
 
-/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-specs.mjs). */
+/** A document with more values than this gets the first schema error and a note, not every error (packages/CHOICES.md,
+ * "Validation errors": collecting every error of a large hostile card costs the number of errors squared). */
+export const FULL_ERRORS_MAX_VALUES = 20_000;
+
+/** Whether a value holds more than `max` objects, arrays and scalars in all. Iterative; stops at `max`. */
+function moreValuesThan(v: unknown, max: number): boolean {
+  let n = 0;
+  const stack: unknown[] = [v];
+  while (stack.length > 0) {
+    const x = stack.pop();
+    if (++n > max) return true;
+    if (Array.isArray(x)) for (const y of x) stack.push(y);
+    else if (typeof x === "object" && x !== null) for (const k of Object.keys(x)) stack.push((x as Record<string, unknown>)[k]);
+  }
+  return false;
+}
+
+/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-specs.mjs). A valid
+ * document costs one pass; an invalid one gets every error when it holds at most FULL_ERRORS_MAX_VALUES values, past
+ * that the first error and a note. */
 export function schemaDiagnostics(doc: unknown, kind: "card" | "lorebook"): Diagnostic[] {
-  const validate = VALIDATORS[kind];
-  if (validate(doc)) return [];
-  return (validate.errors ?? []).map((e) => ({ rule: "schema", severity: "error", path: e.instancePath || "/", message: message(e), specRef: "App. C" }));
+  const fast = kind === "card" ? V4_PARTS["#"]! : lorebookFile;
+  if (fast(doc)) return [];
+  const big = moreValuesThan(doc, FULL_ERRORS_MAX_VALUES);
+  const validate = big ? fast : VALIDATORS[kind];
+  if (!big) validate(doc);
+  const errors: Diagnostic[] = (validate.errors ?? []).map((e) => ({ rule: "schema", severity: "error", path: e.instancePath || "/", message: message(e), specRef: "App. C" }));
+  if (big) errors.push({ rule: "schema", severity: "error", path: "/", message: `more errors are not listed: the card holds more than ${FULL_ERRORS_MAX_VALUES} values`, specRef: "App. C" });
+  return errors;
 }
 
 /**
