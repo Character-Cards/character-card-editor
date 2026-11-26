@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { STATIC_ORIGIN, type BuildOptions } from "./apps/web/e2e/fixtures.ts";
+import { STATIC_ORIGIN, STATIC_PORT, type BuildOptions } from "./apps/web/e2e/fixtures.ts";
 
 /** Every test runs four times: Chromium and Firefox, against the static folder (served by `vite preview`) and against
  * the offline ccedit.html (opened from file://). Build both first: `pnpm e2e` does. */
@@ -10,7 +10,8 @@ export default defineConfig<BuildOptions>({
   reporter: [["list"]],
   use: { trace: "retain-on-failure" },
   webServer: {
-    command: "pnpm --filter @ccedit/web run preview",
+    // The same preview as `pnpm --filter @ccedit/web run preview`, on STATIC_PORT (CCEDIT_E2E_PORT, default 4173).
+    command: `pnpm --filter @ccedit/web exec vite preview --host 127.0.0.1 --port ${STATIC_PORT} --strictPort`,
     url: `${STATIC_ORIGIN}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

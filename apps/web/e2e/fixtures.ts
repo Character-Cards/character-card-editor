@@ -6,8 +6,11 @@ import { guardNetwork } from "./net-guard.ts";
 export type Build = "static" | "offline";
 export interface BuildOptions { build: Build }
 
-/** Where `vite preview` serves apps/web/dist (see apps/web/vite.config.ts). */
-export const STATIC_ORIGIN = "http://127.0.0.1:4173";
+/** The port `vite preview` serves apps/web/dist on for the e2e run: 4173 (apps/web/vite.config.ts), or
+ * `CCEDIT_E2E_PORT` so a release check can run while another preview holds 4173. */
+export const STATIC_PORT = Number(process.env["CCEDIT_E2E_PORT"] ?? 4173);
+/** Where `vite preview` serves apps/web/dist during the e2e run. */
+export const STATIC_ORIGIN = `http://127.0.0.1:${STATIC_PORT}`;
 export const OFFLINE_FILE = fileURLToPath(new URL("../dist-offline/ccedit.html", import.meta.url));
 export const OFFLINE_URL = pathToFileURL(OFFLINE_FILE).href;
 

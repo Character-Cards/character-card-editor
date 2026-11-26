@@ -584,7 +584,8 @@ tools/                         vendor-specs.mjs
   `fixtures/golden/README.md`).
 
 Checks: `pnpm build`, `pnpm typecheck`, `pnpm test`; for the editor, `pnpm release-check` (both web builds and the
-Playwright suite too).
+Playwright suite too). The Playwright run serves the app on port 4173; set `CCEDIT_E2E_PORT` to use another port when
+4173 is taken, for example by a `pnpm --filter @ccedit/web run preview` you are using.
 
 Test temp folders go under the repo's git-ignored `.tmp/`, on disk rather than in a RAM-backed `/tmp`; set
 `CCEDIT_TMPDIR` to use another folder. Each test removes its own, and `pnpm test` fails if one is left behind.
