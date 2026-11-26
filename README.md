@@ -363,7 +363,8 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   (cards already imported stay), and it ends with a summary such as "Imported 271 cards; 30 already in the
   workspace; 11 failed; 41 other files skipped". Duplicates and pictures that hold no card (artwork, or SillyTavern's
   expression sprites in `characters/<name>/`) are counted there, not listed one by one ("28 pictures with no card
-  skipped"); every other failure is listed. When the cards may not fit in the browser's storage it asks first.
+  skipped"); card-less pictures are also listed once per folder ("characters/Seraphina: 28 pictures with no card,
+  skipped"), and every other failure is listed. When the cards may not fit in the browser's storage it asks first.
   A second drop while an import runs is ignored ("An import is already running"). If the tab loses the edit lock it
   stops with "Stopped: this tab became read-only after N of M files."
 - Picking or dropping three or more loose files with **Import** works the same way (storage check, 20 at a time,

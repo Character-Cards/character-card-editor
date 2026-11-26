@@ -7,7 +7,7 @@ import { dropEntries, readDropped, type FolderFailure, type FolderFile } from ".
 import { FOLDER_BATCH, folderSummary, pickFolderFiles } from "./folder.ts";
 
 /** `fileName` names the file; for an item of a multi-item file (phase 7 §2.4) it is "‹file› (‹item›)". */
-interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder" | "info"; fileName: string; text: string; existing?: CardId }
+interface Notice { key: string; kind: "failed" | "duplicate" | "card-folder" | "pictures" | "info"; fileName: string; text: string; existing?: CardId }
 interface Ask { need: number; free: number; answer: (go: boolean) => void }
 
 const isEditable = (t: EventTarget | null): boolean =>
@@ -74,9 +74,9 @@ export function ImportZone() {
     failed.map((f) => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason }));
 
   /** One importFiles call; its failures and duplicates become notices. A `bulk` import (a folder, or three or more
-   * files) only counts its duplicates and its pictures with no card (artwork, SillyTavern sprites): `pictures`, which
-   * are left out of `failed`. */
-  const importBatch = async (files: { name: string; bytes: Uint8Array }[], { bulk, paths }: { bulk: boolean; paths?: ReadonlyMap<string, string> }): Promise<ImportResult & { pictures: number }> => {
+   * files) only counts its duplicates, and returns its pictures with no card (artwork, SillyTavern sprites) by path in
+   * `pictures`, left out of `failed`, for one notice per folder. */
+  const importBatch = async (files: { name: string; bytes: Uint8Array }[], { bulk, paths }: { bulk: boolean; paths?: ReadonlyMap<string, string> }): Promise<ImportResult & { pictures: string[] }> => {
     let result: ImportResult;
     try {
       result = await workspace.importFiles(files);
@@ -91,7 +91,7 @@ export function ImportZone() {
         text: "is already in the workspace", existing: d.existing })),
     ];
     if (next.length) setNotices((n) => [...n, ...next]);
-    return { ...result, failed, pictures: result.failed.length - failed.length };
+    return { ...result, failed, pictures: bulk ? result.failed.filter((f) => f.plainPicture).map((f) => named(f.fileName)) : [] };
   };
 
   const readOnlyNotices = (names: readonly string[]) =>
@@ -167,6 +167,8 @@ export function ImportZone() {
       return;
     }
     const tally = { imported: 0, duplicates: 0, pictures: 0, ...start };
+    /** Pictures with no card per folder ("" for loose picked files): one notice each at the end. */
+    const pictureFolders = new Map<string, number>();
     const total = cards.length;
     let done = 0;
     let first: CardId | undefined;
@@ -186,7 +188,11 @@ export function ImportZone() {
           tally.imported += result.imported.length;
           tally.duplicates += result.duplicates.length;
           tally.failed += result.failed.length;
-          tally.pictures += result.pictures;
+          tally.pictures += result.pictures.length;
+          for (const path of result.pictures) {
+            const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+            pictureFolders.set(folder, (pictureFolders.get(folder) ?? 0) + 1);
+          }
           first ??= result.imported[0];
         }
         done += batch.length;
@@ -194,6 +200,11 @@ export function ImportZone() {
     } finally {
       setBusy(false);
       setProgress(undefined);
+    }
+    if (pictureFolders.size) {
+      setNotices((n) => [...n, ...[...pictureFolders].map(([folder, count]): Notice => ({ key: `n${++seq.current}`, kind: "pictures",
+        fileName: folder || "The picked files",
+        text: `${count} ${count === 1 ? "picture" : "pictures"} with no card, skipped (artwork, or SillyTavern expression sprites)` }))]);
     }
     const lead = done >= total ? "" : stopped ? `Stopped: this tab became read-only after ${done} of ${total} files. ` : `Cancelled after ${done} of ${total} files. `;
     setSummary(`${lead}${folderSummary(tally)}`);
@@ -339,6 +350,8 @@ export function ImportZone() {
               <span aria-hidden="true">{n.kind === "failed" ? "✖" : "ℹ"}</span>{" "}
               {n.kind === "info" ? (
                 <span>{n.text}</span>
+              ) : n.kind === "pictures" ? (
+                <span><strong>{n.fileName}</strong>: {n.text}</span>
               ) : n.kind === "card-folder" ? (
                 <span><strong>{n.fileName}</strong>: a card folder — pack it with <code>ccedit pack</code></span>
               ) : (

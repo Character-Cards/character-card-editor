@@ -44,7 +44,18 @@ describe("pictures with no card", () => {
     expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Seraphina"]);
     const problems = screen.getByRole("list", { name: "Import problems" });
     expect(problems.textContent).not.toMatch(/joy\.png|realization\.png|holds no card/);
+    // Logged once per folder, so how often sprite folders turn up stays visible.
+    const folder = within(problems).getByText("characters/Seraphina").closest("li")!;
+    expect(folder.textContent).toMatch(/characters\/Seraphina: 2 pictures with no card, skipped \(artwork, or SillyTavern expression sprites\)/);
+    expect(within(problems).getAllByText(/pictures? with no card, skipped/)).toHaveLength(1);
     expect(within(problems).getByText("characters/broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
+  });
+  test("three loose pictures with no card are logged under the picked files", async () => {
+    const { user } = await setup();
+    await user.upload(screen.getByTestId("import-input"), ["a.png", "b.png", "c.png"].map((n) => new File([plainPng() as BlobPart], n, { type: "image/png" })));
+    expect((await summary()).textContent).toBe("Imported 0 cards; 0 already in the workspace; 0 failed; 3 pictures with no card skipped");
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(problems.textContent).toMatch(/The picked files: 3 pictures with no card, skipped/);
   });
   test("one picture imported on its own still says it holds no card", async () => {
     const { user } = await setup();
