@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { applyPatch } from "../src/patch.ts";
+import type { JsonObject } from "../src/json.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { aiccDoc, aiccEntry } from "./helpers/aicc-docs.ts";
 
@@ -55,19 +57,6 @@ describe("AICC, no original (phase 13 §3)", () => {
       aicc_version: { id: 7, number: 1 }, org: { tags: ["x"] }, spec_version: "1.0", data: { metadata: { card_format: "AICC-Chat" } },
     });
   });
-  test("the folds wait for task 2: background, rules, speech style and display name stay in extensions.aicc.data", () => {
-    const doc = aiccDoc({
-      background_history: "Born at sea.",
-      personality: { core: "Dry.", behavior_rules: ["Never lie"], speech_style: { tone: "calm", verbosity: "", format: "", patterns: ["Hm."] } },
-      metadata: { card_format: "AICC-Chat", char_ui_name: "Wren", creator: "", notes: "", version: "", tags: [] },
-    });
-    const e = aicc(doc);
-    expect(e.data.background_history).toBe("Born at sea.");
-    expect(e.data.personality.behavior_rules).toEqual(["Never lie"]);
-    expect(e.data.personality.speech_style.patterns).toEqual(["Hm."]);
-    expect(e.data.metadata.char_ui_name).toBe("Wren");
-    expect(data(doc).personality).toBe("Dry.");
-  });
   test("extensions.aicc.data and .metadata are always objects; unknown keys are kept", () => {
     const e = aicc({ spec: "aicc_card", data: { name: "A", mystery: 1, dialogue: { extra: [1] } }, other: true });
     expect(e.data).toMatchObject({ mystery: 1, dialogue: { extra: [1] } });
@@ -85,5 +74,104 @@ describe("AICC, no original (phase 13 §3)", () => {
     expect(d.first_mes).toBe("");
     expect(report.changes.find((c) => c.kind === "loss" && c.step === "aicc")).toMatchObject({ path: "/data/first_mes" });
     expect(d.extensions.ccedit.original["/data/dialogue/greetings"]).toBe("hi");
+  });
+});
+
+/** The V4 doc with a change's first alternative applied (what rejecting it does). */
+const rejected = (r: ReturnType<typeof liftJson>, path: string) => {
+  const j = r.report.changes.find((c) => c.step === "aicc.fold" && c.path === path)!;
+  return applyPatch(r.doc as JsonObject, j.alternatives![0]!.apply) as any;
+};
+const folds = (r: ReturnType<typeof liftJson>) => r.report.changes.filter((c) => c.step === "aicc.fold");
+
+describe("AICC folds (phase 13 §3)", () => {
+  test("background history folds into the description, as a judgement", () => {
+    const r = liftJson(aiccDoc({ background_history: "Raised on the ferry." }));
+    expect((r.doc.data as any).description).toBe("{{char}} keeps the lighthouse at Gull Point.\n\nRaised on the ferry.");
+    const j = folds(r).find((c) => c.path === "/data/description")!;
+    expect(j).toMatchObject({ kind: "judgement", message: "AICC's background history was added to the description.",
+      before: "{{char}} keeps the lighthouse at Gull Point.", after: "{{char}} keeps the lighthouse at Gull Point.\n\nRaised on the ferry." });
+    expect(j.alternatives![0]!.label).toBe("Keep it in extensions.aicc only");
+    expect((r.doc.data as any).extensions.aicc.data.background_history).toBeUndefined();
+    const out = rejected(r, "/data/description");
+    expect(out.data.description).toBe("{{char}} keeps the lighthouse at Gull Point.");
+    expect(out.data.extensions.aicc.data.background_history).toBe("Raised on the ferry.");
+  });
+  test("background alone when the description is empty", () => {
+    const r = liftJson(aiccDoc({ general_description: "", background_history: "Raised on the ferry." }));
+    expect((r.doc.data as any).description).toBe("Raised on the ferry.");
+    expect(rejected(r, "/data/description").data.description).toBe("");
+  });
+  test("rules and speech style fold into the personality as one judgement", () => {
+    const r = liftJson(aiccDoc({ personality: { core: "Dry.", behavior_rules: ["Never lies."],
+      speech_style: { tone: "wry", verbosity: "", format: "", patterns: ["Answers with a question."] } } }));
+    expect((r.doc.data as any).personality).toBe("Dry.\n\nBehaviour rules:\n- Never lies.\n\nSpeech style:\n- Tone: wry\n- Answers with a question.");
+    const js = folds(r).filter((c) => c.path === "/data/personality");
+    expect(js).toHaveLength(1);
+    expect(js[0]).toMatchObject({ message: "AICC's behaviour rules and speech style were added to the personality.", before: "Dry." });
+    expect(js[0]!.alternatives![0]!.label).toBe("Keep them in extensions.aicc only");
+    expect((r.doc.data as any).extensions.aicc.data.personality).toBeUndefined();
+    const out = rejected(r, "/data/personality");
+    expect(out.data.personality).toBe("Dry.");
+    expect(out.data.extensions.aicc.data.personality).toEqual({ behavior_rules: ["Never lies."],
+      speech_style: { tone: "wry", verbosity: "", format: "", patterns: ["Answers with a question."] } });
+  });
+  test("speech style alone, with all three labelled parts; an empty core drops the leading blank line", () => {
+    const r = liftJson(aiccDoc({ personality: { core: "", behavior_rules: [], speech_style: { tone: "t", verbosity: "v", format: "f", patterns: ["p"] } } }));
+    expect((r.doc.data as any).personality).toBe("Speech style:\n- Tone: t\n- Verbosity: v\n- Format: f\n- p");
+    const out = rejected(r, "/data/personality");
+    expect(out.data.personality).toBe("");
+    expect(out.data.extensions.aicc.data.personality.behavior_rules).toEqual([]);
+  });
+  test("rules alone keep the source speech style on rejection", () => {
+    const r = liftJson(aiccDoc({ personality: { core: "Dry.", behavior_rules: ["a", "b"], speech_style: { tone: "", verbosity: "", format: "", patterns: [] } } }));
+    expect((r.doc.data as any).personality).toBe("Dry.\n\nBehaviour rules:\n- a\n- b");
+    expect(rejected(r, "/data/personality").data.extensions.aicc.data.personality.speech_style.tone).toBe("");
+  });
+  test("rejecting keeps other personality keys already in extensions.aicc", () => {
+    const r = liftJson(aiccDoc({ personality: { core: "Dry.", behavior_rules: ["a"], quirks: ["q"] } }));
+    const out = rejected(r, "/data/personality");
+    expect(out.data.extensions.aicc.data.personality).toEqual({ quirks: ["q"], behavior_rules: ["a"] });
+  });
+  test("char_ui_name becomes the nickname, as a judgement", () => {
+    const r = liftJson(aiccDoc({ metadata: { card_format: "AICC-Chat", char_ui_name: "Wren", creator: "", notes: "", version: "", tags: [] } }));
+    expect((r.doc.data as any).nickname).toBe("Wren");
+    const j = folds(r).find((c) => c.path === "/data/nickname")!;
+    expect(j).toMatchObject({ kind: "judgement", before: undefined, after: "Wren", message: "AICC's display name was read as the nickname." });
+    expect(j.alternatives![0]!.label).toBe("Keep it in extensions.aicc only");
+    expect((r.doc.data as any).extensions.aicc.data.metadata.char_ui_name).toBeUndefined();
+    const out = rejected(r, "/data/nickname");
+    expect(out.data.nickname).toBeUndefined();
+    expect(out.data.extensions.aicc.data.metadata.char_ui_name).toBe("Wren");
+  });
+  test("empty parts fold nothing, record nothing, and stay in extensions.aicc.data", () => {
+    const r = liftJson(aiccDoc());
+    expect(folds(r)).toEqual([]);
+    const e = (r.doc.data as any);
+    expect(e.nickname).toBeUndefined();
+    expect(e.extensions.aicc.data).toMatchObject({ background_history: "", personality: { behavior_rules: [], speech_style: { tone: "", patterns: [] } },
+      metadata: { char_ui_name: "" } });
+  });
+});
+
+describe("AICC wrong types (phase 13 §3)", () => {
+  test("a wrong-typed group is read as absent, recorded and kept", () => {
+    const { doc, report } = liftJson(aiccDoc({ personality: "x" }));
+    expect(report.changes.find((c) => c.kind === "loss" && c.step === "aicc")).toMatchObject({ path: "/data/extensions/aicc/data/personality" });
+    expect((doc.data as any).extensions.ccedit.original["/data/personality"]).toBe("x");
+  });
+  test("worldbook_entries that isn't a list is recorded and kept", () => {
+    const { doc, report } = liftJson(aiccDoc({ world: { worldbook_name: "W", worldbook_entries: "nope" } }));
+    expect(report.changes.find((c) => c.kind === "loss" && c.path === "/data/character_book/entries")).toBeDefined();
+    expect((doc.data as any).extensions.ccedit.original["/data/world/worldbook_entries"]).toBe("nope");
+    expect((doc.data as any).character_book).toBeUndefined();
+  });
+  test("a wrong-typed depth_prompt field is recorded", () => {
+    const a = liftJson(aiccDoc({ prompts: { system_prompt: "", post_history_instructions: "", depth_prompt: { text: "hi", depth: "4", role: "system" } } }));
+    expect(a.report.changes.find((c) => c.kind === "loss" && c.path === "/data/extensions/depth_prompt/depth")).toBeDefined();
+    const b = liftJson(aiccDoc({ prompts: { system_prompt: "", post_history_instructions: "", depth_prompt: { text: 5, depth: 4, role: "system" } } }));
+    expect(b.report.changes.find((c) => c.kind === "loss" && c.path === "/data/extensions/depth_prompt/prompt")).toBeDefined();
+    expect((b.doc.data as any).depth_prompt).toBeUndefined();
+    expect((b.doc.data as any).extensions.ccedit.original["/data/prompts/depth_prompt/text"]).toBe(5);
   });
 });
