@@ -209,6 +209,20 @@ describe("Step 3, schema: a card's own keys with V4 names", () => {
   });
 });
 
+describe("Step 3, schema: extras on, a repair's kept original is not overwritten by the drop", () => {
+  test("a creation_date \"-5\" read as -5, which V4 still refuses: the source text stays kept", () => {
+    const on = extrasOn(v3({ creation_date: "-5" }));
+    expect(at(on, "data", "creation_date")).toBeUndefined();
+    expect(originalOf(on.data as Json)["/data/creation_date"]).toBe("-5");
+  });
+  test("a book scan_depth \"-3\" read as -3, which V4 still refuses: the source text stays kept", () => {
+    const on = extrasOn(v3({ character_book: { extensions: {}, scan_depth: "-3", entries: [] } }));
+    const b = at(on, "data", "character_book");
+    expect(at(b, "scan_depth")).toBeUndefined();
+    expect(originalOf(b)["/scan_depth"]).toBe("-3");
+  });
+});
+
 describe("Step 3, schema: a V4 card is read as it is", () => {
   test("its refused values stay, extras on or off, for the editor to show with their warnings", () => {
     const card = { spec: "chara_card_v4", spec_version: "4.0", data: { ...V3_DATA, extensions: {}, voice: { gender: "robot" },

@@ -60,6 +60,14 @@ export function keepOriginal(holder: JsonObject, sourcePointer: string, value: J
   (own.original as JsonObject)[sourcePointer] = value;
 }
 
+/** keepOriginal unless an original is already kept under that key: a value an earlier step (a repair) kept is the
+ * source's, so a later drop of the value it made must not replace it. */
+export function keepOriginalOnce(holder: JsonObject, sourcePointer: string, value: Json): void {
+  const kept = ownNamespace(holder).original;
+  if (isObject(kept) && Object.hasOwn(kept, sourcePointer)) return;
+  keepOriginal(holder, sourcePointer, value);
+}
+
 /** The holder's `extensions.ccedit` object (spec §4.3), created when absent. */
 export function ownNamespace(holder: JsonObject): JsonObject {
   if (!isObject(holder.extensions)) holder.extensions = {};

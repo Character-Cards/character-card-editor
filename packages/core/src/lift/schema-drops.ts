@@ -1,8 +1,9 @@
 // Phase 15: the end of conversion (packages/CHOICES.md, "Step 3, schema"). V2 and V3 allow keys of their own in `data`,
 // an asset, the lorebook and an entry, and where such a key has a V4 name it is copied as it is. Each one V4's schema
 // refuses is dropped and reported `dropped` by §2.3, as a value of the wrong type is; an asset or entry whose required
-// field is refused is dropped whole. Every dropped value is kept under extensions.ccedit.original. Objects that are
-// already valid are not looked at field by field, so the pass is one walk over the card.
+// field is refused is dropped whole. Every dropped value is kept under extensions.ccedit.original, unless a repair
+// already kept the source value at that key (keepOriginalOnce). Objects that are already valid are not looked at field
+// by field, so the pass is one walk over the card.
 //
 // It runs on a converted document only (the reference returns a V4 card as it is; ccedit shows a V4 card's refused
 // values with their warnings). Extras off it runs after the steps that drop a refused 3.1 key or locale where the
@@ -10,7 +11,7 @@
 // and an asset that is no object: so a converted card is valid V4.
 import { clone, isObject, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginalOnce, type Recorder } from "../recorder.ts";
 import { v4Fields, v4Valid, type FieldsDef } from "../validate/schema.ts";
 
 /** Where a card's data sits in the source ("/data", or "" for a V1 card), and the 3.1 keys that moved to its fields:
@@ -85,18 +86,18 @@ function entryPass(e: JsonObject, path: string, book: JsonObject, bookAt: string
   if (extras && isObject(e.localizations) && !v4Valid(ENTRY_LOCALES, e.localizations)) {
     const from = origin.movedLocales ? "/extensions/localizations" : "/localizations";
     dropLocales(e.localizations, (tag, l) => v4Valid(ENTRY_LOCALES, { [tag]: l }), (tag, l) => {
-      keepOriginal(e, `${from}${pointer(tag)}`, l);
+      keepOriginalOnce(e, `${from}${pointer(tag)}`, l);
       rec.specLoss(`${at}${from}${pointer(tag)}`, "dropped", origin.movedLocales ? "§13.4 step 7" : "§2.3");
       lossChange(rec, `${path}${pointer("localizations", tag)}`, l, `The ${tag} translation`);
     });
   }
   const ok = dropRefusedFields(e, "LorebookEntry", (f, v) => {
-    keepOriginal(e, pointer(f), v);
+    keepOriginalOnce(e, pointer(f), v);
     rec.specLoss(`${at}${pointer(f)}`, "dropped", "§2.3");
     lossChange(rec, `${path}${pointer(f)}`, v, `The entry's ${f}`);
   }) && v4Valid("#/$defs/LorebookEntry", e);
   if (ok) return true;
-  keepOriginal(book, `/entries/${origin.place}`, clone(origin.source));
+  keepOriginalOnce(book, `/entries/${origin.place}`, clone(origin.source));
   rec.specLoss(at, "dropped", "§2.3");
   lossChange(rec, path, origin.source, "The lorebook entry");
   return false;
@@ -108,13 +109,13 @@ function bookPass(book: JsonObject, path: string, rec: Recorder, extras: boolean
   const at = BOOKS.get(book)?.at ?? path;
   if (extras && isObject(book.localizations) && !v4Valid("#/$defs/Lorebook/properties/localizations", book.localizations)) {
     dropLocales(book.localizations, (tag, l) => v4Valid("#/$defs/Lorebook/properties/localizations", { [tag]: l }), (tag, l) => {
-      keepOriginal(book, pointer("localizations", tag), l);
+      keepOriginalOnce(book, pointer("localizations", tag), l);
       rec.specLoss(`${at}${pointer("localizations", tag)}`, "dropped", "§2.3");
       lossChange(rec, `${path}${pointer("localizations", tag)}`, l, `The book's ${tag} translation`);
     });
   }
   dropRefusedFields(book, "Lorebook", (f, v) => {
-    keepOriginal(book, pointer(f), v);
+    keepOriginalOnce(book, pointer(f), v);
     rec.specLoss(`${at}${pointer(f)}`, "dropped", "§2.3");
     lossChange(rec, `${path}${pointer(f)}`, v, `The book's ${f}`);
   }, ["entries"]);
@@ -132,7 +133,7 @@ const CARD_LOCALE = "#/$defs/Localization";
 function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
   const origin = CARDS.get(data) ?? { base: "/data", moved: new Map() };
   const { base, moved } = origin;
-  const keep = (rel: string, v: Json) => keepOriginal(data, `${base}${rel}`, v);
+  const keep = (rel: string, v: Json) => keepOriginalOnce(data, `${base}${rel}`, v);
   if (v4Valid("#/$defs/CardData", data)) return;
   {
     const lz = data.localizations;
