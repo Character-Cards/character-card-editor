@@ -127,7 +127,9 @@ ccedit diff     <a> <b> [--json]
   JSON card can be written as PNG (`export kaylee.json --format png --image kaylee.png`), or a picture replaced. The
   file must be a PNG (checked by its signature), and the run must write exactly one card; otherwise nothing is
   written. Its card data chunks (`ccv4`, `ccv3`, `chara`, legacy assets) are not carried. Output that can't hold a
-  picture (JSON, or a CHARX without a `ccdefault:` icon) fails that card and says to use `--format png`; a lorebook
+  picture (JSON, or a CHARX without a `ccdefault:` icon; a card with no `assets` list at all counts as having one, as
+  the spec says, so its picture becomes the CHARX's main icon) fails that card and says to use `--format png`; a
+  lorebook
   fails with "a lorebook has no picture". For `unpack` (and `--format folder`) the rule applies to the container the
   folder records, and `pack` fails a folder whose `picture.png` its output can't hold, so a picture is never dropped
   silently. The report records "picture added from …" or "picture replaced from …". The `--image` file is guarded

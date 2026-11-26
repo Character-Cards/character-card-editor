@@ -60,7 +60,8 @@ describe("a picture is never dropped silently", () => {
     const image = join(w.root, "face.png");
     await writeFile(image, face());
     const json = join(w.inDir, "four.json");
-    await v4File(json);
+    // An empty assets list: no icon at all. (No list at all would mean the picture is the main icon, which a CHARX keeps.)
+    await v4File(json, (d) => void (d.assets = []));
     const charxDir = join(w.root, "charx");
     expect((await cliKeeping([json], "export", json, "-o", charxDir, "--format", "charx", "--target", "v4")).code).toBe(0);
     const charx = (await treeFiles(charxDir))[0]!;

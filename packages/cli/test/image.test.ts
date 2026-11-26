@@ -131,10 +131,21 @@ describe("--image on upgrade and export", () => {
     await writeFile(book, JSON.stringify({ spec: "lorebook_v3", data: { entries: [] } }));
     const lore = await cliKeeping([...inputs, book], "upgrade", book, "-o", w.outDir, "--image", image);
     expect(lore.out).toContain("book.json: failed: --image: a lorebook has no picture");
-    const charx = await cliKeeping(inputs, "export", four, "-o", w.outDir, "--format", "charx", "--image", image);
+    // An empty assets list says the card has no icon. (No list at all means the picture is the main icon: see below.)
+    const none = join(w.inDir, "none.json");
+    await v4File(none, (d) => void (d.assets = []));
+    const charx = await cliKeeping([...inputs, none], "export", none, "-o", w.outDir, "--format", "charx", "--image", image);
     expect(charx.code).toBe(1);
-    expect(charx.out).toContain("four.json: failed: --image: CHARX keeps a picture only as the file of an icon whose uri is ccdefault:, and this card has none; use --format png");
+    expect(charx.out).toContain("none.json: failed: --image: CHARX keeps a picture only as the file of an icon whose uri is ccdefault:, and this card has none; use --format png");
     expect(await exists(w.outDir)).toBe(false);
+  });
+
+  test("CHARX of a card with no assets list carries the picture as its main icon", async () => {
+    const { w, image, four, inputs } = await setup();
+    const r = await cliKeeping(inputs, "export", four, "-o", w.outDir, "--format", "charx", "--image", image);
+    expect(r.code).toBe(0);
+    const again = liftFile(await bytesOf(join(w.outDir, "four.v4+v31.charx")), "four.v4+v31.charx");
+    expect(again.binaries.assets["embeded://assets/icon/images/main.png"]).toEqual(await bytesOf(image));
   });
 
   test("CHARX with a ccdefault: icon carries the picture as that icon's file", async () => {

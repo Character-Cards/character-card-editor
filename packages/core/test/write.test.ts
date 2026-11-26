@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { unzipSync } from "fflate";
-import { authoredProvenance, provenanceOf, writeV4 } from "../src/write/write.ts";
+import { authoredProvenance, provenanceOf, writeCard, writeV4 } from "../src/write/write.ts";
 import { CORE_VERSION } from "../src/version.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { readChunks, readText } from "../src/container/png.ts";
@@ -146,6 +146,35 @@ describe("binaries the format can't carry are losses", () => {
   test("charx carries every embedded file and the picture as the default icon, not legacy chunks", () => {
     const doc = card([{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
     expect(lost(writeV4(doc, binaries(), "charx"))).toEqual([["loss", "__asset:orphan.png"]]);
+  });
+  test("charx of a card with no assets list carries the picture as the main icon (spec §7.1's default)", () => {
+    // SillyTavern writes most cards with no `assets`: read as [{icon, ccdefault:, main, png}], so the PNG's picture
+    // is the main icon.
+    const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
+    expect((doc.data as JsonObject).assets).toBeUndefined();
+    const image = makePng();
+    const w = writeV4(doc, { image, assets: {} }, "charx");
+    expect(lost(w)).toEqual([]);
+    const files = unzipSync(w.bytes);
+    expect(files["assets/icon/images/main.png"]).toEqual(image);
+    const out = JSON.parse(dec(files["card_v4.json"]!)) as JsonObject;
+    expect((out.data as JsonObject).assets).toEqual([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
+    expect(w.changes).toContainEqual(expect.objectContaining({ kind: "info", step: "write.image", path: "/data/assets",
+      message: "The card has no assets list, which means its picture is the main icon; the list was written out so the CHARX carries it." }));
+    // The source document is not changed.
+    expect((doc.data as JsonObject).assets).toBeUndefined();
+  });
+  test("the V3.1 companion of such a CHARX names the icon too", () => {
+    const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
+    const w = writeCard(doc, { image: makePng(), assets: {} }, "charx", { target: "v4+v31" });
+    const v3 = JSON.parse(dec(unzipSync(w.bytes)["card.json"]!)) as JsonObject;
+    expect((v3.data as JsonObject).assets).toEqual([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
+  });
+  test("a card with no assets list and no picture writes no icon", () => {
+    const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
+    const w = writeV4(doc, { assets: {} }, "charx");
+    expect(Object.keys(unzipSync(w.bytes))).toEqual(["card_v4.json"]);
+    expect(w.changes).toEqual([]);
   });
   test("charx without a default icon has no place for the picture", () => {
     const doc = card([]);

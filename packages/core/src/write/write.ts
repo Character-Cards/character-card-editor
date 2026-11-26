@@ -193,6 +193,15 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
     return { doc, image, inlined };
   }
 
+  // Spec §7.1: no assets list reads as one main icon at ccdefault:, the picture the card came in. A CHARX has no picture
+  // of its own, so the list is written out and the picture becomes the archive's icon file below. An empty list
+  // stays empty: it says the card has no icon.
+  const data = doc.data;
+  if (binaries.image && isObject(data) && !Object.hasOwn(data, "assets")) {
+    data.assets = [{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }];
+    rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: undefined, after: clone(data.assets), specRef: "§7.1",
+      message: "The card has no assets list, which means its picture is the main icon; the list was written out so the CHARX carries it." });
+  }
   // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
   const files = new Map<string, Uint8Array>();
   for (const [uri, file] of Object.entries(binaries.assets)) {
