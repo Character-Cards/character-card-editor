@@ -210,6 +210,10 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
     "apps/agnai/character-wpp.json": "3943b9824412cfbd",
     "apps/agnai/memory-book.json": "024680914b4d7eb4",
     "apps/agnai/textgen.json": "5c5b1724da6aab69",
+    "apps/aicc/no-original.aicc.png": "16742ac04f8cce0c",
+    "apps/aicc/original-broken.aicc.png": "2bf3a0b8ca506fd0",
+    "apps/aicc/original-edited.aicc.png": "188d95ca5f5a0e38",
+    "apps/aicc/original-unchanged.aicc.png": "6d94aad1259abc87",
     "apps/risu/harbour-rules.json": "5d4e880ade0add66",
     "apps/risu/saltmarsh-lore.json": "ac9dc2cc56b5906e",
     "apps/risu/tidewatch.module.charx": "a670972529ad6ebb",
@@ -227,7 +231,7 @@ describe("a plain conversion's V3.1 output is unchanged by the derived record", 
   const files = [
     ...readdirSync(new URL("golden/inputs/", fixtures)).sort().map((f) => `golden/inputs/${f}`),
     "world-info/saltmarsh.json",
-    ...["agnai", "risu", "voxta"].flatMap((d) => readdirSync(new URL(`apps/${d}/`, fixtures)).sort().map((f) => `apps/${d}/${f}`)),
+    ...["aicc", "agnai", "risu", "voxta"].flatMap((d) => readdirSync(new URL(`apps/${d}/`, fixtures)).sort().map((f) => `apps/${d}/${f}`)),
   ];
   test("every fixture", () => {
     const now: Record<string, string> = {};
