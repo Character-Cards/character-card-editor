@@ -2,7 +2,7 @@ import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../jso
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
 import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
 import { decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList, splitV4 } from "../decorators.ts";
-import { readSecondary } from "./entry.ts";
+import { hasLineEnd, readSecondary } from "./entry.ts";
 import { atDepthLines, derivesDecorators, PLACEMENT, wholeNumber } from "./st-settings.ts";
 
 export { PLACEMENT, ROLES, ST_SETTINGS, wholeNumber, type StSetting } from "./st-settings.ts";
@@ -43,7 +43,8 @@ export function applySillyTavernEntries(rows: readonly JsonObject[], entries: Js
     // Second keys under a selectiveLogic written as text: §13.4 step 5 read it as absent and wrote @@additional_keys.
     const logic = wholeNumber(ext.selectiveLogic);
     const textLogic = fromText(ext.selectiveLogic);
-    const secondary = readSecondary(raw.secondary_keys);
+    // Keys holding a line end were dropped by step 5 ("Step 5, line ends"), so they are left out here too.
+    const secondary = readSecondary(raw.secondary_keys).filter((k) => !hasLineEnd(k));
     if ((textLogic === 1 || textLogic === 2 || textLogic === 3) && raw.selective === true && entry.use_regex !== true && secondary.length) {
       const at = next.indexOf(`@@additional_keys ${joinList(secondary)}`);
       if (at >= 0) {

@@ -22,6 +22,33 @@ function lift(...entries: JsonObject[]) {
 const E = (extra: JsonObject): JsonObject => ({ keys: ["k"], content: "Text.", extensions: {}, enabled: true, insertion_order: 0, use_regex: false, ...extra });
 const at = (i: number, rest: string) => `/data/character_book/entries/${i}/${rest}`;
 
+describe("§13.4 step 5, line ends (character-card-specs CHOICES \"Step 5, line ends\")", () => {
+  // A second key holding CR or LF would end the decorator line and inject its own (here @@constant).
+  const injected = (content: unknown) => typeof content === "string" && content.split(/\r\n|\r|\n/).some((l) => l.trim() === "@@constant");
+  test("a key with a line end is dropped and reported at its own pointer, from a list or a string; the rest convert", () => {
+    const { entries, losses, report } = lift(
+      E({ selective: true, secondary_keys: ["a", "b\n@@constant", "c"] }),
+      E({ selective: true, secondary_keys: "x, y\r\n@@constant" }),
+    );
+    expect(entries[0]!.content).toBe("@@additional_keys a,c\nText.");
+    expect(entries[1]!.content).toBe("@@additional_keys x\nText.");
+    expect(entries.some((e) => injected(e.content))).toBe(false);
+    expect(losses).toEqual([
+      { pointer: at(0, "secondary_keys/1"), kind: "dropped", rule: "§13.4 step 5" },
+      { pointer: at(1, "secondary_keys"), kind: "dropped", rule: "§13.4 step 5" },
+    ]);
+    expect(report.changes.filter((c) => c.kind === "loss" && c.step === "lorebook.secondary-keys")).toHaveLength(2);
+  });
+  test("with extras on, the Appendix F reading of text selectiveLogic injects nothing either", () => {
+    const card = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "C", character_book: { entries: [
+      E({ selective: true, secondary_keys: ["a", "b\n@@constant"], extensions: { selectiveLogic: "2" } })] } } };
+    const { doc } = liftJson(card);
+    const entry = ((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[];
+    expect(injected(entry[0]!.content)).toBe(false);
+    expect(JSON.stringify(entry[0]!.extensions)).toContain("b\\n@@constant");
+  });
+});
+
 describe("§13.4 lorebook entries, step by step (base path)", () => {
   test("step 2: an entry without an id, or with an earlier entry's id, gets the first whole number from its place up that no entry keeps and that hasn't been given", () => {
     const { entries, losses } = lift(E({ id: 5 }), E({}), E({ id: 5 }), E({ id: "1" }), E({ id: "x" }), E({}));

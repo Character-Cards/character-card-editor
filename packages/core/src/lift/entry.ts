@@ -41,6 +41,21 @@ export function readSecondary(value: Json | undefined): string[] {
   return [];
 }
 
+/** A second key holding CR or LF can't become a decorator item: it would end the line and inject its own line
+ * (character-card-specs CHOICES "Step 5, line ends"). */
+export const hasLineEnd = (key: string): boolean => key.includes("\n") || key.includes("\r");
+
+/** The second keys of `value` that hold a line end, each with the pointer (relative to the entry) it is reported at:
+ * `/secondary_keys/<i>` for a list item, `/secondary_keys` for a key split from a string. */
+export function lineEndKeys(value: Json | undefined): { key: string; at: string; value: Json }[] {
+  if (typeof value === "string") {
+    const bad = readSecondary(value).filter(hasLineEnd);
+    return bad.length ? [{ key: bad.join(","), at: "/secondary_keys", value }] : [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((k, i) => (typeof k === "string" && hasLineEnd(k) ? [{ key: k, at: `/secondary_keys/${i}`, value: k }] : []));
+}
+
 /** §13.4 step 5: SillyTavern's `selectiveLogic`, a value not in the table read as absent (0). */
 function selectiveLogic(ext: JsonObject): 0 | 1 | 2 | 3 {
   const v = ext.selectiveLogic;
@@ -251,7 +266,15 @@ function step5Secondary(b: Building, ctx: EntryContext): void {
   delete e.secondary_keys;
   delete e.selective;
   const raw = src.secondary_keys;
-  const keys = readSecondary(raw);
+  // "Step 5, line ends": a key holding CR or LF is dropped and reported at its own pointer; the rest go on.
+  const lineEnds = lineEndKeys(raw);
+  for (const bad of lineEnds) {
+    keepOriginal(e, bad.at, bad.value);
+    rec.specLoss(`${at}${bad.at}`, "dropped", "§13.4 step 5");
+    rec.add({ step: "lorebook.secondary-keys", kind: "loss", path, before: bad.value, after: undefined, specRef: "§13.4 step 5",
+      message: "A second key holding a line break was dropped: as a decorator item it would have added a line of its own." });
+  }
+  const keys = readSecondary(raw).filter((k) => !hasLineEnd(k));
   let dropped = false;
   // packages/CHOICES.md, "Step 5, reports": reported only when the list read is not empty.
   const drop = (message: string, report = true) => {
