@@ -195,3 +195,24 @@ describe("AICC wrong types (phase 13 §3)", () => {
     expect((b.doc.data as any).extensions.ccedit.original["/data/prompts/depth_prompt/text"]).toBe(5);
   });
 });
+
+describe("AICC alternatives keep the lift's macro case fixes", () => {
+  const DESC = "{{Char}} keeps the lamp for {{User}}.";
+  test("rejecting the background fold restores the case-fixed description", () => {
+    const r = liftJson(aiccDoc({ general_description: DESC, background_history: "Raised on the ferry." }));
+    expect((r.doc.data as any).description).toBe("{{char}} keeps the lamp for {{user}}.\n\nRaised on the ferry.");
+    expect(r.report.changes.some((c) => c.step === "macro-tidy.case" && c.path === "/data/description")).toBe(true);
+    expect(rejected(r, "/data/description").data.description).toBe("{{char}} keeps the lamp for {{user}}.");
+  });
+  test("rejecting the personality fold restores the case-fixed personality", () => {
+    const r = liftJson(aiccDoc({ personality: { core: DESC, behavior_rules: ["Never lies."],
+      speech_style: { tone: "", verbosity: "", format: "", patterns: [] } } }));
+    expect((r.doc.data as any).personality).toBe("{{char}} keeps the lamp for {{user}}.\n\nBehaviour rules:\n- Never lies.");
+    expect(rejected(r, "/data/personality").data.personality).toBe("{{char}} keeps the lamp for {{user}}.");
+  });
+  test("without extras nothing is case-fixed, and rejecting restores the text as written", () => {
+    const r = liftJson(aiccDoc({ general_description: DESC, background_history: "Raised on the ferry." }), { extras: false });
+    expect((r.doc.data as any).description).toBe(`${DESC}\n\nRaised on the ferry.`);
+    expect(rejected(r, "/data/description").data.description).toBe(DESC);
+  });
+});

@@ -5,11 +5,23 @@ import type { SourceForm } from "../model.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
 import { depthPromptOf, differingFields } from "./aicc-compare.ts";
+import { depthPromptAsLifted, MACRO_TEXTS } from "./card.ts";
+import { tidyMacros } from "../macro-tidy.ts";
 
 const SPEC = "phase 13 §3";
 const STEP = "aicc";
 const FOLD = "aicc.fold";
 const KEEP_IT = "Keep it in extensions.aicc only";
+
+/** A macro text an alternative writes back, with the case fixes the lift's tidyDocMacros makes after this step (only
+ * with extras; phase 9 §2.3), so rejecting a judgement doesn't undo them. A list's texts are each fixed. */
+function cased<T extends Json | undefined>(v: T, extras: boolean): T {
+  if (!extras) return v;
+  if (typeof v === "string") return tidyMacros(v, undefined, ["case"]).text as T;
+  if (Array.isArray(v)) return v.map((x) => (typeof x === "string" ? tidyMacros(x, undefined, ["case"]).text : x)) as T;
+  return v;
+}
+const MACRO_FIELDS: ReadonlySet<string> = new Set<string>([...MACRO_TEXTS, "group_only_greetings"]);
 
 /** The V3 data being built, the AICC extras beside it, and the typed reads that record what they can't use. */
 class Reader {
@@ -19,8 +31,11 @@ class Reader {
   readonly aicc: JsonObject = {};
   readonly aiccData: JsonObject = {};
   readonly rec: Recorder;
-  constructor(rec: Recorder) {
+  /** Whether the lift's extras run (they case-fix macros after this step). */
+  readonly extras: boolean;
+  constructor(rec: Recorder, extras: boolean) {
     this.rec = rec;
+    this.extras = extras;
     this.aiccData.metadata = {};
     this.aicc.data = this.aiccData;
     this.ext.aicc = this.aicc;
@@ -79,9 +94,9 @@ function readGroup(r: Reader, group: JsonObject, name: string, handlers: Record<
  * (§3). The background, the behaviour rules with the speech style, and the display name are folded into the card as
  * `aicc.fold` judgements (description, personality, nickname) whose alternative moves them back to
  * extensions.aicc; the folded values are in the returned card whatever the recorder does with the changes. */
-export function aiccCardAsV3(json: JsonObject, rec: Recorder): JsonObject {
+export function aiccCardAsV3(json: JsonObject, rec: Recorder, extras = true): JsonObject {
   rec.add({ step: STEP, kind: "mechanical", path: "", before: undefined, after: undefined, specRef: SPEC, message: "Read as an AICC card" });
-  return readAicc(json, rec);
+  return readAicc(json, rec, extras);
 }
 
 /** The forms an embedded original may have: a V2 or V3 card (a V1 card has no data.extensions to keep AICC's in). */
@@ -102,13 +117,13 @@ function originalForm(original: Json | undefined): SourceForm | undefined {
 
 /** Phase 13 §4: a readable V2/V3 original is lifted as itself (its own form), with a judgement per field AICC's copy
  * changes; otherwise the AICC document is converted (§3). */
-export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObject; form: SourceForm } {
+export function aiccFirstStep(json: JsonObject, rec: Recorder, extras = true): { read: JsonObject; form: SourceForm } {
   const from = json.imported_from;
   const hasOriginal = isObject(from) && Object.hasOwn(from, "original");
   const original = hasOriginal ? from.original : undefined;
   const form = originalForm(original);
   if (form === undefined || !isObject(original)) {
-    const read = aiccCardAsV3(json, rec);
+    const read = aiccCardAsV3(json, rec, extras);
     if (hasOriginal) {
       rec.add({ step: STEP, kind: "info", path: "/data/extensions/aicc/imported_from/original", before: undefined, after: undefined,
         specRef: SPEC_ORIGINAL, message: "The original card AICC embeds couldn't be read; built from AICC's copy instead." });
@@ -121,12 +136,12 @@ export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObje
   // AICC's reading, its changes discarded (only its values are compared and offered), except the version note,
   // which holds whichever path reads the document (§5).
   const scratch = new Recorder();
-  const theirs = readAicc(json, scratch);
+  const theirs = readAicc(json, scratch, extras);
   for (const { id: _, ...c } of scratch.changes) if (c.step === STEP && c.message.startsWith("AICC spec_version ")) rec.add(c);
   const ours = dictOf(read.data);
   const copy = dictOf(theirs.data);
   const { fields, book } = differingFields(read, theirs);
-  for (const field of fields) differs(rec, field, ours, copy);
+  for (const field of fields) differs(rec, field, ours, copy, extras);
   if (book) {
     rec.add({ step: STEP, kind: "info", path: "/data/character_book", before: undefined, after: undefined, specRef: SPEC_ORIGINAL,
       message: "AICC's copy of the lorebook differs from the original it embeds; it is kept in extensions.aicc.data.world." });
@@ -152,32 +167,37 @@ export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObje
 /** Fields V4 may leave out: AICC's empty value removes them. */
 const OPTIONAL = new Set(["nickname", "appearance"]);
 
-/** One field AICC's copy changes: the original's value is kept, AICC's is the alternative. */
-function differs(rec: Recorder, field: string, ours: JsonObject, copy: JsonObject): void {
+/** One field AICC's copy changes: the original's value is kept, AICC's is the alternative, as the lift would write it
+ * (macro texts case-fixed with extras, the depth prompt repaired). */
+function differs(rec: Recorder, field: string, ours: JsonObject, copy: JsonObject, extras: boolean): void {
+  const fixed = <T extends Json | undefined>(v: T): T => (MACRO_FIELDS.has(field) ? cased(v, extras) : v);
   let path = `/data/${field}`;
   let before: Json | undefined = ours[field];
   let apply: PatchOp[];
   if (field === "greetings") {
     path = "/data/first_mes";
     before = ours.first_mes;
-    apply = [{ op: "add", path, value: clone(copy.first_mes ?? "") }, { op: "add", path: "/data/alternate_greetings", value: clone(copy.alternate_greetings ?? []) }];
+    apply = [{ op: "add", path, value: cased(clone(copy.first_mes ?? ""), extras) },
+      { op: "add", path: "/data/alternate_greetings", value: cased(clone(copy.alternate_greetings ?? []), extras) }];
   } else if (field === "depth_prompt") {
     before = depthPromptOf(ours);
-    const theirs = depthPromptOf(copy);
-    apply = [setOrRemove(path, theirs === undefined ? undefined : clone(theirs))];
+    const raw = depthPromptOf(copy);
+    const theirs = raw === undefined ? undefined : depthPromptAsLifted(raw);
+    if (isObject(theirs)) theirs.prompt = cased(theirs.prompt ?? "", extras);
+    apply = [setOrRemove(path, theirs)];
   } else if (OPTIONAL.has(field)) {
-    apply = [setOrRemove(path, text(copy[field]))];
+    apply = [setOrRemove(path, fixed(text(copy[field])))];
   } else {
     const empty: Json = field === "tags" || field === "group_only_greetings" ? [] : "";
-    apply = [{ op: "add", path, value: clone(copy[field] ?? empty) }];
+    apply = [{ op: "add", path, value: fixed(clone(copy[field] ?? empty)) }];
   }
   rec.add({ step: "aicc.differs", kind: "judgement", path, before: clone(before), after: clone(before), specRef: SPEC_ORIGINAL,
     message: `AICC's copy of ${field} differs from the original it embeds.`, alternatives: [{ label: "Use AICC's copy", apply }] });
 }
 
 /** §3's conversion, without the step's own mechanical change. */
-function readAicc(json: JsonObject, rec: Recorder): JsonObject {
-  const r = new Reader(rec);
+function readAicc(json: JsonObject, rec: Recorder, extras: boolean): JsonObject {
+  const r = new Reader(rec, extras);
   const { data, aicc } = r;
   const version = parseVersion(json.spec_version);
   if (version?.[0] !== 1) {
@@ -282,7 +302,7 @@ function foldBackground(r: Reader, background: string | undefined): void {
   own(r.data, "description", after);
   r.rec.add({ step: FOLD, kind: "judgement", path: "/data/description", before: before ?? (typeof had === "string" ? had : undefined), after, specRef: SPEC,
     message: "AICC's background history was added to the description.",
-    alternatives: [{ label: KEEP_IT, apply: [setOrRemove("/data/description", had ?? ""), addAicc("/background_history", background)] }] });
+    alternatives: [{ label: KEEP_IT, apply: [setOrRemove("/data/description", cased(had ?? "", r.extras)), addAicc("/background_history", background)] }] });
 }
 
 interface SpeechStyle { value: Json; tone?: string | undefined; verbosity?: string | undefined; format?: string | undefined; patterns?: string[] | undefined; unknown: [string, Json][] }
@@ -340,7 +360,7 @@ function foldPersonality(r: Reader, p: PersonalityParts): void {
     : [addAicc("/personality", source)];
   r.rec.add({ step: FOLD, kind: "judgement", path: "/data/personality", before: typeof had === "string" ? had : undefined, after, specRef: SPEC,
     message: "AICC's behaviour rules and speech style were added to the personality.",
-    alternatives: [{ label: "Keep them in extensions.aicc only", apply: [setOrRemove("/data/personality", had ?? ""), ...back] }] });
+    alternatives: [{ label: "Keep them in extensions.aicc only", apply: [setOrRemove("/data/personality", cased(had ?? "", r.extras)), ...back] }] });
 }
 
 /** The display name, read as the nickname. */

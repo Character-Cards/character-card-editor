@@ -147,6 +147,41 @@ describe("AICC with an embedded original (phase 13 §4)", () => {
     expect(reject(r, "/data/depth_prompt")).not.toHaveProperty("depth_prompt");
   });
 
+  test("Use AICC's copy keeps the lift's macro case fixes", () => {
+    const { aicc } = withOriginal();
+    const d = aicc.data as any;
+    d.general_description = "{{Char}} keeps the lamp for {{User}}.";
+    d.dialogue.greetings = ["{{User}}, you're late.", "{{Char}} waves."];
+    d.dialogue.group_only_greetings = ["{{User}}!"];
+    d.prompts.system_prompt = "Write as {{Char}}.";
+    d.prompts.depth_prompt = { text: "Stay {{Char}}.", depth: 2, role: "system" };
+    const r = liftJson(aicc);
+    expect(reject(r, "/data/description").description).toBe("{{char}} keeps the lamp for {{user}}.");
+    const g = reject(r, "/data/first_mes");
+    expect(g.first_mes).toBe("{{user}}, you're late.");
+    expect(g.alternate_greetings).toEqual(["{{char}} waves."]);
+    expect(reject(r, "/data/group_only_greetings").group_only_greetings).toEqual(["{{user}}!"]);
+    expect(reject(r, "/data/system_prompt").system_prompt).toBe("Write as {{char}}.");
+    expect(reject(r, "/data/depth_prompt").depth_prompt.prompt).toBe("Stay {{char}}.");
+    const base = liftJson(aicc, { extras: false });
+    expect(reject(base, "/data/description").description).toBe("{{Char}} keeps the lamp for {{User}}.");
+  });
+
+  test("the depth prompt's alternative gets the lift's depth prompt repairs", () => {
+    const { aicc } = withOriginal();
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: -3.5, role: "system" };
+    let r = liftJson(aicc);
+    expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual({ prompt: "Stay.", depth: 0, role: "system" });
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: 6.7, role: "user" };
+    r = liftJson(aicc);
+    expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual({ prompt: "Stay.", depth: 6, role: "user" });
+    // The same as the lift makes of that depth prompt in a V3 card of its own.
+    const own = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "A", extensions: { depth_prompt: { prompt: "Stay.", depth: -3.5, role: "sys" } } } });
+    (aicc.data as any).prompts.depth_prompt = { text: "Stay.", depth: -3.5, role: "sys" };
+    r = liftJson(aicc);
+    expect(reject(r, "/data/depth_prompt").depth_prompt).toEqual((own.doc.data as any).depth_prompt);
+  });
+
   describe.each([
     ["a string", () => "not a card"],
     ["a V1 card", () => ({ name: "Wren", description: "d", personality: "", scenario: "", first_mes: "hi", mes_example: "" })],

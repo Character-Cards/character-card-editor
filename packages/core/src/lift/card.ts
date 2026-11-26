@@ -441,6 +441,14 @@ function readFieldsValid(data: JsonObject, std: JsonObject, rec: Recorder, base:
   data.depth_prompt = next;
 }
 
+/** A V3 card's extensions.depth_prompt as the lift writes it in V4's depth_prompt (readFieldsValid's repairs, as a
+ * moved 3.1 key), or undefined when the lift would drop it. Nothing is recorded. */
+export function depthPromptAsLifted(dp: Json): Json | undefined {
+  const data: JsonObject = { depth_prompt: clone(dp) };
+  readFieldsValid(data, { depth_prompt: dp }, new Recorder(), "/data", true);
+  return data.depth_prompt;
+}
+
 /** `base` is where the card's data sits in the source file ("/data", or "" for a V1 card), for spec losses. */
 function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base = "/data", extras = true, lossless = extras): void {
   const book = data.character_book;

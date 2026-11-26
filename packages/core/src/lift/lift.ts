@@ -51,7 +51,7 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   "voxta-character": (json, rec) => ({ read: voxtaCharacterAsV3(json, rec), form: "v3" }),
   "voxta-book": (json, rec) => ({ read: voxtaBookAsV3(json, rec), form: "lorebook-v3" }),
   // An AICC card is first read as the V3 card it describes (phase 13 §3–§4).
-  "aicc-card": (json, rec) => aiccFirstStep(json, rec),
+  "aicc-card": (json, rec, options) => aiccFirstStep(json, rec, options.extras !== false),
 };
 
 const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);

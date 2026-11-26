@@ -7,7 +7,6 @@ import { cliKeeping, workspace } from "./helpers.ts";
 
 const names = ["no-original", "original-unchanged", "original-edited", "original-broken"];
 const all = names.map((n) => fileURLToPath(new URL(`../../../fixtures/apps/aicc/${n}.aicc.png`, import.meta.url)));
-const edited = all[2]!;
 
 test("inspect names each AICC fixture's form", async () => {
   for (const f of all) {
@@ -17,11 +16,11 @@ test("inspect names each AICC fixture's form", async () => {
   }
 });
 
-test("upgrade writes the edited fixture as a V4 card that validates", async () => {
+test.each(names)("upgrade writes %s as a V4 card that validates", async (name) => {
   const w = await workspace();
-  const r = await cliKeeping(all, "upgrade", edited, "-o", w.outDir, "--guesses", "accept");
+  const r = await cliKeeping(all, "upgrade", all[names.indexOf(name)]!, "-o", w.outDir, "--guesses", "accept");
   expect(r.code).toBe(0);
-  const out = join(w.outDir, "original-edited.aicc.v4+v31.png");
+  const out = join(w.outDir, `${name}.aicc.v4+v31.png`);
   const lifted = liftFile(new Uint8Array(await readFile(out)), "out.png");
   expect(lifted.doc.spec).toBe("chara_card_v4");
   expect(lifted.report.changes.filter((c) => c.kind !== "info")).toEqual([]);
