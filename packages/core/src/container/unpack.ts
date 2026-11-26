@@ -65,8 +65,16 @@ function parseJsonText(text: string): unknown {
   return checkDepth(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
 }
 
-/** JSON bytes → the value, and whether invalid UTF-8 was replaced. Throws what JSON.parse throws. */
+/** The most bytes one card's JSON text may hold; a larger one is not parsed (character-card-specs CHOICES "Card size
+ * limit"): JSON.parse of 16 MiB of `{},` took 1.2 GB. A JSON input and a CHARX card file count their UTF-8 bytes, a
+ * PNG card chunk its base64 text (4 characters to 3 bytes). */
+export const MAX_CARD_BYTES = 8 * 1024 * 1024;
+const overCap = (bytes: number): string => `${bytes} bytes, more than the ${MAX_CARD_BYTES / 1024 / 1024} MiB a card may hold`;
+
+/** JSON bytes → the value, and whether invalid UTF-8 was replaced. Throws what JSON.parse throws, and
+ * ReadError("too-large") over MAX_CARD_BYTES. */
 function parseJsonBytes(bytes: Uint8Array): { json: unknown; replaced?: true } {
+  if (bytes.length > MAX_CARD_BYTES) throw new ReadError("too-large", `The card's JSON is ${overCap(bytes.length)}, so it was not read.`);
   const { text, replaced } = decodeUtf8(bytes);
   const json = parseJsonText(text);
   return replaced ? { json, replaced } : { json };
@@ -78,6 +86,9 @@ const replacedNote = (source: string): UnpackNote => ({ kind: "info",
   message: `Some bytes were not valid UTF-8 and were replaced with U+FFFD (invalid UTF-8 replaced in ${source}).` });
 
 function decodeChunkPayload(text: string): { json: unknown; error?: string; replaced?: true } {
+  // Measured before decoding: an over-limit chunk is read as one that doesn't parse, so another keyword can be used.
+  const size = Math.floor((text.length * 3) / 4);
+  if (size > MAX_CARD_BYTES) return { json: undefined, error: `the chunk holds ${overCap(size)}` };
   const bytes = decodeBase64(text);
   try {
     if (bytes) return parseJsonBytes(bytes);
@@ -230,6 +241,10 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   for (const path of ["card_v4.json", "card.json"] as const) {
     const data = members.get(path);
     if (!data) continue;
+    if (data.length > MAX_CARD_BYTES) {
+      payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} holds ${overCap(data.length)}` });
+      continue;
+    }
     try {
       payloads.push({ location: { kind: "charx-file", path }, ...parseJsonBytes(data) });
     } catch (e) {

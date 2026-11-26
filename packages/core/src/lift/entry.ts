@@ -490,6 +490,21 @@ function removeWithFallbacks(run: string[], i: number): string[] {
   return run.splice(i, n);
 }
 
+/** The run without every `@@name` line and the fallback lines that follow each, in one pass (a findIndex-and-splice
+ * loop was quadratic: 100,000 `@@end` lines took seconds); the removed lines are returned in order. */
+function removeAllWithFallbacks(run: string[], name: string): string[] {
+  const kept: string[] = [];
+  const removed: string[] = [];
+  let dropping = false;
+  for (const line of run) {
+    if (isFallbackLine(line) && dropping) { removed.push(line); continue; }
+    dropping = decoratorName(line) === name;
+    (dropping ? removed : kept).push(line);
+  }
+  run.splice(0, run.length, ...kept);
+  return removed;
+}
+
 /** Step 9 (packages/CHOICES.md, "Step 9, `@@end`" and "Step 9, `@@priority`"): only the first `@@end` and the first
  * `@@depth` count. With no `@@depth`, the `@@end` line becomes `@@depth 0`; beside one, the later of the two decides,
  * and the `@@end` line goes with its fallbacks. Every later `@@end` line goes too, and a fallback `@@@end` becomes
@@ -512,7 +527,7 @@ function step9Risu(b: Building, ctx: EntryContext): void {
       if (end > depth) run[depth] = "@@depth 0";
       removed.push(...removeWithFallbacks(run, end));
     }
-    for (let i = firstOf("end"); i >= 0; i = firstOf("end")) removed.push(...removeWithFallbacks(run, i));
+    for (const line of removeAllWithFallbacks(run, "end")) removed.push(line);
   }
   let fallbackEnd = false;
   run.forEach((line, i) => {
@@ -540,8 +555,7 @@ function step9Risu(b: Building, ctx: EntryContext): void {
       rec.add({ step: "lorebook.risu-decorators", kind: "loss", path: `${path}/priority`, before: src.priority ?? had, after: e.priority,
         specRef: "§13.4 step 9", message: "The entry's priority was replaced by its @@priority line's. The old value is kept in extensions.ccedit." });
     }
-    const lines: string[] = [];
-    for (let i = firstOf("priority"); i >= 0; i = firstOf("priority")) lines.push(...removeWithFallbacks(run, i));
+    removeAllWithFallbacks(run, "priority");
     keepOriginal(e, "/content", src.content ?? b.original);
     rec.add({ step: "lorebook.risu-decorators", kind: "mechanical", path: `${path}/priority`, before: line,
       after: e.priority, specRef: "§13.4 step 9", message: "RisuAI's @@priority became the entry's priority." });
