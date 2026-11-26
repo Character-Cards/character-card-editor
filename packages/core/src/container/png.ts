@@ -68,8 +68,8 @@ export function readChunks(bytes: Uint8Array): PngChunk[] {
 
 /** The chunks up to IEND, and how many bytes follow IEND (they belong to no chunk and are not carried). */
 /** `badEndCrc`: the IEND chunk is empty but its checksum is wrong. Some card exports end with an IEND whose CRC is
- * 00000000; an empty chunk guards nothing, so the file is still read (docs/BEYOND-SPEC.md, "Where ccedit differs from
- * the reference libraries"). */
+ * 00000000; an empty chunk guards nothing, so the file is still read, with a note (packages/CHOICES.md, "PNG, damage";
+ * fixtures/spec/containers/png-iend-bad-crc). */
 export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: number; badEndCrc: boolean } {
   if (!isPng(bytes)) throw new ReadError("bad-png", "The file is not a PNG picture.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

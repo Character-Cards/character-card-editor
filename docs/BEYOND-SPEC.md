@@ -83,11 +83,6 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   `read` takes it for a V1 card.
 - **CHARX write path checks.** When writing, ccedit refuses an asset path with `..`, `\`, an empty segment or the
   names `card.json` / `card_v4.json` at the root (names fold A to Z only). Reading is unaffected.
-- **A wrong checksum on an empty IEND is excused.** Some card exports end their PNG with an IEND chunk whose CRC is
-  `00000000` instead of `ae426082`. The chunk is empty, so nothing it guards can be damaged: ccedit reads the file and
-  records an `info` change saying so, and a PNG it writes has the right checksum. A wrong checksum on any other chunk,
-  or on an IEND that holds data, is still refused (`bad-crc`), as the reference refuses every one. No spec fixture has
-  this case, so the cross-check shows no difference.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.
