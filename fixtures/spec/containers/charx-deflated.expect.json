@@ -1,0 +1,6 @@
+{
+  "reads": "a",
+  "via": "card.json",
+  "why": "`card.json` of a CHARX file is compressed with deflate, at its declared size. The reader inflates it and reads the card.",
+  "basis": "spec"
+}

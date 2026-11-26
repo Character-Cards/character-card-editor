@@ -1,4 +1,4 @@
-import { inflateSync } from "fflate";
+import { Inflate } from "fflate";
 import { crc32 } from "./png.js";
 import { CardError } from "./types.js";
 // The archive is read and written here, not with fflate's `zipSync`/`unzipSync`: those keep entries in a plain
@@ -9,7 +9,7 @@ const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 0
 const u64 = (b, i) => u32(b, i) + u32(b, i + 4) * 0x100000000;
 const EOCD = 0x06054b50, EOCD64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
 const MAX32 = 0xffffffff;
-const utf8 = new TextDecoder("utf-8");
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true }); // keeps a leading U+FEFF: a name like `card.json` is not it
 const latin1 = (b) => { let s = ""; for (const x of b)
     s += String.fromCharCode(x); return s; };
 /** The end of central directory record, searched for from the end: a comment of up to 65,535 bytes may follow it. */
@@ -19,11 +19,40 @@ function findEocd(b) {
             return e;
     return -1;
 }
+/** The input is fed to the inflater in pieces of this size, so output past the declared size stops it early. */
+const INFLATE_STEP = 4096;
+/**
+ * Inflates raw deflate data whose declared size is `size`. Returns `null` once the output passes `size`, without
+ * decoding the rest. A stream that ends early throws; one that ends short of `size` gives what it holds.
+ */
+function inflateAtMost(data, size) {
+    const out = new Uint8Array(size);
+    let n = 0, over = false;
+    const inflater = new Inflate((chunk) => {
+        if (over)
+            return;
+        if (n + chunk.length > size) {
+            over = true;
+            return;
+        }
+        out.set(chunk, n);
+        n += chunk.length;
+    });
+    let at = 0;
+    do {
+        const end = Math.min(at + INFLATE_STEP, data.length);
+        inflater.push(data.subarray(at, end), end === data.length);
+        at = end;
+    } while (at < data.length && !over);
+    return over ? null : out.subarray(0, n);
+}
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
  * prefix that happens to hold the bytes of a local file header doesn't matter, and an archive whose offsets were
  * already adjusted for the prefix (`zip -A`) reads too. ZIP64 records are read. Directory entries are left out.
+ * An archive is refused when two entries overlap (records sharing one stream would each inflate it again), and when
+ * a compressed entry inflates to more than its declared size.
  */
 export function readCharx(bytes) {
     try {
@@ -43,7 +72,7 @@ export function readCharx(bytes) {
         const prefix = cdEnd - cdSize - cdOffset;
         if (prefix < 0)
             return { ok: false, error: "bad ZIP: central directory out of range" };
-        const files = new Map();
+        const entries = [];
         let p = prefix + cdOffset;
         for (let i = 0; i < count; i++) {
             if (p + 46 > bytes.length || u32(bytes, p) !== CENTRAL)
@@ -79,14 +108,30 @@ export function readCharx(bytes) {
             const start = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28);
             if (start + packed > bytes.length)
                 return { ok: false, error: `bad ZIP: ${name} runs past the end` };
+            if (method !== 0 && method !== 8)
+                return { ok: false, error: `bad ZIP: unknown compression method ${method} for ${name}` };
+            entries.push({ name, method, local, start, packed, size });
+        }
+        // Each entry spans its local header and its data. Sorted by where they start (ties keep the directory's order),
+        // an entry that starts before the previous one ends overlaps it.
+        const spans = entries.map((it, i) => ({ it, i })).sort((a, b) => a.it.local - b.it.local || a.i - b.i);
+        for (let k = 1; k < spans.length; k++) {
+            const before = spans[k - 1].it, it = spans[k].it;
+            if (it.local < before.start + before.packed)
+                return { ok: false, error: `bad ZIP: ${it.name} overlaps another entry` };
+        }
+        const files = new Map();
+        for (const { name, method, start, packed, size } of entries) {
             const data = bytes.subarray(start, start + packed);
             let content;
             if (method === 0)
                 content = data.slice();
-            else if (method === 8)
-                content = inflateSync(data, { out: new Uint8Array(size) });
-            else
-                return { ok: false, error: `bad ZIP: unknown compression method ${method} for ${name}` };
+            else {
+                const inflated = inflateAtMost(data, size);
+                if (inflated === null)
+                    return { ok: false, error: `bad ZIP: ${name} is larger than its declared size` };
+                content = inflated;
+            }
             if (!name.endsWith("/"))
                 files.set(name, content);
         }

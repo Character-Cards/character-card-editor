@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "`card.json` of a CHARX file is compressed with deflate and inflates to one byte more than its declared size. The reader stops at the declared size and refuses the archive as damaged, so no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+  "basis": "convention"
+}

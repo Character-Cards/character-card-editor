@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "Three central directory records of a CHARX file point at the same local entry, `card.json`. Entries that overlap are refused, since records sharing one compressed stream would each inflate it again, so the archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+  "basis": "convention"
+}

@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "The card file of a CHARX file is named U+FEFF then `card.json`. A byte order mark in a ZIP member name is kept, so the name is not `card.json`, the file is an asset and no card is read (packages/CHOICES.md, \"CHARX, entries\").",
+  "basis": "convention"
+}

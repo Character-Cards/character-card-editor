@@ -1,6 +1,6 @@
 # Source
 
-`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `6cabd10` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
+`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `f7b11a4` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
 
 ## Files
 
@@ -9,8 +9,8 @@
 | `core/LICENSE` | `3e410525d8fd18ddc3bfaa0c8f7cc5bc3ac63edb8a4c5edc7aa0857063991344` |
 | `core/dist/base64.d.ts` | `3759baaa3cd556532966d611dca0a671b4d205fb1dde701fdddeae0cc0453e71` |
 | `core/dist/base64.js` | `375b47589f6077a5dd33a0c1b0e67eb30f9d578cf551bcd025ac1b089804e657` |
-| `core/dist/charx.d.ts` | `2cfa9bb308476400ba29a7af5c91dbd86fc82633f44a8063b530f68dca111c99` |
-| `core/dist/charx.js` | `4991d61edda7dcd8a987a6fc7b51f773a503a2c22f860e4a3360c695bf46d56a` |
+| `core/dist/charx.d.ts` | `54b4a17784c9477b71687ce49f22d1b08363c7a0e169f1b8e88423b9a33db4de` |
+| `core/dist/charx.js` | `76b067e2dc06dd5436b56f8ca96efa23b7e47dbd32d3bbe158d31d793e8abe3e` |
 | `core/dist/decorators.d.ts` | `bc8e13aec91c57c413caa33b2d8ae2adb5dc20dd7181e076617814fdaed2e0a9` |
 | `core/dist/decorators.js` | `f89d43b19ecbb1becceb7574458faa033538ae5bf095de744ffd87ed5bb35e6c` |
 | `core/dist/detect.d.ts` | `8aef74314694ecdad1b307e0cff6f5143ca222a5c74f2832d0159f67cf4e9fb2` |
@@ -52,8 +52,8 @@
 | `app-readers/dist/base64.js` | `fa776abd340a63b7b583e9cd8e96e1dda5f409897989c785103d8f68852ce307` |
 | `app-readers/dist/byaf.d.ts` | `620446f2fc5d7781c985ca3f1a7756decd23e4d3d06c367df4241a7baddd02be` |
 | `app-readers/dist/byaf.js` | `56729d8596cd2ff2ae1fc10f2eba8933e155cb45a09e66c75ddfe47896803ef2` |
-| `app-readers/dist/charx.d.ts` | `2768971b81a43554d2a28f5d2e921647a06ee14e7d9924f9b035a67b11635b91` |
-| `app-readers/dist/charx.js` | `f2968a2d66355b2d45669973df69d5649d5f0b84b8c69ee5bf00a7d182a77d27` |
+| `app-readers/dist/charx.d.ts` | `bc24453e8a050cd3ede19026a7fe62a755aeb6c6313b25b2009abec85c59e779` |
+| `app-readers/dist/charx.js` | `0520db0f3a3ef93fa01d882e1fbdbb0f714f64eea6e9d04efcc806f620776266` |
 | `app-readers/dist/detect.d.ts` | `a9fa0c3b2efdbbca3643ce1e727dc7085f5691342645b188b80b1ee6b16ca031` |
 | `app-readers/dist/detect.js` | `85cf7e13d085deb3b44d6577e72da9df7c8d9139f563bf061c804917446547bc` |
 | `app-readers/dist/index.d.ts` | `4ca17058614e3761d357ff297354e1573ea9fffbcce363a277da3320a07b2e4f` |
