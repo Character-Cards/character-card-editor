@@ -44,6 +44,7 @@ describe("no AICC key is lost (property)", () => {
     bookName: fc.boolean(), ui: fc.boolean(), creator: fc.boolean(), notes: fc.boolean(), version: fc.boolean(),
     rules: fc.nat(2), patterns: fc.nat(2), greetings: fc.nat(3), examples: fc.nat(2), group: fc.nat(2), tags: fc.nat(2), entries: fc.nat(2),
     position: fc.array(fc.constantFrom("before_char", "after_char"), { minLength: 2, maxLength: 2 }),
+    flags: fc.array(fc.record({ enabled: fc.boolean(), constant: fc.boolean(), selective: fc.boolean(), use_regex: fc.boolean() }), { minLength: 2, maxLength: 2 }),
     topUnknown: fc.boolean(), dataUnknown: fc.boolean(), metaUnknown: fc.boolean(), entryUnknown: fc.boolean(),
   });
 
@@ -63,8 +64,8 @@ describe("no AICC key is lost (property)", () => {
       return { [key]: value };
     };
     const entries = Array.from({ length: f.entries }, (_, i) => ({
-      id: num(), keys: list(1), secondary_keys: [], content: tok(), comment: "", enabled: true, constant: false, selective: false,
-      insertion_order: num(), position: f.position[i], use_regex: false, extensions: {}, ...(i === 0 ? unknown(f.entryUnknown, ["data", "world", "worldbook_entries", "0"]) : {}),
+      id: num(), keys: list(1), secondary_keys: f.flags[i].selective ? list(1) : [], content: tok(), comment: "", ...f.flags[i],
+      insertion_order: num(), position: f.position[i], extensions: {}, ...(i === 0 ? unknown(f.entryUnknown, ["data", "world", "worldbook_entries", "0"]) : {}),
     }));
     const doc: JsonObject = {
       spec: "aicc_card", spec_version: "1.0", id: tok(), aicc_id: tok(), aicc_version: { id: num(), number: num() },
@@ -105,6 +106,7 @@ describe("no AICC key is lost (property)", () => {
   test("every non-empty leaf is in the card, extensions.aicc or the kept original", () => {
     fc.assert(fc.property(flags, (f) => {
       const { doc, unknowns } = build(f);
+      const flags = (f as { flags: Record<string, boolean>[] }).flags;
       const out = liftJson(structuredClone(doc)).doc.data as JsonObject;
       const ext = out.extensions as JsonObject | undefined;
       if (!ext) throw new Error("lost: extensions is missing");
@@ -113,11 +115,23 @@ describe("no AICC key is lost (property)", () => {
       const original = (ext.ccedit as JsonObject | undefined)?.original;
       const lost: string[] = [];
       for (const { path, key, value } of leaves(doc)) {
+        if (/^\/data\/world\/worldbook_entries\/\d+\/(enabled|constant|selective|use_regex)$/.test(path)) continue; // checked per entry below
         if (path === "/spec") continue; // the form's own tag: the card is labelled chara_card_v4 instead
         if (typeof value === "string") {
           if (!text.includes(value)) lost.push(path);
         } else if (value !== false && !hasKeyed(out, key, value) && !hasKeyed(original, key, value)) lost.push(path);
       }
+      // Each entry's flags: enabled and constant stay on the V4 entry; selective is the @@additional_keys decorator;
+      // use_regex stays on the entry when false and moves to the kept original when true.
+      const book = at(out, ["character_book", "entries"]) as JsonObject[] | undefined;
+      (doc.data as any).world.worldbook_entries.forEach((_: unknown, i: number) => {
+        const e = book?.[i];
+        const o = (e?.extensions as any)?.ccedit?.original;
+        if (e?.enabled !== flags[i]!.enabled) lost.push(`entries/${i}/enabled`);
+        if (e?.constant !== flags[i]!.constant) lost.push(`entries/${i}/constant`);
+        if (String(e?.content).includes("@@additional_keys") !== flags[i]!.selective) lost.push(`entries/${i}/selective`);
+        if (flags[i]!.use_regex ? o?.["/use_regex"] !== true : e?.use_regex !== false) lost.push(`entries/${i}/use_regex`);
+      });
       for (const u of unknowns) if (kept(out, aicc, u.path) !== u.value) lost.push(`unknown key ${u.path.join("/")}`);
       if (lost.length) throw new Error(`lost: ${lost.join(", ")}`);
     }), { numRuns: 100 });
