@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { writeChunks } from "@ccedit/core";
 import { ImportZone } from "../src/list/ImportZone.tsx";
 import { WorkspaceProvider } from "../src/state/WorkspaceContext.tsx";
 import { encode, openWorkspace, renderReadOnly, renderWithWorkspace, testLock, v1Card, v2Card } from "./helpers.tsx";
@@ -22,6 +23,36 @@ async function setup() {
   await renderWithWorkspace(workspace, <ImportZone />);
   return { workspace, user: userEvent.setup() };
 }
+
+/** A valid PNG with no card in it (artwork, a SillyTavern sprite). */
+const plainPng = (): Uint8Array => writeChunks([
+  { type: "IHDR", data: new Uint8Array([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]) },
+  { type: "IEND", data: new Uint8Array() },
+]);
+
+describe("pictures with no card", () => {
+  test("a folder import counts them as skipped, without a notice each; real failures are still listed", async () => {
+    const { workspace, user } = await setup();
+    await user.upload(folderInput(), [
+      card("characters/Seraphina.json", "Seraphina"),
+      picked("characters/Seraphina/joy.png", plainPng()),
+      picked("characters/Seraphina/realization.png", plainPng()),
+      picked("characters/broken.json", "{ not json"),
+    ]);
+    expect((await summary()).textContent)
+      .toBe("Imported 1 card; 0 already in the workspace; 1 failed; 0 other files skipped; 2 pictures with no card skipped");
+    expect((await workspace.summaries()).map((s) => s.name)).toEqual(["Seraphina"]);
+    const problems = screen.getByRole("list", { name: "Import problems" });
+    expect(problems.textContent).not.toMatch(/joy\.png|realization\.png|holds no card/);
+    expect(within(problems).getByText("characters/broken.json").closest("li")!.textContent).toMatch(/couldn't be imported/);
+  });
+  test("one picture imported on its own still says it holds no card", async () => {
+    const { user } = await setup();
+    await user.upload(screen.getByTestId("import-input"), [new File([plainPng() as BlobPart], "joy.png", { type: "image/png" })]);
+    const problems = await screen.findByRole("list", { name: "Import problems" });
+    expect(within(problems).getByText("joy.png").closest("li")!.textContent).toMatch(/The picture holds no card/);
+  });
+});
 
 describe("Import folder…", () => {
   test("is a read-only directory input beside Import", async () => {

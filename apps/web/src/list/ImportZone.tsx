@@ -73,22 +73,25 @@ export function ImportZone() {
   const failedNotices = (failed: readonly FolderFailure[]): Notice[] =>
     failed.map((f) => ({ key: `n${++seq.current}`, kind: "failed", fileName: f.fileName, text: f.reason }));
 
-  /** One importFiles call; its failures become notices, and so do its duplicates when `listDuplicates` (bulk imports only count them). */
-  const importBatch = async (files: { name: string; bytes: Uint8Array }[], { listDuplicates, paths }: { listDuplicates: boolean; paths?: ReadonlyMap<string, string> }): Promise<ImportResult> => {
+  /** One importFiles call; its failures and duplicates become notices. A `bulk` import (a folder, or three or more
+   * files) only counts its duplicates and its pictures with no card (artwork, SillyTavern sprites): `pictures`, which
+   * are left out of `failed`. */
+  const importBatch = async (files: { name: string; bytes: Uint8Array }[], { bulk, paths }: { bulk: boolean; paths?: ReadonlyMap<string, string> }): Promise<ImportResult & { pictures: number }> => {
     let result: ImportResult;
     try {
       result = await workspace.importFiles(files);
     } catch (e) {
       result = { imported: [], duplicates: [], failed: files.map((f) => ({ fileName: f.name, reason: message(e) })) };
     }
+    const failed = bulk ? result.failed.filter((f) => !f.plainPicture) : result.failed;
     const named = (name: string) => paths?.get(name) ?? name;
     const next: Notice[] = [
-      ...failedNotices(result.failed.map((f) => ({ ...f, fileName: named(f.fileName) }))),
-      ...(listDuplicates ? result.duplicates : []).map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: `${named(d.fileName)}${d.item ? ` (${d.item.label})` : ""}`,
+      ...failedNotices(failed.map((f) => ({ ...f, fileName: named(f.fileName) }))),
+      ...(bulk ? [] : result.duplicates).map((d): Notice => ({ key: `n${++seq.current}`, kind: "duplicate", fileName: `${named(d.fileName)}${d.item ? ` (${d.item.label})` : ""}`,
         text: "is already in the workspace", existing: d.existing })),
     ];
     if (next.length) setNotices((n) => [...n, ...next]);
-    return result;
+    return { ...result, failed, pictures: result.failed.length - failed.length };
   };
 
   const readOnlyNotices = (names: readonly string[]) =>
@@ -104,7 +107,7 @@ export function ImportZone() {
     setBusy(true);
     let result: ImportResult;
     try {
-      result = await importBatch(files, { listDuplicates: true });
+      result = await importBatch(files, { bulk: false });
     } finally {
       setBusy(false);
     }
@@ -163,7 +166,7 @@ export function ImportZone() {
       setSummary("Nothing was imported.");
       return;
     }
-    const tally = { imported: 0, duplicates: 0, ...start };
+    const tally = { imported: 0, duplicates: 0, pictures: 0, ...start };
     const total = cards.length;
     let done = 0;
     let first: CardId | undefined;
@@ -179,10 +182,11 @@ export function ImportZone() {
         if (failed.length) setNotices((n) => [...n, ...failedNotices(failed)]);
         tally.failed += failed.length;
         for (const group of distinctNames(read)) {
-          const result = await importBatch(group.map(({ name, bytes }) => ({ name, bytes })), { listDuplicates: false, paths: new Map(group.map((g) => [g.name, g.path])) });
+          const result = await importBatch(group.map(({ name, bytes }) => ({ name, bytes })), { bulk: true, paths: new Map(group.map((g) => [g.name, g.path])) });
           tally.imported += result.imported.length;
           tally.duplicates += result.duplicates.length;
           tally.failed += result.failed.length;
+          tally.pictures += result.pictures;
           first ??= result.imported[0];
         }
         done += batch.length;

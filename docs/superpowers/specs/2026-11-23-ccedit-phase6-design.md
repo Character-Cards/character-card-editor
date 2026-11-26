@@ -49,7 +49,7 @@ Out of scope: packing a phase 5 card folder in the browser (§3 skips them), thu
   `ccedit-folder.json` (a phase 5 card folder), listed once as "‹folder›: a card folder — pack it with `ccedit pack`".
 - **How.** Files are read and passed to the existing `workspace.importFiles` in batches of 20, in path order, so memory
   stays bounded. A progress line shows "Importing 40 of 312…" with **Cancel**, which stops before the next batch
-  (cards already imported stay). Failures are reported per file as before; duplicates (same sha256) are counted in the summary only, not listed per file (2026-11-25). A one- or two-file import or a paste still lists a duplicate with its Show button.
+  (cards already imported stay). Failures are reported per file as before; duplicates (same sha256) are counted in the summary only, not listed per file (2026-11-25). A one- or two-file import or a paste still lists a duplicate with its Show button. Likewise a PNG/APNG with no card chunk in any form (artwork, SillyTavern expression sprites) is counted in the summary as "N pictures with no card skipped", not listed (2026-11-26); a one- or two-file import still lists it.
 - **Summary** when it ends: "Imported 271 cards; 30 already in the workspace; 11 failed; 41 other files skipped".
 - **Storage.** Before starting, `workspace.usage()` is compared with the selected files' total size; when they may not
   fit, a confirm dialog says so and offers to go on or stop. Memory mode (no IndexedDB) shows its usual banner.

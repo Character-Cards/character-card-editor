@@ -3,10 +3,14 @@ export type ReadErrorCode = "bad-png" | "bad-crc" | "bad-zip" | "bad-json" | "ba
 /** A file that can't be read as a card. The bytes are always kept by the caller. */
 export class ReadError extends Error {
   readonly code: ReadErrorCode;
-  constructor(code: ReadErrorCode, message: string) {
+  /** "no-card" only: the file is a picture with no card chunk in any form (artwork, a SillyTavern sprite), as opposed
+   * to one whose card is in a chunk form a reader may not read. A folder import counts such pictures as skipped. */
+  readonly plainPicture: boolean;
+  constructor(code: ReadErrorCode, message: string, options: { plainPicture?: boolean } = {}) {
     super(message);
     this.name = "ReadError";
     this.code = code;
+    this.plainPicture = options.plainPicture ?? false;
   }
 }
 

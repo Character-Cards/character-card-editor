@@ -155,3 +155,21 @@ describe("a PNG whose empty IEND has a wrong checksum", () => {
       message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." }));
   });
 });
+
+describe("a picture with no card", () => {
+  const plain = () => makePng();
+  test("is no-card and marked as a plain picture", () => {
+    let error: unknown;
+    try { liftFile(plain(), "joy.png"); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(ReadError);
+    expect((error as ReadError).code).toBe("no-card");
+    expect((error as ReadError).plainPicture).toBe(true);
+  });
+  test("one whose card is in a chunk form a reader can't read is not a plain picture", () => {
+    const ztxt = { type: "zTXt", data: new Uint8Array([...new TextEncoder().encode("chara"), 0, 0, 1, 2, 3]) };
+    let error: unknown;
+    try { liftFile(makePng([ztxt]), "odd.png"); } catch (e) { error = e; }
+    expect((error as ReadError).code).toBe("no-card");
+    expect((error as ReadError).plainPicture).toBe(false);
+  });
+});

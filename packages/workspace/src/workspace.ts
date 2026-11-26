@@ -17,7 +17,8 @@ export interface ImportResult {
   imported: CardId[];
   /** `item`: which item of a multi-item file is already here (absent for a single-item file). */
   duplicates: { fileName: string; existing: CardId; item?: ItemRef }[];
-  failed: { fileName: string; reason: string }[];
+  /** `plainPicture`: a picture with no card at all (ReadError.plainPicture); a folder import counts it as skipped. */
+  failed: { fileName: string; reason: string; plainPicture?: true }[];
 }
 
 export interface ExportResult {
@@ -381,7 +382,8 @@ export class Workspace {
       try {
         items = liftFileItems(file.bytes, file.name);
       } catch (e) {
-        result.failed.push({ fileName: file.name, reason: e instanceof ReadError ? e.message : `The upgrade failed: ${message(e)}` });
+        result.failed.push({ fileName: file.name, reason: e instanceof ReadError ? e.message : `The upgrade failed: ${message(e)}`,
+          ...(e instanceof ReadError && e.plainPicture ? { plainPicture: true as const } : {}) });
         continue;
       }
       for (const lifted of items) {

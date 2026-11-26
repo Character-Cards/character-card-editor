@@ -43,6 +43,14 @@ describe("open", () => {
 });
 
 describe("importFiles", () => {
+  test("a picture with no card fails, marked as a plain picture; any other failure is not", async () => {
+    const { ws } = await setup();
+    const result = await ws.importFiles([{ name: "joy.png", bytes: makePng() }, { name: "broken.json", bytes: new TextEncoder().encode("{") }]);
+    expect(result.failed).toEqual([
+      { fileName: "joy.png", reason: "The picture holds no card.", plainPicture: true },
+      { fileName: "broken.json", reason: expect.any(String) },
+    ]);
+  });
   test("a V3 card becomes a V4 record with its original and an upgrade sidecar", async () => {
     const { ws, events } = await setup();
     const file = jsonFile("kaylee.json", v3Card());
