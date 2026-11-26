@@ -1,4 +1,5 @@
 import { ReadError } from "../errors.ts";
+import { assetPathKey, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
@@ -117,6 +118,10 @@ const sourceName = (location: PayloadLocation): string =>
   location.kind === "json-file" ? "json" : location.kind === "png-chunk" ? location.keyword : location.kind === "charx-file" ? location.path : "";
 
 /** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). */
+/** An asset whose path the writers refuse is kept; the note names it for a caller that extracts files. */
+const unsafeNote = (path: string, why: string): UnpackNote => ({ kind: "info",
+  message: `The asset ${JSON.stringify(path)} ${why}; it is kept, but writing the card as it is will be refused until the asset is renamed or removed.` });
+
 function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: readonly string[] = []): Payload {
   const chosen = choose(payloads, skipped);
   if (chosen.replaced) notes.push(replacedNote(sourceName(chosen.location)));
@@ -131,6 +136,7 @@ function unpackPng(bytes: Uint8Array): Unpacked {
   const assets: Record<string, Uint8Array> = {};
   const image: PngChunk[] = [];
   const notes: UnpackNote[] = [];
+  const pathKeys = new Map<string, string>();
   if (badEndCrc) {
     notes.push({ kind: "info", message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." });
   }
@@ -166,6 +172,11 @@ function unpackPng(bytes: Uint8Array): Unpacked {
           : { kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} appears more than once with different files; the later one replaced the earlier, which was left out.` });
       }
       assets[key] = data;
+      const assetPath = key.slice("__asset:".length);
+      const pathKey = assetPathKey(assetPath);
+      const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null);
+      if (why !== null) notes.push(unsafeNote(assetPath, why));
+      if (!pathKeys.has(pathKey)) pathKeys.set(pathKey, assetPath);
       continue;
     }
     image.push(chunk);
@@ -265,9 +276,14 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   if (!payloads.length) throw new ReadError("no-card", "The CHARX archive has no card_v4.json or card.json.");
   if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
   const assets: Record<string, Uint8Array> = {};
+  const pathKeys = new Map<string, string>();
   for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
+    const key = assetPathKey(path);
+    const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null);
+    if (why !== null) notes.push(unsafeNote(path, why));
+    if (!pathKeys.has(key)) pathKeys.set(key, path);
   }
   const chosen = chosenWithNote(payloads, notes);
   return { container: "charx", payloads, chosen, binaries: { assets }, notes };

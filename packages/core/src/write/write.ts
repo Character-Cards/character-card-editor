@@ -2,6 +2,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
+import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
@@ -52,8 +53,6 @@ const CARD_CHUNKS = new Set(["ccv4", "ccv3", "chara"]);
 const ASSET_PREFIX = "chara-ext-asset_";
 const ICON_PATH = "assets/icon/images/main.png";
 const EMBEDDED = "embeded://";
-/** Archive entries that belong to the writer, not to assets (a V3-only reader would load card.json). */
-const RESERVED = new Set(["card.json", "card_v4.json"]);
 
 /** The object assets with their index in the raw `data.assets` array (change paths point at that index). */
 const assetsOf = (doc: JsonObject): { asset: JsonObject; index: number }[] => {
@@ -134,16 +133,25 @@ function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: C
   return file;
 }
 
-/** A-Z folded to a-z, and nothing else (packages/CHOICES.md, "CHARX, asset paths"; fixtures/spec/write/charx-paths.json). */
-const foldAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
-
-/** Asset URIs from a lifted card are untrusted: refuse any name a zip extractor could take outside its folder. */
-function archivePath(uri: string): string {
-  const path = uri.slice(EMBEDDED.length);
-  const segments = path.split("/");
-  if (path.includes("\\") || RESERVED.has(foldAscii(path)) || segments.some((s) => s === "" || s === "." || s === "..")) {
-    throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} has a path that is absolute or leaves the archive, so the CHARX can't hold it.`);
+/** Assets from a lifted card are untrusted: refuse a uri or a file name a zip extractor could take outside its folder,
+ * or that names a file differently on another system (packages/CHOICES.md, "CHARX, asset paths"). */
+function checkAssetUris(doc: JsonObject): void {
+  for (const { asset } of assetsOf(doc)) {
+    const why = unsafeEmbeddedUri(asset.uri);
+    if (why !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(asset.uri)} ${why}, so it can't be written.`);
   }
+}
+
+function archivePath(uri: string, keys: Map<string, string>): string {
+  const path = uri.slice(EMBEDDED.length);
+  const why = unsafeAssetPath(path);
+  if (why !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${why}, so the CHARX can't hold it.`);
+  const key = assetPathKey(path);
+  const other = keys.get(key);
+  if (other !== undefined) {
+    throw new WriteError("bad-path", `The assets ${JSON.stringify(other)} and ${JSON.stringify(uri)} are the same file up to case and form, so the CHARX can't hold both.`);
+  }
+  keys.set(key, uri);
   return path;
 }
 
@@ -176,6 +184,7 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
 function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
   const doc = clone(source);
+  checkAssetUris(doc);
   if (options.provenance) withProvenance(doc, options.provenance);
   if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
   const carried: Carried = new Set();
@@ -204,9 +213,10 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
   }
   // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
   const files = new Map<string, Uint8Array>();
+  const keys = new Map<string, string>();
   for (const [uri, file] of Object.entries(binaries.assets)) {
     if (!uri.startsWith(EMBEDDED)) continue;
-    files.set(archivePath(uri), file);
+    files.set(archivePath(uri, keys), file);
     carried.add(uri);
   }
   for (const { asset, index } of assetsOf(doc)) {

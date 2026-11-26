@@ -1,3 +1,4 @@
+import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
@@ -621,6 +622,13 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
     const [type, uri, name, ex] = (["type", "uri", "name", "ext"] as const).map((k) => get(a, k));
     if (typeof type !== "string" || typeof uri !== "string" || typeof name !== "string" || typeof ex !== "string") {
       down.drop(at, a, 10, `The asset ${at}, which lacks a type, uri, name or ext (a string),`);
+      return;
+    }
+    // An `embeded://` path the writers refuse would name a file outside the archive's folder to whoever resolves it;
+    // the asset is skipped as a malformed one is.
+    const unsafe = unsafeEmbeddedUri(uri);
+    if (unsafe !== null) {
+      down.drop(at, a, 10, `The asset ${at}, whose uri ${unsafe},`);
       return;
     }
     const h: Held = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex };

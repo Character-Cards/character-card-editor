@@ -21,43 +21,9 @@ function refuses(path: string): boolean {
   }
 }
 
-/** [§ phase 15 T1] The refused cases ccedit's writer does not refuse yet (character-card-specs 0435b11 added them);
- * Task 1 aligns the writers and empties this list. `test.fails` keeps it strict: a listed case that passes fails. */
-const KNOWN_NOT_REFUSED = new Set<string>([
-  "C:/x",
-  "x.",
-  "...",
-  "card.json\u0000.png",
-  "a\nb.png",
-  "a\tb.png",
-  "a\u007fb.png",
-  "\ufeffcard.json",
-  "assets/\ufeffx.png",
-  "a\ud800.png",
-  "a\udc00.png",
-  "assets/\u202egnp.exe",
-  "c:evil.png",
-  "a/C:/x.png",
-  "card.json.",
-  "card.json ",
-  "Card.Json. . ",
-  "card.json::$DATA",
-  "a.png:evil.exe",
-  "CON",
-  "aux.png",
-  "a/NUL.txt",
-  "com1.txt",
-  "a\u0085b.png",
-  "a\u202eb.png",
-  "a\u200bb.png",
-  "\uff0e\uff0e\uff0fx",
-  "\uff43\uff41\uff52\uff44.json",
-]);
-
 describe("CHARX, asset paths (fixtures/spec/write/charx-paths.json)", () => {
   test("the fixture has its 55 cases", () => expect(CASES).toHaveLength(55));
-  test("every known case names a fixture path", () => expect([...KNOWN_NOT_REFUSED].filter((p) => !CASES.some((c) => c.path === p))).toStrictEqual([]));
   for (const c of CASES) {
-    (KNOWN_NOT_REFUSED.has(c.path) ? test.fails : test)(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(refuses(c.path)).toBe(c.refused));
+    test(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(refuses(c.path)).toBe(c.refused));
   }
 });
