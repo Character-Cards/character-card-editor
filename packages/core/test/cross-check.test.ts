@@ -113,6 +113,11 @@ const refusedAs = (v: Json): Json => (typeof v === "object" && v !== null && !Ar
 
 /** ccedit's info change for a chosen payload whose invalid UTF-8 was replaced (packages/CHOICES.md, "Warnings"). */
 const isUtf8Info = (c: { kind: string; message: string }): boolean => c.kind === "info" && c.message.includes("not valid UTF-8");
+/** ccedit's note for a PNG whose empty end chunk has a wrong checksum (CHOICES "PNG, damage"). */
+const isEndCrcInfo = (c: { kind: string; message: string }): boolean => c.kind === "info" && c.message.includes("end chunk (IEND) has a wrong checksum");
+/** The reference's warnings, one per CHOICES "Warnings" kind. */
+const REF_UTF8 = "invalid UTF-8 replaced";
+const REF_END_CRC = "PNG end chunk has a wrong checksum";
 
 /** The read aspect, ccedit's side. `lift` is liftFile, or a stand-in in the test that shows the comparison can fail. */
 function cceditRead(bytes: Uint8Array, name: string, lift: typeof liftFile = liftFile): Json {
@@ -121,13 +126,16 @@ function cceditRead(bytes: Uint8Array, name: string, lift: typeof liftFile = lif
   const lifted = lift(bytes, name, { extras: false });
   if (lifted.kind !== "card") return { card: null };
   const chosen = items[0]!.chosen;
-  return { source: sourceOf(chosen.location), card: chosen.json as Json, utf8Replaced: lifted.report.changes.some(isUtf8Info) };
+  return { source: sourceOf(chosen.location), card: chosen.json as Json, utf8Replaced: lifted.report.changes.some(isUtf8Info),
+    endCrcWrong: lifted.report.changes.some(isEndCrcInfo) };
 }
 
-/** The read aspect, the reference's side: its `warnings` are the invalid-UTF-8 ones, present only with a card. */
+/** The read aspect, the reference's side: its `warnings` (present only with a card) are the invalid-UTF-8 ones and
+ * the wrong end-chunk checksum; each is compared on its own. */
 function referenceRead(bytes: Uint8Array): Json {
   const r = read(bytes);
-  return r.card === null ? { card: null } : { source: r.source, card: r.card as Json, utf8Replaced: (r.warnings ?? []).length > 0 };
+  return r.card === null ? { card: null } : { source: r.source, card: r.card as Json, utf8Replaced: (r.warnings ?? []).some((w) => w.startsWith(REF_UTF8)),
+    endCrcWrong: (r.warnings ?? []).includes(REF_END_CRC) };
 }
 
 for (const input of INPUTS) {
@@ -317,6 +325,16 @@ describe("cross-check against the character-card-specs reference library", () =>
   test.each(pairs.map((p) => [`${p.input} [${p.aspect}]`, p] as const))("%s", (_, p) => {
     const problem = problemOf(p);
     if (problem) throw new Error(problem);
+  });
+  test("the read aspect compares the wrong end-chunk checksum report on its own, and it is not vacuous", () => {
+    const bytesOf = (f: string) => new Uint8Array(readFileSync(join(ROOT, f)));
+    const bad = bytesOf("fixtures/spec/containers/png-iend-bad-crc.png");
+    // Both sides report it, and neither mistakes it for invalid UTF-8.
+    expect(cceditRead(bad, "b.png")).toMatchObject({ endCrcWrong: true, utf8Replaced: false });
+    expect(referenceRead(bad)).toMatchObject({ endCrcWrong: true, utf8Replaced: false });
+    const good = bytesOf("fixtures/spec/containers/png-ccv3-only.png");
+    expect(cceditRead(good, "g.png")).toMatchObject({ endCrcWrong: false });
+    expect(referenceRead(good)).toMatchObject({ endCrcWrong: false });
   });
   test("the read aspect compares the invalid-UTF-8 report, and that comparison can fail", () => {
     const damaged = "fixtures/spec/containers/json-invalid-utf8.json";

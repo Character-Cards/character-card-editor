@@ -84,12 +84,20 @@ const detected = (container, cards, replaced = []) => ({ result: { container, ca
  */
 export function detect(input) {
     const { result, replaced } = detectWithSources(input);
-    // One warning for each source text, once, when any card of that source was replaced (CHOICES.md, "Warnings").
+    // A warning about the file itself comes first (CHOICES.md, "PNG, damage"); then one for each source text, once,
+    // when any card of that source was replaced (CHOICES.md, "Warnings").
     const sources = [...new Set(result.cards.filter((_, i) => replaced[i]).map(c => c.source))];
-    return sources.length === 0 ? result : { ...result, warnings: sources.map(warning) };
+    const warnings = [...(result.warnings ?? []), ...sources.map(warning)];
+    const { warnings: _, ...rest } = result;
+    return warnings.length === 0 ? rest : { ...rest, warnings };
 }
 export const warning = (source) => `invalid UTF-8 replaced in ${source}`;
-/** `detect`, with the sources that had text replaced, for `read` to pick from. */
+/** The warning for a PNG whose empty IEND chunk has a wrong CRC (CHOICES.md, "PNG, damage"). */
+export const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
+/**
+ * `detect`, with the sources that had text replaced, for `read` to pick from. Its result's `warnings` holds only the
+ * warning about the file itself (a PNG's end chunk), when there is one.
+ */
 export function detectWithSources(input) {
     const none = detected(null, []);
     try {
@@ -146,7 +154,10 @@ function detectPng(bytes) {
         cards.push(isObject(p.value) ? found(k, p.value) : { source: k, version: null, card: null });
         replaced.push(p.replaced);
     }
-    return detected("png", cards, replaced);
+    const d = detected("png", cards, replaced);
+    if (r.endCrcWrong)
+        d.result.warnings = [END_CRC_WARNING];
+    return d;
 }
 function detectCharx(bytes) {
     const r = readCharx(bytes);

@@ -25,5 +25,10 @@ export interface Detected {
  */
 export declare function detect(input: Input): DetectResult;
 export declare const warning: (source: string) => string;
-/** `detect`, with the sources that had text replaced, for `read` to pick from. */
+/** The warning for a PNG whose empty IEND chunk has a wrong CRC (CHOICES.md, "PNG, damage"). */
+export declare const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
+/**
+ * `detect`, with the sources that had text replaced, for `read` to pick from. Its result's `warnings` holds only the
+ * warning about the file itself (a PNG's end chunk), when there is one.
+ */
 export declare function detectWithSources(input: Input): Detected;

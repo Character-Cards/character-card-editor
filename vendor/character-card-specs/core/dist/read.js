@@ -32,7 +32,12 @@ export function read(input) {
             return result ?? empty();
         const bytes = bytesOf(input);
         const assets = d.container === "png" ? pngAssets(bytes) : charxAssets(bytes);
-        return result ? { ...result, assets } : { ...empty(), assets };
+        if (!result)
+            return { ...empty(), assets };
+        // A warning about the file itself (CHOICES.md, "PNG, damage") comes before the card's own.
+        const warnings = [...(d.warnings ?? []), ...(result.warnings ?? [])];
+        const { warnings: _, ...rest } = result;
+        return warnings.length === 0 ? { ...rest, assets } : { ...rest, assets, warnings };
     }
     catch {
         return empty();

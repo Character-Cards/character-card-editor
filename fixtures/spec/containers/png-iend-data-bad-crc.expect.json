@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "The PNG's IEND chunk holds one byte and has a wrong CRC. Only an empty IEND is read with a wrong CRC, so the file is damaged and no card is read (packages/CHOICES.md, \"PNG, damage\").",
+  "basis": "convention"
+}

@@ -13,9 +13,11 @@ export interface Chunk {
     text?: string;
     compressed?: boolean;
 }
+/** `endCrcWrong` is set when the file's empty IEND chunk has a wrong CRC, which is read (packages/CHOICES.md, "PNG, damage"). */
 export type ChunksResult = {
     ok: true;
     chunks: Chunk[];
+    endCrcWrong?: true;
 } | {
     ok: false;
     error: string;

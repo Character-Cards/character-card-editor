@@ -1,0 +1,36 @@
+{
+  "kind": "png",
+  "cards": {
+    "a": {
+      "spec": "chara_card_v3",
+      "spec_version": "3.0",
+      "data": {
+        "name": "Iendcrc",
+        "description": "A tide-clock keeper on the sea wall.",
+        "personality": "Patient, dry, curious.",
+        "scenario": "Dusk on the quay.",
+        "first_mes": "Mind the puddles.",
+        "mes_example": "",
+        "creator_notes": "",
+        "system_prompt": "",
+        "post_history_instructions": "",
+        "alternate_greetings": [],
+        "group_only_greetings": [],
+        "tags": [],
+        "creator": "Fixture Author",
+        "character_version": "1",
+        "extensions": {}
+      }
+    }
+  },
+  "chunks": [
+    {
+      "keyword": "ccv3",
+      "card": "a",
+      "compressed": false
+    }
+  ],
+  "iend": {
+    "crc": 0
+  }
+}

@@ -21,7 +21,10 @@ export interface FoundCard {
     version: Version | null;
     card: unknown;
 }
-/** `warnings` is present only when a source had invalid UTF-8 replaced: one `invalid UTF-8 replaced in <source>` for each. */
+/**
+ * `warnings` is present only when there is one: `PNG end chunk has a wrong checksum` first, for a PNG whose empty IEND
+ * chunk has a wrong CRC, then one `invalid UTF-8 replaced in <source>` for each source that had invalid UTF-8 replaced.
+ */
 export interface DetectResult {
     container: Container | null;
     cards: FoundCard[];
@@ -36,7 +39,10 @@ export interface ReadResult {
     version: Version | null;
     source: string | null;
     assets: Asset[];
-    /** Present only when the returned card's text had invalid UTF-8 replaced: `invalid UTF-8 replaced in <source>`. */
+    /**
+     * Present only when a card is returned and there is a warning: `PNG end chunk has a wrong checksum` for a PNG whose
+     * empty IEND chunk has a wrong CRC, then `invalid UTF-8 replaced in <source>` when the card's text was replaced.
+     */
     warnings?: string[];
 }
 export interface ValidationError {

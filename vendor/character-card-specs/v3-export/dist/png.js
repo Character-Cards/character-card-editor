@@ -44,7 +44,7 @@ export function readChunks(bytes) {
             return { ok: false, error: "not a PNG: bad signature" };
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const chunks = [];
-    let pos = 8;
+    let pos = 8, endCrcWrong = false;
     while (pos < bytes.length) {
         if (pos + 12 > bytes.length)
             return { ok: false, error: "truncated chunk header" };
@@ -53,10 +53,14 @@ export function readChunks(bytes) {
             return { ok: false, error: "truncated chunk" };
         const typeBytes = bytes.subarray(pos + 4, pos + 8);
         const data = bytes.subarray(pos + 8, pos + 8 + len);
-        if (crc32([typeBytes, data]) !== view.getUint32(pos + 8 + len)) {
-            return { ok: false, error: "bad CRC in chunk " + latin1(typeBytes) };
-        }
         const type = latin1(typeBytes);
+        if (crc32([typeBytes, data]) !== view.getUint32(pos + 8 + len)) {
+            // An empty IEND with a wrong CRC is read: it holds nothing a CRC could protect (CHOICES.md, "PNG, damage").
+            if (type === "IEND" && len === 0)
+                endCrcWrong = true;
+            else
+                return { ok: false, error: "bad CRC in chunk " + type };
+        }
         const chunk = { type, data };
         if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
             const nul = data.indexOf(0);
@@ -73,7 +77,7 @@ export function readChunks(bytes) {
         if (type === "IEND")
             break;
     }
-    return { ok: true, chunks };
+    return endCrcWrong ? { ok: true, chunks, endCrcWrong: true } : { ok: true, chunks };
 }
 export function chunkBytes(type, data) {
     const out = new Uint8Array(12 + data.length);

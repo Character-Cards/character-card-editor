@@ -1,0 +1,6 @@
+{
+  "reads": null,
+  "via": null,
+  "why": "The PNG's `ccv3` chunk has a wrong CRC. A wrong CRC on any chunk but an empty IEND makes the file unreadable, so no card is read (packages/CHOICES.md, \"PNG, damage\").",
+  "basis": "convention"
+}

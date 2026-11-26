@@ -1,0 +1,12 @@
+{
+  "reads": "a",
+  "via": "ccv3",
+  "why": "The PNG ends with an empty IEND chunk whose CRC is 00000000, not AE426082, as some exports write it. An empty IEND holds nothing a CRC could protect, so the file is read and the card is found, with a warning (packages/CHOICES.md, \"PNG, damage\").",
+  "basis": "convention",
+  "warnings": [
+    "PNG end chunk has a wrong checksum"
+  ],
+  "detect_warnings": [
+    "PNG end chunk has a wrong checksum"
+  ]
+}

@@ -165,7 +165,8 @@ Each container also has `containers/<name>.expect.json`:
 - `why` says in plain words why the reader should choose that card.
 - `warnings` is optional: the `warnings` of the `read` result, a list of texts like
   `invalid UTF-8 replaced in ccv3` ("Warnings" in `packages/CHOICES.md`). Absent or empty means none. It must be
-  present exactly when the bytes of the card read had invalid UTF-8. `detect_warnings` is optional too: the same
+  present exactly when the bytes of the card read had invalid UTF-8, or the PNG's empty IEND chunk has a wrong CRC
+  (`PNG end chunk has a wrong checksum`, listed first; "PNG, damage"). `detect_warnings` is optional too: the same
   for `detect`, which lists a warning for every source whose text it repaired, read or not.
 - `basis` says what decides the case, and is required: `spec` (the specification's text decides it), `inferred` (the
   specification implies it) or `convention` (outside the specification: how applications are observed to behave).
