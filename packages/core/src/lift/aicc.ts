@@ -183,7 +183,7 @@ function foldBackground(r: Reader, background: string | undefined): void {
   own(r.data, "description", after);
   r.rec.add({ step: FOLD, kind: "judgement", path: "/data/description", before: before ?? (typeof had === "string" ? had : undefined), after, specRef: SPEC,
     message: "AICC's background history was added to the description.",
-    alternatives: [{ label: KEEP_IT, apply: [setOrRemove("/data/description", had), addAicc("/background_history", background)] }] });
+    alternatives: [{ label: KEEP_IT, apply: [setOrRemove("/data/description", had ?? ""), addAicc("/background_history", background)] }] });
 }
 
 interface SpeechStyle { value: Json; tone?: string | undefined; verbosity?: string | undefined; format?: string | undefined; patterns?: string[] | undefined; unknown: [string, Json][] }
@@ -241,7 +241,7 @@ function foldPersonality(r: Reader, p: PersonalityParts): void {
     : [addAicc("/personality", source)];
   r.rec.add({ step: FOLD, kind: "judgement", path: "/data/personality", before: typeof had === "string" ? had : undefined, after, specRef: SPEC,
     message: "AICC's behaviour rules and speech style were added to the personality.",
-    alternatives: [{ label: "Keep them in extensions.aicc only", apply: [setOrRemove("/data/personality", had), ...back] }] });
+    alternatives: [{ label: "Keep them in extensions.aicc only", apply: [setOrRemove("/data/personality", had ?? ""), ...back] }] });
 }
 
 /** The display name, read as the nickname. */

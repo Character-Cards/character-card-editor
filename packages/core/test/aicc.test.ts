@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { applyDecisions, decisionKey } from "../src/decisions.ts";
 import { applyPatch } from "../src/patch.ts";
 import type { JsonObject } from "../src/json.ts";
 import { liftJson } from "../src/lift/lift.ts";
@@ -101,6 +102,25 @@ describe("AICC folds (phase 13 §3)", () => {
     const r = liftJson(aiccDoc({ general_description: "", background_history: "Raised on the ferry." }));
     expect((r.doc.data as any).description).toBe("Raised on the ferry.");
     expect(rejected(r, "/data/description").data.description).toBe("");
+  });
+  test("rejecting keeps the required description when the source had none", () => {
+    const d = aiccDoc({ background_history: "B" });
+    delete (d.data as any).general_description;
+    const r = liftJson(d);
+    expect((r.doc.data as any).description).toBe("B");
+    expect(rejected(r, "/data/description").data.description).toBe("");
+  });
+  test("rejecting keeps the required personality when the source had no core", () => {
+    const r = liftJson(aiccDoc({ personality: { behavior_rules: ["a"], speech_style: { tone: "", verbosity: "", format: "", patterns: [] } } }));
+    expect((r.doc.data as any).personality).toBe("Behaviour rules:\n- a");
+    expect(rejected(r, "/data/personality").data.personality).toBe("");
+  });
+  test("a reject decision replays the background fold", () => {
+    const r = liftJson(aiccDoc({ background_history: "Raised on the ferry." }));
+    const j = folds(r).find((c) => c.path === "/data/description")!;
+    const out = applyDecisions(r.doc as JsonObject, r.report, { [decisionKey(j)]: { kind: "reject" } });
+    expect((out.doc.data as any).description).toBe("{{char}} keeps the lighthouse at Gull Point.");
+    expect((out.doc.data as any).extensions.aicc.data.background_history).toBe("Raised on the ferry.");
   });
   test("rules and speech style fold into the personality as one judgement", () => {
     const r = liftJson(aiccDoc({ personality: { core: "Dry.", behavior_rules: ["Never lies."],
