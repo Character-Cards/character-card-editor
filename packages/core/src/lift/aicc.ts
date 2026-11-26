@@ -1,7 +1,10 @@
-import { parseVersion } from "../detect.ts";
-import { clone, isObject, own, type Json, type JsonObject } from "../json.ts";
+import { detect, parseVersion } from "../detect.ts";
+import { ReadError } from "../errors.ts";
+import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../json.ts";
+import type { SourceForm } from "../model.ts";
 import { pointer, setOrRemove, type PatchOp } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginal, Recorder } from "../recorder.ts";
+import { differingFields } from "./aicc-compare.ts";
 
 const SPEC = "phase 13 §3";
 const STEP = "aicc";
@@ -77,9 +80,96 @@ function readGroup(r: Reader, group: JsonObject, name: string, handlers: Record<
  * `aicc.fold` judgements (description, personality, nickname) whose alternative moves them back to
  * extensions.aicc; the folded values are in the returned card whatever the recorder does with the changes. */
 export function aiccCardAsV3(json: JsonObject, rec: Recorder): JsonObject {
+  rec.add({ step: STEP, kind: "mechanical", path: "", before: undefined, after: undefined, specRef: SPEC, message: "Read as an AICC card" });
+  return readAicc(json, rec);
+}
+
+/** The forms an embedded original may have: a V2 or V3 card (a V1 card has no data.extensions to keep AICC's in). */
+const ORIGINAL_FORMS: ReadonlySet<SourceForm> = new Set(["v2", "v3", "v3+3.1", "v2-labelled+3.1"]);
+const SPEC_ORIGINAL = "phase 13 §4";
+
+/** `imported_from.original`'s form when it is a V2 or V3 card, else undefined. */
+function originalForm(original: Json | undefined): SourceForm | undefined {
+  if (!isObject(original)) return undefined;
+  try {
+    const found = detect(original);
+    return found.kind === "card" && ORIGINAL_FORMS.has(found.form) ? found.form : undefined;
+  } catch (e) {
+    if (e instanceof ReadError) return undefined;
+    throw e;
+  }
+}
+
+/** Phase 13 §4: a readable V2/V3 original is lifted as itself (its own form), with a judgement per field AICC's copy
+ * changes; otherwise the AICC document is converted (§3). */
+export function aiccFirstStep(json: JsonObject, rec: Recorder): { read: JsonObject; form: SourceForm } {
+  const from = json.imported_from;
+  const hasOriginal = isObject(from) && Object.hasOwn(from, "original");
+  const original = hasOriginal ? from.original : undefined;
+  const form = originalForm(original);
+  if (form === undefined || !isObject(original)) {
+    const read = aiccCardAsV3(json, rec);
+    if (hasOriginal) {
+      rec.add({ step: STEP, kind: "info", path: "/data/extensions/aicc/imported_from/original", before: undefined, after: undefined,
+        specRef: SPEC_ORIGINAL, message: "The original card AICC embeds couldn't be read; built from AICC's copy instead." });
+    }
+    return { read, form: "v3" };
+  }
+  rec.add({ step: STEP, kind: "mechanical", path: "", before: undefined, after: undefined, specRef: SPEC_ORIGINAL,
+    message: "Read as an AICC card; built from the V2/V3 card it embeds" });
+  const read = clone(original);
+  // AICC's reading, its changes discarded: only its values are compared and offered.
+  const theirs = readAicc(json, new Recorder());
+  const ours = dictOf(read.data);
+  const copy = dictOf(theirs.data);
+  const { fields, book } = differingFields(read, theirs);
+  for (const field of fields) differs(rec, field, ours, copy);
+  if (book) {
+    rec.add({ step: STEP, kind: "info", path: "/data/character_book", before: undefined, after: undefined, specRef: SPEC_ORIGINAL,
+      message: "AICC's copy of the lorebook differs from the original it embeds; it is kept in extensions.aicc.data.world." });
+  }
+  // The AICC document, without the original it would otherwise store twice.
+  const doc = clone(json);
+  const imported = { ...dictOf(doc.imported_from) };
+  delete imported.original;
+  doc.imported_from = imported;
+  if (!isObject(read.data)) read.data = {};
+  const data = read.data as JsonObject;
+  if (!isObject(data.extensions)) data.extensions = {};
+  own(data.extensions as JsonObject, "aicc", doc);
+  return { read, form };
+}
+
+/** Fields V4 may leave out: AICC's empty value removes them. */
+const OPTIONAL = new Set(["nickname", "appearance"]);
+
+/** One field AICC's copy changes: the original's value is kept, AICC's is the alternative. */
+function differs(rec: Recorder, field: string, ours: JsonObject, copy: JsonObject): void {
+  let path = `/data/${field}`;
+  let before: Json | undefined = ours[field];
+  let apply: PatchOp[];
+  if (field === "greetings") {
+    path = "/data/first_mes";
+    before = ours.first_mes;
+    apply = [{ op: "add", path, value: clone(copy.first_mes ?? "") }, { op: "add", path: "/data/alternate_greetings", value: clone(copy.alternate_greetings ?? []) }];
+  } else if (field === "depth_prompt") {
+    before = dictOf(ours.extensions).depth_prompt;
+    const theirs = dictOf(copy.extensions).depth_prompt;
+    apply = [setOrRemove(path, theirs === undefined ? undefined : clone(theirs))];
+  } else if (OPTIONAL.has(field)) {
+    apply = [setOrRemove(path, text(copy[field]))];
+  } else {
+    const empty: Json = field === "tags" || field === "group_only_greetings" ? [] : "";
+    apply = [{ op: "add", path, value: clone(copy[field] ?? empty) }];
+  }
+  rec.add({ step: "aicc.differs", kind: "judgement", path, before: clone(before), after: clone(before), specRef: SPEC_ORIGINAL,
+    message: `AICC's copy of ${field} differs from the original it embeds.`, alternatives: [{ label: "Use AICC's copy", apply }] });
+}
+
+/** §3's conversion, without the step's own mechanical change. */
+function readAicc(json: JsonObject, rec: Recorder): JsonObject {
   const r = new Reader(rec);
   const { data, aicc } = r;
-  rec.add({ step: STEP, kind: "mechanical", path: "", before: undefined, after: undefined, specRef: SPEC, message: "Read as an AICC card" });
   const version = parseVersion(json.spec_version);
   if (version?.[0] !== 1) {
     const shown = typeof json.spec_version === "string" ? json.spec_version : JSON.stringify(json.spec_version ?? null);
