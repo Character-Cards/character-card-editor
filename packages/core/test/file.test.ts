@@ -144,3 +144,14 @@ test("applyGuesses throws on a judgement without alternatives", () => {
   const report = { ...lifted.report, changes: [{ id: "bad:1", step: "x", kind: "judgement" as const, path: "", specRef: "", message: "" }] };
   expect(() => applyGuesses(lifted.doc, report as never, "reject")).toThrow(/bad:1/);
 });
+
+describe("a PNG whose empty IEND has a wrong checksum", () => {
+  test("imports, with an info change saying so", () => {
+    const png = makePng([cardChunk("ccv3", { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Viola" } })]);
+    png.fill(0, png.length - 4);
+    const lifted = liftFile(png, "viola.png");
+    expect((lifted.doc.data as { name: string }).name).toBe("Viola");
+    expect(lifted.report.changes).toContainEqual(expect.objectContaining({ step: "container", kind: "info",
+      message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." }));
+  });
+});

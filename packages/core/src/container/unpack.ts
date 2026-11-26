@@ -115,11 +115,14 @@ function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: reado
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function unpackPng(bytes: Uint8Array): Unpacked {
-  const { chunks, trailing } = readPng(bytes);
+  const { chunks, trailing, badEndCrc } = readPng(bytes);
   const found = new Map<string, string>();
   const assets: Record<string, Uint8Array> = {};
   const image: PngChunk[] = [];
   const notes: UnpackNote[] = [];
+  if (badEndCrc) {
+    notes.push({ kind: "info", message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." });
+  }
   if (trailing > 0) {
     notes.push({ kind: "loss", message: `The picture has ${trailing} bytes after its end chunk (IEND); they belong to no chunk and are not carried.` });
   }

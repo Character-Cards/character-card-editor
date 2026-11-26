@@ -67,11 +67,15 @@ export function readChunks(bytes: Uint8Array): PngChunk[] {
 }
 
 /** The chunks up to IEND, and how many bytes follow IEND (they belong to no chunk and are not carried). */
-export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: number } {
+/** `badEndCrc`: the IEND chunk is empty but its checksum is wrong. Some card exports end with an IEND whose CRC is
+ * 00000000; an empty chunk guards nothing, so the file is still read (docs/BEYOND-SPEC.md, "Where ccedit differs from
+ * the reference libraries"). */
+export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: number; badEndCrc: boolean } {
   if (!isPng(bytes)) throw new ReadError("bad-png", "The file is not a PNG picture.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const chunks: PngChunk[] = [];
   let at = 8;
+  let badEndCrc = false;
   while (at < bytes.length) {
     if (at + 12 > bytes.length) throw new ReadError("bad-png", "The PNG picture is cut short.");
     const length = view.getUint32(at);
@@ -80,7 +84,8 @@ export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: numb
     const typeBytes = bytes.subarray(at + 4, at + 8);
     const data = bytes.slice(at + 8, at + 8 + length);
     if (crc32(typeBytes, data) !== view.getUint32(at + 8 + length)) {
-      throw new ReadError("bad-crc", `The PNG chunk at byte ${at} is damaged (bad checksum).`);
+      if (length === 0 && fromLatin1(typeBytes) === "IEND") badEndCrc = true;
+      else throw new ReadError("bad-crc", `The PNG chunk at byte ${at} is damaged (bad checksum).`);
     }
     const type = fromLatin1(typeBytes);
     chunks.push({ type, data });
@@ -88,7 +93,7 @@ export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: numb
     if (type === "IEND") break;
   }
   if (chunks.at(-1)?.type !== "IEND") throw new ReadError("bad-png", "The PNG picture has no end chunk.");
-  return { chunks, trailing: bytes.length - at };
+  return { chunks, trailing: bytes.length - at, badEndCrc };
 }
 
 export function writeChunks(chunks: readonly PngChunk[]): Uint8Array {
