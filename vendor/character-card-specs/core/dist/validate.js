@@ -1,7 +1,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { versionOf } from "./detect.js";
 import { errorText, nonFinitePaths, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
-import { pointerOf } from "./losses.js";
+import { compareCodePoints, pointerOf } from "./losses.js";
 import v1 from "./schemas/v1/card.schema.json" with { type: "json" };
 import v2 from "./schemas/v2/card.schema.json" with { type: "json" };
 import v3 from "./schemas/v3/card.schema.json" with { type: "json" };
@@ -70,6 +70,10 @@ function validatorFor(ref, kind = "full") {
 }
 /** Errors are collected in full only for a card of at most this many values; past it, the first one is reported. */
 const FULL_ERRORS_MAX_VALUES = 20_000;
+/** At most this many characters of pointers and messages are listed (CHOICES.md, "Validation errors"). */
+const FULL_ERRORS_MAX_CHARS = 1_000_000;
+const MORE_ERRORS_TEXT = `more errors are not listed: their text passes ${FULL_ERRORS_MAX_CHARS} characters`;
+const TOO_LONG_POINTER = `an error at a pointer longer than ${FULL_ERRORS_MAX_CHARS} characters`;
 /** Whether a value holds more than `max` objects, arrays and scalars in all. Iterative; stops at `max`. */
 function moreValuesThan(v, max) {
     let n = 0;
@@ -130,19 +134,10 @@ const unknown = { valid: false, errors: [{ pointer: "", message: "unknown card v
 /** The message for a number that isn't finite (packages/CHOICES.md, "Validation, numbers"). */
 export const NON_FINITE = "a number that is not finite: JSON has none";
 /** Code point order, as Python sorts strings (UTF-16 order differs for characters past U+FFFF). */
-function byCodePoint(a, b) {
-    const x = [...a], y = [...b];
-    for (let i = 0; i < Math.min(x.length, y.length); i++) {
-        const d = x[i].codePointAt(0) - y[i].codePointAt(0);
-        if (d !== 0)
-            return d;
-    }
-    return x.length - y.length;
-}
 /** The pointers of the numbers in a value that aren't finite (NaN, ±Infinity), in code point order. */
 function nonFinite(value) {
     const paths = nonFinitePaths(value);
-    return paths === null ? null : paths.map(pointerOf).sort(byCodePoint);
+    return paths === null ? null : paths.map(pointerOf).sort(compareCodePoints);
 }
 export function validate(card, version) {
     try {
@@ -166,9 +161,23 @@ export function validate(card, version) {
         const fn = moreValuesThan(card, FULL_ERRORS_MAX_VALUES) ? fast : validatorFor(path);
         if (fn !== fast)
             fn(card);
-        const errors = (fn.errors ?? []).map(e => ({ pointer: e.instancePath, message: e.message ?? "invalid" }));
+        // The errors are listed while their pointers and messages hold at most FULL_ERRORS_MAX_CHARS characters: a long
+        // key repeats in the pointer of every error below it (RESULT.audit5 F3).
+        const errors = [];
+        let chars = 0, cut = false;
+        for (const e of fn.errors ?? []) {
+            const item = { pointer: e.instancePath, message: e.message ?? "invalid" };
+            chars += item.pointer.length + item.message.length;
+            if (chars > FULL_ERRORS_MAX_CHARS && errors.length > 0) {
+                cut = true;
+                break;
+            }
+            errors.push(item.pointer.length > FULL_ERRORS_MAX_CHARS ? { pointer: "", message: TOO_LONG_POINTER } : item);
+        }
         if (fn === fast)
             errors.push({ pointer: "", message: `more errors are not listed: the card holds more than ${FULL_ERRORS_MAX_VALUES} values` });
+        else if (cut)
+            errors.push({ pointer: "", message: MORE_ERRORS_TEXT });
         return { valid: false, errors };
     }
     catch (e) {

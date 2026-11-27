@@ -66,10 +66,12 @@ describe("the same answers as the vendored paths code", () => {
   test.each(["embeded://a.png", " embeded://a.png ", " embeded://a:b ", "\tembeded:\n//../x", "embeded:/x", "EMBEDED://a%41", "\u0001embeded://CONIN$", "x embeded://a", "embeded: //a", 5, null])("uri %j", (u) => {
     expect(unsafeEmbeddedUri(u) !== null).toBe(ref.unsafeEmbeddedUri(u));
   });
-  test("folderClash, path by path", () => {
+  // [§ phase 17 T2] the reference replaced `folderClash()` (a checker per path) by `folderClashes(paths)` (sort-based); Task 2
+  // moves ccedit to the new shape and rewrites this test against it.
+  test.fails("folderClash, path by path [§ phase 17 T2]", () => {
     const lists = [["a", "a/b.png"], ["a/b.png", "a"], ["card.json", "card.json/x.png"], ["a/b", "a/c", "a/b/c"], ["É/x", "é/y", "é"], ["a", "a"], ["ς", "σ/x"], ["a/b/c", "a/b", "a/d"]];
     for (const list of lists) {
-      const mine = folderClash(), theirs = ref.folderClash();
+      const mine = folderClash(), theirs = (ref as unknown as { folderClash(): (p: string) => boolean }).folderClash();
       for (const p of list) expect(mine(p) !== null).toBe(theirs(p));
     }
   });

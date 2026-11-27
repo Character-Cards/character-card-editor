@@ -51,10 +51,13 @@ const skipped = (x) => x === undefined || typeof x === "function";
  */
 /** At most this many numbers that aren't finite are reported; past it a card is refused (CHOICES.md, "Conversion, numbers"). */
 export const MAX_NON_FINITE = 1000;
-export const TOO_MANY_NON_FINITE = `more than ${MAX_NON_FINITE} numbers that are not finite`;
+/** At most this many characters of paths to them, in UTF-16 units: a long key repeats in every path below it. */
+export const MAX_NON_FINITE_CHARS = 1_000_000;
+export const TOO_MANY_NON_FINITE = `more than ${MAX_NON_FINITE} numbers that are not finite, or more than ${MAX_NON_FINITE_CHARS} characters of paths to them`;
 /**
- * Returns null, and stops walking, once more than MAX_NON_FINITE are found: each path costs as much as the value is
- * deep, so a report of many deep ones would cost their count times the depth (RESULT.audit3 B1).
+ * Returns null, and stops walking, once more than MAX_NON_FINITE are found, or their paths hold more than
+ * MAX_NON_FINITE_CHARS characters in all (each token counts its length and one): a report costs its paths' length,
+ * which a long key above many of them multiplies (RESULT.audit3 B1, RESULT.audit5 F1).
  */
 export function nonFinitePaths(v) {
     const bad = (y) => typeof y === "number" && !Number.isFinite(y);
@@ -62,7 +65,8 @@ export function nonFinitePaths(v) {
         return [[]];
     if (typeof v !== "object" || v === null)
         return [];
-    const nodes = [{ parent: -1, key: "" }];
+    const nodes = [{ parent: -1, key: "", chars: 0 }];
+    let chars = 0;
     const pathOf = (node, last) => {
         const out = [last];
         for (let n = node; n > 0; n = nodes[n].parent)
@@ -79,14 +83,15 @@ export function nonFinitePaths(v) {
             if (over)
                 return;
             if (bad(y)) {
-                if (found.length >= MAX_NON_FINITE)
+                chars += nodes[node].chars + String(key).length + 1;
+                if (found.length >= MAX_NON_FINITE || chars > MAX_NON_FINITE_CHARS)
                     over = true;
                 else
                     found.push(pathOf(node, key));
             }
             else if (typeof y === "object" && y !== null && !seen.has(y)) {
                 seen.add(y);
-                nodes.push({ parent: node, key });
+                nodes.push({ parent: node, key, chars: nodes[node].chars + String(key).length + 1 });
                 stack.push([y, nodes.length - 1]);
             }
         };

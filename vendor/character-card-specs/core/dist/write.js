@@ -134,29 +134,47 @@ export function assetPathKey(path) {
     return path.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
 }
 /**
- * A check, path by path, of whether a path uses an earlier one as a folder, or is a folder of an earlier one (`a` and
- * `a/b.png`, up to `assetPathKey`): extracted, one of the two can't be written. A trie of the keys' segments, so a
- * path costs its length.
+ * For each path, whether it clashes with an earlier one: one is a folder of the other (`a` and `a/b.png`, up to
+ * `assetPathKey`), so extracted, one of the two can't be written. The later path of each such pair is marked.
+ * The keys are sorted once with `/` lowest, so every path under a folder comes right after it, and one pass with a
+ * stack of open folders finds every pair: the cost is the keys' length and a sort, not an object per path segment
+ * (RESULT.audit5 F2). The marks don't depend on the sort order, so Python gives the same.
  */
-export function folderClash() {
-    const root = { file: false, kids: new Map() };
-    return (path) => {
-        let n = root;
-        for (const seg of assetPathKey(path).split("/")) {
-            if (n.file)
-                return true; // a folder of this path is a file
-            let next = n.kids.get(seg);
-            if (next === undefined) {
-                next = { file: false, kids: new Map() };
-                n.kids.set(seg, next);
-            }
-            n = next;
-        }
-        if (n.kids.size > 0)
-            return true; // this path is a folder of another
-        n.file = true;
-        return false;
+export function folderClashes(paths) {
+    const n = paths.length;
+    // `/` becomes "\u0000\u0001" and a NUL "\u0000\u0002": an injective form in which a folder's separator sorts lowest.
+    const keys = paths.map(p => assetPathKey(p).replace(/\u0000/g, "\u0000\u0002").replace(/\//g, "\u0000\u0001"));
+    const order = keys.map((_, i) => i).sort((x, y) => (keys[x] < keys[y] ? -1 : keys[x] > keys[y] ? 1 : x - y));
+    const marks = new Array(n).fill(false);
+    const stack = [];
+    const close = () => {
+        const f = stack.pop();
+        for (const m of f.members)
+            if (m > f.descMin)
+                marks[m] = true; // a folder of an earlier path
+        const up = stack[stack.length - 1];
+        if (up !== undefined)
+            up.descMin = Math.min(up.descMin, f.descMin, f.groupMin);
     };
+    for (let s = 0; s < n;) {
+        const k = keys[order[s]];
+        const members = [];
+        let groupMin = Infinity;
+        for (; s < n && keys[order[s]] === k; s++) {
+            members.push(order[s]);
+            groupMin = Math.min(groupMin, order[s]);
+        }
+        while (stack.length > 0 && !k.startsWith(stack[stack.length - 1].prefix))
+            close();
+        const ancMin = stack.length > 0 ? stack[stack.length - 1].ancMin : Infinity;
+        for (const m of members)
+            if (m > ancMin)
+                marks[m] = true; // under an earlier path used as a file
+        stack.push({ prefix: k + "\u0000\u0001", groupMin, members, descMin: Infinity, ancMin: Math.min(ancMin, groupMin) });
+    }
+    while (stack.length > 0)
+        close();
+    return marks;
 }
 /**
  * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
@@ -176,6 +194,34 @@ function unsafeUri(u) {
     const rest = u.slice("embeded:".length);
     return !rest.startsWith("//") || rest.includes("%") || unsafeAssetPath(rest.slice(2));
 }
+/**
+ * Each asset read once, as `[path, bytes]`, and checked (CHOICES.md, "CHARX, asset paths"): a getter can't pass the
+ * check with one value and be written with another (RESULT.audit5 L2). `cardFiles` are the archive's card files.
+ * Throws `CardError` for an item that isn't `{path, bytes}`, an unsafe path, two paths that are one file, and a path
+ * used as a file and as a folder.
+ */
+export function checkedAssets(assets, cardFiles) {
+    const files = [];
+    const keys = new Set();
+    for (const a of assets) {
+        const path = typeof a === "object" && a !== null ? a.path : undefined;
+        const bytes = typeof a === "object" && a !== null ? a.bytes : undefined;
+        if (typeof path !== "string" || !(bytes instanceof Uint8Array))
+            throw new CardError("an asset is {path, bytes}");
+        if (unsafeAssetPath(path))
+            throw new CardError(`unsafe asset path: ${JSON.stringify(path)}`);
+        const key = assetPathKey(path);
+        if (keys.has(key))
+            throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(path)}`);
+        keys.add(key);
+        files.push([path, bytes]);
+    }
+    const marks = folderClashes([...cardFiles, ...files.map(f => f[0])]);
+    const i = marks.findIndex(m => m);
+    if (i >= 0)
+        throw new CardError(`an asset path used as a file and as a folder: ${JSON.stringify(files[i - cardFiles.length][0])}`);
+    return files;
+}
 /** §4.3: `card_v4.json` for V4, `card.json` for V3/3.1, then the assets in the order given. */
 export function writeCharx(card, assets = []) {
     checkDepth(card);
@@ -183,22 +229,8 @@ export function writeCharx(card, assets = []) {
     const name = v === "v4" ? "card_v4.json" : v === "v3" || v === "v3.1" ? "card.json" : null;
     if (name === null)
         throw new CardError("a CHARX holds a V3 or V4 card");
-    const keys = new Set();
-    const clash = folderClash();
-    clash(name);
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
-    for (const a of assets) {
-        if (typeof a !== "object" || a === null || typeof a.path !== "string" || !(a.bytes instanceof Uint8Array)) {
-            throw new CardError("an asset is {path, bytes}");
-        }
-        if (unsafeAssetPath(a.path))
-            throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
-        if (keys.has(assetPathKey(a.path)))
-            throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
-        if (clash(a.path))
-            throw new CardError(`an asset path used as a file and as a folder: ${JSON.stringify(a.path)}`);
-        keys.add(assetPathKey(a.path));
-    }
-    return zipFiles([[name, writeJson(card)], ...assets.map(a => [a.path, a.bytes])]);
+    const files = checkedAssets(assets, [name]);
+    return zipFiles([[name, writeJson(card)], ...files]);
 }

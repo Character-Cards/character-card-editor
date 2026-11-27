@@ -1,6 +1,6 @@
 import { decodeBase64 } from "./base64.js";
 import { checkedOptions, detectWithSources, versionOf, warning } from "./detect.js";
-import { assetPathKey, folderClash, unsafeAssetPath } from "./write.js";
+import { assetPathKey, folderClashes, unsafeAssetPath } from "./write.js";
 const ASSET_PREFIX = "chara-ext-asset_";
 /** §4.2: a PNG's card, in a V4 reader's order: ccv4, then ccv3, then chara (Appendix D); the first of its keyword. */
 const PNG_ORDER = ["ccv4", "ccv3", "chara"];
@@ -45,9 +45,7 @@ export function read(input, options = {}) {
 }
 /** §4.2 (legacy assets): `chara-ext-asset_:{path}` holds the file in base64; the card names it `__asset:{path}`. */
 function pngAssets(chunks) {
-    const seen = new Set();
-    const clash = folderClash();
-    const out = [];
+    const found = [];
     for (const c of chunks) {
         // A chunk without `text` was too long to decode (png.ts): it is no asset, not an empty one.
         if (c.type !== "tEXt" || !c.keyword?.startsWith(ASSET_PREFIX) || c.text === undefined)
@@ -57,29 +55,28 @@ function pngAssets(chunks) {
             suffix = suffix.slice(1);
         const data = decodeBase64(c.text ?? "");
         if (data !== null)
-            out.push(flagged({ path: "__asset:" + suffix, bytes: data }, suffix, seen, clash));
+            found.push({ suffix, data });
     }
-    return out;
+    return marked(found.map(f => ({ path: "__asset:" + f.suffix, bytes: f.data })), found.map(f => f.suffix), []);
 }
 /** §4.3: every file of the archive other than the two card files is an asset, named by its path. */
 function charxAssets(files) {
-    const seen = new Set();
-    const clash = folderClash();
-    for (const n of CHARX_ORDER)
-        if (files.has(n))
-            clash(n);
-    return [...files].filter(([p]) => !CHARX_ORDER.includes(p)).map(([path, b]) => flagged({ path, bytes: b }, path, seen, clash));
+    const assets = [...files].filter(([p]) => !CHARX_ORDER.includes(p)).map(([path, bytes]) => ({ path, bytes }));
+    return marked(assets, assets.map(a => a.path), CHARX_ORDER.filter(n => files.has(n)));
 }
 /**
- * Marks an asset whose path (for a PNG asset, the part after `__asset:`) the writers refuse, or that an earlier asset
- * has up to case and Unicode form, so that extracted they would be one file, or that uses an earlier path as a folder
- * or is a folder of one (CHOICES.md, "CHARX, asset paths").
+ * Marks each asset whose path (for a PNG asset, the part after `__asset:`) the writers refuse, or that an earlier
+ * asset has up to case and Unicode form, so that extracted they would be one file, or that uses an earlier path (a
+ * card file too) as a folder or is a folder of one (CHOICES.md, "CHARX, asset paths").
  */
-function flagged(asset, path, seen, clash) {
-    const key = assetPathKey(path);
-    const repeated = seen.has(key);
-    seen.add(key);
-    const folder = clash(path);
-    return repeated || folder || unsafeAssetPath(path) ? { ...asset, unsafe: true } : asset;
+function marked(assets, paths, cardFiles) {
+    const seen = new Set();
+    const folders = folderClashes([...cardFiles, ...paths]).slice(cardFiles.length);
+    return assets.map((asset, i) => {
+        const key = assetPathKey(paths[i]);
+        const repeated = seen.has(key);
+        seen.add(key);
+        return repeated || folders[i] || unsafeAssetPath(paths[i]) ? { ...asset, unsafe: true } : asset;
+    });
 }
 export { versionOf };

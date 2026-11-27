@@ -434,6 +434,7 @@ function depthPromptOf(s, v) {
     return dp;
 }
 const RISU_TYPES = new Set(["x-risu-asset", "inline"]);
+const RISU_KEY = Symbol("x-risu-asset or inline");
 const sameType = (a, b) => a === b || (typeof a === "string" && typeof b === "string" && RISU_TYPES.has(a) && RISU_TYPES.has(b));
 /**
  * §13.3: "`asset_info` | `lang` and `variant_of` on the asset with that `type` and `name`." An item that names
@@ -447,11 +448,25 @@ function moveAssetInfo(s, info) {
         return;
     }
     const assets = Array.isArray(s.data.assets) ? s.data.assets : [];
+    // The first asset of each name and type, found once: `===` on the name, `sameType` on the type (x-risu-asset and
+    // inline are one), so each item costs a lookup, not a scan of the assets (RESULT.audit5 F4). A Map's keys compare
+    // as `===` does for every value a name or type can hold here (no NaN reaches this step).
+    const byName = new Map();
+    const typeKey = (t) => (typeof t === "string" && RISU_TYPES.has(t) ? RISU_KEY : t);
+    for (const a of assets) {
+        if (!isObject(a))
+            continue;
+        let types = byName.get(a.name);
+        if (types === undefined)
+            byName.set(a.name, (types = new Map()));
+        if (!types.has(typeKey(a.type)))
+            types.set(typeKey(a.type), a);
+    }
     info.forEach((raw, i) => {
         if (raw === null)
             return;
         const item = isObject(raw) ? readNulls(raw, obj(fieldsOf("type name lang variant_of"))) : undefined;
-        const asset = item && assets.find(a => isObject(a) && a.name === item.name && sameType(a.type, item.type));
+        const asset = item && byName.get(item.name)?.get(typeKey(item.type));
         if (!item || !asset) {
             s.losses.add([...path, i], "dropped", RULE_13_3);
             return;

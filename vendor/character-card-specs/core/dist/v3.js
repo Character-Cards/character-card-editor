@@ -101,7 +101,8 @@ export function appendixDFromV1(card, losses) {
  * reported. Then the steps for a V2 card follow.
  */
 export function appendixDFromV1WithData(card, losses) {
-    const data = card.data;
+    // A copy: the defaults below must not be written into the caller's card (RESULT.audit5 M3).
+    const data = clone(card.data);
     for (const [k, v] of Object.entries(card)) {
         if (k !== "data" && !deepEqual(v, data[k]))
             losses.add([k], "dropped", RULE);

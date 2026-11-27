@@ -4,6 +4,7 @@ import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { bytesOf, present, warningFor } from "./input.js";
 import { decodeLenient, finiteCopy, isObject, stripBom, tooDeep, TOO_DEEP } from "./json.js";
 import { Losses } from "./losses.js";
+import { MAX_ENTRIES, TOO_MANY_ENTRIES } from "./shared.js";
 const refuse = (error) => ({ cards: [], error });
 const CHARACTER_PATH = /^characters\/[^/]+\/character\.json$/;
 const SCENARIO_PATH = /^scenarios\/[^/]+\.json$/;
@@ -23,28 +24,30 @@ const SCENARIO_SETTINGS = [
 ];
 /** Step 14: `{character}` becomes `{{char}}` and `{user}` becomes `{{user}}`, unless part of a double-brace token. */
 function placeholders(text) {
-    let out = "";
-    let i = 0;
-    while (i < text.length) {
+    // The text between hits is copied as slices and joined once: adding a character at a time would build a string of
+    // one cell per character (RESULT.audit5 M7).
+    const parts = [];
+    let from = 0;
+    for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i)) {
         let hit;
-        if (text.charCodeAt(i) === 0x7b && text[i - 1] !== "{") {
+        if (text[i - 1] !== "{") {
             for (const pair of [["{character}", "{{char}}"], ["{user}", "{{user}}"]]) {
                 if (text.startsWith(pair[0], i) && text[i + pair[0].length] !== "}") {
-                    hit = [pair[0], pair[1]];
+                    hit = pair;
                     break;
                 }
             }
         }
         if (hit) {
-            out += hit[1];
+            parts.push(text.slice(from, i), hit[1]);
             i += hit[0].length;
+            from = i;
         }
-        else {
-            out += text[i];
+        else
             i++;
-        }
     }
-    return out;
+    parts.push(text.slice(from));
+    return parts.join("");
 }
 /**
  * Reads a Backyard archive (`.byaf`) into V3 cards, one per character (references/app-readers.md, "Backyard
@@ -112,6 +115,7 @@ export function readByaf(input, options = {}) {
                 return undefined;
             parsedBytes += size;
             const f = files.get(name);
+            inflated.delete(name); // parsed once (`parsed`), so its bytes are never needed again (RESULT.audit5 M4)
             // An entry past the core's card limit is not parsed (CHOICES.md, "Card size limit").
             if (f === undefined || f.length > cap)
                 return undefined;
@@ -158,8 +162,11 @@ export function readByaf(input, options = {}) {
         const scenarioQueue = [...new Set(Array.isArray(manifest.scenarios) ? manifest.scenarios : [])]
             .filter((x) => typeof x === "string" && SCENARIO_PATH.test(x) && names.has(x) && (dir.sizes.get(x) ?? 0) <= cap);
         const queueIndex = new Map(scenarioQueue.map((n, i) => [n, i]));
-        fetch([typeof charPath === "string" ? charPath : "", ...scenarioQueue.slice(0, 1)]);
-        const character = typeof charPath === "string" && CHARACTER_PATH.test(charPath) ? readJson(charPath) : undefined;
+        // The character is inflated only once its path and declared size pass (RESULT.audit5 M5).
+        const charOk = typeof charPath === "string" && CHARACTER_PATH.test(charPath) && names.has(charPath)
+            && (dir.sizes.get(charPath) ?? 0) <= cap;
+        fetch([...(charOk ? [charPath] : []), ...scenarioQueue.slice(0, 1)]);
+        const character = charOk ? readJson(charPath) : undefined;
         if (character === undefined || typeof charPath !== "string")
             return refuse("no character");
         chars.forEach((x, i) => { if (i > 0 && present(x))
@@ -172,8 +179,21 @@ export function readByaf(input, options = {}) {
                 if (x === null || x === undefined)
                     return;
                 if (typeof x === "string" && !fetched.has(x) && queueIndex.has(x)) {
-                    const k = queueIndex.get(x);
-                    fetch(scenarioQueue.slice(k, k + 64));
+                    // A group of up to 64 that together fit the parse budget left: one past it is never inflated
+                    // (RESULT.audit5 M4).
+                    const group = [];
+                    let sum = parsedBytes;
+                    for (let j = queueIndex.get(x); j < scenarioQueue.length && group.length < 64; j++) {
+                        const n = scenarioQueue[j];
+                        if (fetched.has(n))
+                            continue;
+                        const d = dir.sizes.get(n) ?? 0;
+                        if (sum + d > 3 * cap)
+                            break;
+                        group.push(n);
+                        sum += d;
+                    }
+                    fetch(group);
                 }
                 const s = typeof x === "string" && SCENARIO_PATH.test(x) ? readJson(x) : undefined;
                 if (s === undefined) {
@@ -273,6 +293,9 @@ export function readByaf(input, options = {}) {
         // Step 10.
         const lore = [];
         const items = character.loreItems;
+        // As the other app readers, a book of more than MAX_ENTRIES is refused (CHOICES.md, "App readers, entry limit").
+        if (Array.isArray(items) && items.length > MAX_ENTRIES)
+            return refuse(TOO_MANY_ENTRIES);
         if (Array.isArray(items)) {
             items.forEach((x, i) => {
                 if (x === null || x === undefined)
@@ -327,12 +350,15 @@ export function readByaf(input, options = {}) {
             const declared = dir.sizes.get(name);
             if (declared === undefined || uriSize(declared) > room())
                 return undefined;
-            if (!inflated.has(name)) {
+            // A name fetched before, damaged or not, is looked up, not grouped again: regrouping for each damaged picture
+            // was quadratic (RESULT.audit5 F5).
+            if (!fetched.has(name)) {
                 const group = [];
                 let sum = 0;
-                for (const n of pictureNames.slice(pictureIndex.get(name) ?? pictureNames.length)) {
+                for (let j = pictureIndex.get(name) ?? pictureNames.length; j < pictureNames.length; j++) {
+                    const n = pictureNames[j];
                     const d = dir.sizes.get(n);
-                    if (d === undefined || inflated.has(n) || uriSize(d) > room())
+                    if (d === undefined || fetched.has(n) || uriSize(d) > room())
                         continue;
                     if (sum + uriSize(d) > room() && group.length > 0)
                         break;

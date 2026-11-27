@@ -3,7 +3,7 @@ import { CardError, writeJson } from "character-card-specs";
 import { encodeBase64 } from "./base64.js";
 import { writeCharx as zipFiles } from "./charx.js";
 import { exportV3 } from "./export.js";
-import { assetPathKey, folderClash, unsafeAssetPath, unsafeEmbeddedUri } from "./paths.js";
+import { checkedAssets, unsafeEmbeddedUri } from "./paths.js";
 import { PNG_SIGNATURE, TINY_PNG, chunkBytes, readChunks } from "./png.js";
 // references/v3-export.md, "Files". The writers take the V4 card, call the export on it, and hold both cards.
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -125,23 +125,8 @@ export function writeCharxWithV3(card, assets = []) {
     const v3 = v3Of(card);
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
-    const keys = new Set();
-    const clash = folderClash();
-    clash("card_v4.json");
-    clash("card.json");
-    for (const a of assets) {
-        if (typeof a !== "object" || a === null || typeof a.path !== "string" || !(a.bytes instanceof Uint8Array)) {
-            throw new CardError("an asset is {path, bytes}");
-        }
-        if (unsafeAssetPath(a.path))
-            throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
-        if (keys.has(assetPathKey(a.path)))
-            throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
-        if (clash(a.path))
-            throw new CardError(`an asset path used as a file and as a folder: ${JSON.stringify(a.path)}`);
-        keys.add(assetPathKey(a.path));
-    }
+    const files = checkedAssets(assets, ["card_v4.json", "card.json"]);
     const [v4Json, v3Json] = jsonSafe(() => [writeJson(card), writeJson(v3)]);
     return zipFiles([["card_v4.json", v4Json], ["card.json", v3Json],
-        ...assets.map(a => [a.path, a.bytes])]);
+        ...files]);
 }
