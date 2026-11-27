@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts";
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { assetPathKey, unsafeAssetPath } from "../asset-path.ts";
+import { assetPathKey, folderClash, unsafeAssetPath } from "../asset-path.ts";
 
 /** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
 export type FolderFiles = Map<string, Uint8Array>;
@@ -226,6 +226,10 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   if (binaries.image && kind === "lorebook") problem("image", "bad-marker", "A lorebook has no picture, so a lorebook folder can't hold one (pack would not accept it).");
   else if (binaries.image) files.set(PICTURE, binaries.image);
   const assetKeys = new Map<string, string>();
+  const clash = folderClash();
+  const clashes: [string, string][] = [];
+  clash("card_v4.json");
+  clash("card.json");
   for (const [key, bytes] of Object.entries(binaries.assets)) {
     const path = assetPath(key);
     if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".", and one the asset path rule accepts).`);
@@ -233,9 +237,19 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
       const same = assetKeys.get(assetPathKey(path));
       // The generic check below already reports a pair that differs only in case or normalization (sameName).
       if (same !== undefined && sameName(assetPath(same) ?? "") !== sameName(path)) problem(key, "bad-marker", `The binaries ${same} and ${key} are one file once case and Unicode normalization are ignored.`);
-      else assetKeys.set(assetPathKey(path), key);
+      else {
+        assetKeys.set(assetPathKey(path), key);
+        const folder = clash(path.slice(ASSETS.length));
+        if (folder !== null) clashes.push([key, folder]);
+      }
       files.set(path, bytes);
     }
+  }
+  // The generic check below reports a file that is a folder when plain case folding sees it; the key (full Unicode
+  // mappings) sees more, so each clash it found is reported unless that check will.
+  const lowerDirs = new Set([...files.keys()].flatMap((p) => p.split("/").slice(0, -1).map((_, i, segs) => sameName(segs.slice(0, i + 1).join("/")))));
+  if (![...files.keys()].some((p) => lowerDirs.has(sameName(p)))) {
+    for (const [key, folder] of clashes) problem(key, "bad-marker", `The binary ${key} ${folder} (an asset path and one of its folders), so the card can't be written as a CHARX.`);
   }
   // Case-insensitive file systems: no two paths, and no file and folder, may be equal ignoring case.
   const lower = sameName;

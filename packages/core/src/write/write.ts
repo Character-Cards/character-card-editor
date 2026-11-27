@@ -2,7 +2,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
-import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
+import { assetPathKey, folderClash, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
@@ -149,7 +149,7 @@ function checkNumbers(doc: JsonObject): void {
   if (hasNonFinite(doc)) throw new WriteError("not-finite", "cannot write a number that is not finite");
 }
 
-function archivePath(uri: string, keys: Map<string, string>): string {
+function archivePath(uri: string, keys: Map<string, string>, clash: (path: string) => string | null): string {
   const path = uri.slice(EMBEDDED.length);
   const why = unsafeAssetPath(path);
   if (why !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${why}, so the CHARX can't hold it.`);
@@ -158,6 +158,8 @@ function archivePath(uri: string, keys: Map<string, string>): string {
   if (other !== undefined) {
     throw new WriteError("bad-path", `The assets ${JSON.stringify(other)} and ${JSON.stringify(uri)} are the same file up to case and form, so the CHARX can't hold both.`);
   }
+  const folder = clash(path);
+  if (folder !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${folder}, so the CHARX can't hold it.`);
   keys.set(key, uri);
   return path;
 }
@@ -222,9 +224,13 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
   // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
   const files = new Map<string, Uint8Array>();
   const keys = new Map<string, string>();
+  // The card files of the archive are files too: no asset may use one as a folder (`card.json/x.png`).
+  const clash = folderClash();
+  clash("card_v4.json");
+  clash("card.json");
   for (const [uri, file] of Object.entries(binaries.assets)) {
     if (!uri.startsWith(EMBEDDED)) continue;
-    files.set(archivePath(uri, keys), file);
+    files.set(archivePath(uri, keys, clash), file);
     carried.add(uri);
   }
   for (const { asset, index } of assetsOf(doc)) {

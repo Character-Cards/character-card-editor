@@ -1,5 +1,5 @@
 import { ReadError } from "../errors.ts";
-import { assetPathKey, unsafeAssetPath } from "../asset-path.ts";
+import { assetPathKey, folderClash, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
@@ -137,6 +137,7 @@ function unpackPng(bytes: Uint8Array): Unpacked {
   const image: PngChunk[] = [];
   const notes: UnpackNote[] = [];
   const pathKeys = new Map<string, string>();
+  const clash = folderClash();
   if (badEndCrc) {
     notes.push({ kind: "info", message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." });
   }
@@ -174,7 +175,8 @@ function unpackPng(bytes: Uint8Array): Unpacked {
       assets[key] = data;
       const assetPath = key.slice("__asset:".length);
       const pathKey = assetPathKey(assetPath);
-      const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null);
+      const folder = clash(assetPath); // always asked: it remembers the path
+      const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null) ?? folder;
       if (why !== null) notes.push(unsafeNote(assetPath, why));
       if (!pathKeys.has(pathKey)) pathKeys.set(pathKey, assetPath);
       continue;
@@ -280,11 +282,14 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
   const assets: Record<string, Uint8Array> = {};
   const pathKeys = new Map<string, string>();
+  const clash = folderClash();
+  for (const card of ["card_v4.json", "card.json"]) if (members.has(card)) clash(card);
   for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
     const key = assetPathKey(path);
-    const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null);
+    const folder = clash(path); // always asked: it remembers the path
+    const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null) ?? folder;
     if (why !== null) notes.push(unsafeNote(path, why));
     if (!pathKeys.has(key)) pathKeys.set(key, path);
   }
