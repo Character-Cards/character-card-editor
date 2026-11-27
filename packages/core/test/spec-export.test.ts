@@ -58,7 +58,6 @@ const roundTripWanted = (c: ExportCase): unknown =>
  */
 // Phase 15 Task 3 fixed the last one ("localizations-empty: roundtrip": the lift now reads a moved empty locales map as
 // an empty localizations, as toV4 does).
-const TOV4_DIFFERS = new Set(["background-main-twice", "icon-main-twice", "icon-main-twice-variant-of"]);
 const KNOWN: Record<string, string> = {
   // Phase 18 Task 0 (character-card-specs cbab27a), all [§ phase 18 T3]: V3X step 10's main names.
   "background-main-twice": "/data/assets/1/name",
@@ -69,6 +68,8 @@ const KNOWN: Record<string, string> = {
   "icon-main-twice": "/data/assets/1/name",
   "icon-main-twice: losses": "/0/kind",
   "icon-main-twice: roundtrip": "/data/assets/1/lang",
+  "background-main-twice: roundtrip": "/data/assets/1/name",
+  "icon-main-twice-variant-of: roundtrip": "/data/assets/1/name",
   "icon-main-twice-variant-of": "/data/assets/1/name",
   "icon-main-twice-variant-of: losses": "/0",
   "icon-main-variant-of-main": "/data/assets/0/name",
@@ -161,18 +162,10 @@ describe("spec export fixtures (fixtures/spec/export)", () => {
     expect(Object.keys(KNOWN).filter((n) => !names.has(n))).toStrictEqual([]);
   });
   test("the round trip without roundtrip.json is the input less its losses: the reference's toV4 of expected.json gives it", () => {
-    const without = cases.filter((c) => c.roundtrip === undefined && !isRefusal(c) && !TOV4_DIFFERS.has(c.name));
+    const without = cases.filter((c) => c.roundtrip === undefined && !isRefusal(c));
     expect(without.length).toBeGreaterThan(0);
     for (const c of without) expect(toV4(c.expected as never).card, c.name).toStrictEqual(roundTripWanted(c));
   });
-  // [§ phase 18 T3] the reference's toV4 of these cases' expected.json gives the renamed main names (main2, main3, main4),
-  // where the input less its losses (lessLosses) keeps `main`; the rename belongs to V3X step 10's main names.
-  for (const name of TOV4_DIFFERS) {
-    test.fails(`${name}: the reference's toV4 of expected.json gives the input less its losses [§ phase 18 T3]`, () => {
-      const c = cases.find((x) => x.name === name)!;
-      expect(toV4(c.expected as never).card).toStrictEqual(roundTripWanted(c));
-    });
-  }
   for (const c of cases) {
     test(c.name, () => check(c.name, cardOf(exportOf(c.input), c.expected), c.expected));
     test(`${c.name}: losses`, () => check(`${c.name}: losses`, lossesOf(exportOf(c.input)), c.losses));

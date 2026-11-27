@@ -10,13 +10,18 @@ const isGreetings = (segs: string[]): boolean => {
   return (segs.length === 2 && segs[0] === "data") || (segs.length === 4 && segs[0] === "data" && segs[1] === "localizations");
 };
 
-/** The value written for a `changed` pointer: talkativeness and rating as the V3 card has them, a renamed icon `main`. */
+/** The value written for a `changed` pointer: talkativeness and rating as the V3 card has them, an asset's name as the export wrote it. */
 function written(segs: string[], expected: JsonObject): Json {
   const ext = ((expected.data as JsonObject).extensions ?? {}) as JsonObject;
   const at = segs.join("/");
   if (at === "data/talkativeness") return ext.talkativeness!;
   if (at === "data/rating") return ext.rating!;
-  if (segs[1] === "assets" && (segs[3] === "name" || segs[3] === "variant_of")) return "main";
+  if (segs[1] === "assets" && (segs[3] === "name" || segs[3] === "variant_of")) {
+    const asset = ((expected.data as JsonObject).assets as JsonObject[] | undefined)?.[Number(segs[2])];
+    const value = asset?.[segs[3]];
+    if (value === undefined) return "main"; // a variant_of moves to asset_info in V3; the reference writes `main`
+    return value;
+  }
   throw new Error(`no written value known for a changed /${at}`);
 }
 
