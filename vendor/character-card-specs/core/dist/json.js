@@ -198,3 +198,16 @@ export function decodeLenient(bytes) {
 }
 /** Removes exactly one U+FEFF at the start of a text ("Byte order mark"). */
 export const stripBom = (text) => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+/**
+ * The text of a caught value, for an error message. Never throws: reading `message`, or turning a thrown value into a
+ * string, can itself throw (a getter, a Proxy, a `toString` that throws; RESULT.audit3 B17).
+ */
+export function errorText(e, fallback = "unknown error") {
+    try {
+        const m = e instanceof Error ? e.message : String(e);
+        return typeof m === "string" ? m : fallback;
+    }
+    catch {
+        return fallback;
+    }
+}

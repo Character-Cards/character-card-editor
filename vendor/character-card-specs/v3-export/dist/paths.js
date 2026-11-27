@@ -17,7 +17,7 @@ export function unsafeAssetPath(path) {
     return unsafeForm(path) || (compat !== path && unsafeForm(compat));
 }
 /** Windows device names, which name a device in any folder and with any extension (`aux.png`). */
-const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
 function unsafeForm(path) {
     if (path.includes("\\"))
         return true;
@@ -27,6 +27,9 @@ function unsafeForm(path) {
         return true;
     // `:` is a drive (`C:/x`, `C:x`) or an NTFS stream (`card.json::$DATA`, `a.png:x`) on Windows.
     if (path.includes(":"))
+        return true;
+    // Windows can't put these in a name (RESULT.audit3 B19).
+    if (/[<>"|?*]/.test(path))
         return true;
     for (const seg of path.split("/")) {
         if (seg === "" || seg === "." || seg === "..")
@@ -40,11 +43,37 @@ function unsafeForm(path) {
     return lower === "card.json" || lower === "card_v4.json";
 }
 /**
- * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, NFC
- * and NFD `é.png`) have the same key: the path in NFC with A to Z folded to a to z.
+ * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, `é.png`
+ * and `É.png`, NFC and NFD `é.png`) have the same key: the path in NFC, upper-cased then lower-cased with the full
+ * Unicode mappings (so `ς` and `σ` meet too), in NFC again (RESULT.audit3 B19).
  */
 export function assetPathKey(path) {
-    return path.normalize("NFC").replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    return path.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+}
+/**
+ * A check, path by path, of whether a path uses an earlier one as a folder, or is a folder of an earlier one (`a` and
+ * `a/b.png`, up to `assetPathKey`): extracted, one of the two can't be written. A trie of the keys' segments, so a
+ * path costs its length.
+ */
+export function folderClash() {
+    const root = { file: false, kids: new Map() };
+    return (path) => {
+        let n = root;
+        for (const seg of assetPathKey(path).split("/")) {
+            if (n.file)
+                return true; // a folder of this path is a file
+            let next = n.kids.get(seg);
+            if (next === undefined) {
+                next = { file: false, kids: new Map() };
+                n.kids.set(seg, next);
+            }
+            n = next;
+        }
+        if (n.kids.size > 0)
+            return true; // this path is a folder of another
+        n.file = true;
+        return false;
+    };
 }
 /**
  * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
@@ -52,8 +81,15 @@ export function assetPathKey(path) {
  * path `unsafeAssetPath` refuses (packages/CHOICES.md, "CHARX, asset paths").
  */
 export function unsafeEmbeddedUri(uri) {
-    if (typeof uri !== "string" || !/^embeded:/i.test(uri))
+    if (typeof uri !== "string")
         return false;
-    const rest = uri.slice("embeded:".length);
+    // The uri as given, and as a URL parser reads it: leading and trailing C0 controls and spaces removed, and every
+    // tab and line end (RESULT.audit3 B19: `" embeded://../x"` slipped past). Either refused is refused.
+    return unsafeUri(uri) || unsafeUri(uri.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, ""));
+}
+function unsafeUri(u) {
+    if (!/^embeded:/i.test(u))
+        return false;
+    const rest = u.slice("embeded:".length);
     return !rest.startsWith("//") || rest.includes("%") || unsafeAssetPath(rest.slice(2));
 }

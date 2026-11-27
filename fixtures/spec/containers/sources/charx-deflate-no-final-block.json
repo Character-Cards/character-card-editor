@@ -1,0 +1,5 @@
+{
+ "kind": "charx",
+ "why_bytes": "card.json as method 8, raw deflate data 00 LEN NLEN followed by the card's bytes, no final block.",
+ "raw_base64": "UEsDBBQAAAAIAAAAIQBTR5zqRgAAAEEAAAAJAAAAY2FyZC5qc29uAEEAvv97InNwZWMiOiJjaGFyYV9jYXJkX3YyIiwic3BlY192ZXJzaW9uIjoiMi4wIiwiZGF0YSI6eyJuYW1lIjoieCJ9fVBLAQIUABQAAAAIAAAAIQBTR5zqRgAAAEEAAAAJAAAAAAAAAAAAAAAAAAAAAABjYXJkLmpzb25QSwUGAAAAAAEAAQA3AAAAbQAAAAAA"
+}

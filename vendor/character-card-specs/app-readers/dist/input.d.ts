@@ -23,15 +23,11 @@ export type Parsed = {
  * before any parse and whether or not the text is valid JSON.
  *
  * It gives the same answer as `text_too_deep` in packages/python/core/src/character_card_specs/json_util.py, whose
- * token pattern is `"(?:[^"\\]|\\.)*"|[\[\]{}]` (with `.` matching any character). A regular expression is not used
- * here because V8's matcher overflows on a single string of about 10 million characters. The pattern tries a string at
- * each `"`: it reads characters, taking a backslash with the character after it, until an unescaped `"` closes it.
- * When it reaches the end of the text first (or a backslash is the last character), `"` is no token and the scan goes
- * on with the next character, so brackets after an unterminated quote still count. After one such failure every later
- * `"` fails too: whether a quote is escaped depends only on the odd or even length of the run of backslashes before it,
- * not on where the attempt started, so no unescaped quote exists after the first failed one. The scan therefore
- * remembers the failure and never rescans, and takes linear time. The tests hold a table of results made with the
- * Python function.
+ * token pattern is `"(?:[^"\\]|\\.)*+"?|[\[\]{}]` (with `.` matching any character). A regular expression is not used
+ * here because V8's matcher overflows on a single string of about 10 million characters. A string starts at a `"` and
+ * reads characters, taking a backslash with the character after it, until an unescaped `"` closes it. A string that
+ * reaches the end of the text first runs to the end, so no bracket after its opening quote counts (RESULT.kimi C7):
+ * the scan stops there. Linear time. The tests hold a table of results made with the Python function.
  */
 export declare function textTooDeep(text: string, max?: number): boolean;
 /** The text of the warning for an input that was bytes with invalid UTF-8 (packages/CHOICES.md, "Warnings"). */

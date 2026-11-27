@@ -168,7 +168,8 @@ function detectJson(value, replaced) {
     return card.version === null ? detected("json", []) : detected("json", [card], [replaced]);
 }
 function detectPng(bytes, full, cap) {
-    const r = readChunks(bytes, true); // the card and asset chunks are all detect and read look at
+    // The card chunks are all detect looks at; read takes the asset chunks too (RESULT.kimi C5).
+    const r = readChunks(bytes, full ? true : "cards");
     if (!r.ok)
         return detected(null, []);
     const cards = [];
@@ -216,8 +217,9 @@ function detectCharx(bytes, options, full) {
     const over = new Set(CARD_FILES.filter(n => (dir.sizes.get(n) ?? 0) > cap));
     // Only the card files are inflated unless `read` wants the assets too; the size limit counts every file either way.
     const only = (full ? dir.names : CARD_FILES).filter(n => !over.has(n));
-    const r = readCharx(bytes, { maxTotalBytes: options.maxTotalBytes, only });
-    if (!r.ok)
+    // Inflated from the directory already read, not read again (RESULT.audit3 B16); a damaged file refuses the archive.
+    const r = dir.inflate(only);
+    if (r.failed.size > 0)
         return detected(null, []);
     const cards = [];
     const replaced = [];

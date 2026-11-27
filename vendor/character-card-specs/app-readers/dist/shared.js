@@ -10,6 +10,13 @@ export function refusal(parsed, error) {
         error: parsed.kind === "deep" ? TOO_DEEP : error };
 }
 /** An object without a `spec` key (a `null` `spec` is no key, Convention 1). */
+/**
+ * The most lorebook entries a world info file or an Agnai character may hold: each becomes a V3 entry of about 730
+ * bytes even when empty, so a bigger book would expand many times past the card size limit (CHOICES.md, "App
+ * readers, entry limit"; RESULT.kimi C4).
+ */
+export const MAX_ENTRIES = 50_000;
+export const TOO_MANY_ENTRIES = `more than ${MAX_ENTRIES} lorebook entries`;
 export const noSpec = (o) => o.spec === undefined || o.spec === null;
 export const isAgnaiCharacter = (o) => noSpec(o) && (o.kind === "character" || ["name", "persona", "greeting", "scenario", "sampleChat"].every(k => hasKey(o, k)));
 export const isWorldInfo = (o) => noSpec(o) && isObject(o.entries);

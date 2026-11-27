@@ -2,7 +2,7 @@
  * V4 Appendix D: reading V1 and V2 cards, each made into a V3 card.
  */
 import { versionOf } from "./detect.js";
-import { clone, deepEqual, finiteCopy, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
+import { clone, deepEqual, finiteCopy, isObject, setKey, tooDeep, errorText, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
 const RULE = "Appendix D";
 const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes", "mes_example"];
@@ -51,9 +51,17 @@ export function appendixDFromV2(card, losses) {
     }
     const book = data.character_book;
     if (isObject(book) && Array.isArray(book.entries)) {
-        for (const entry of book.entries) {
-            if (isObject(entry) && (entry.use_regex === undefined || entry.use_regex === null))
+        for (const [i, entry] of book.entries.entries()) {
+            if (!isObject(entry))
+                continue;
+            // A `null` is absent; a value that is no boolean becomes `false` and is reported, as for
+            // `group_only_greetings` (CHOICES.md, "V2"; RESULT.kimi C10).
+            if (entry.use_regex === undefined || entry.use_regex === null)
                 entry.use_regex = false;
+            else if (typeof entry.use_regex !== "boolean") {
+                losses.add(["data", "character_book", "entries", i, "use_regex"], "dropped", RULE);
+                entry.use_regex = false;
+            }
         }
     }
     return { spec: out.spec, spec_version: out.spec_version, ...out };
@@ -98,6 +106,21 @@ export function appendixDFromV1WithData(card, losses) {
         if (k !== "data" && !deepEqual(v, data[k]))
             losses.add([k], "dropped", RULE);
     }
+    // `data` is held to the rule of the top-level fields (§2.3): a field that is missing or null gets its default, and
+    // one of another type is read as absent and reported dropped, so the V3 card is valid (RESULT.audit3 B23).
+    const fill = (k, make) => {
+        const v = data[k], d = make();
+        const same = typeof d === "string" ? typeof v === "string" : Array.isArray(d) ? Array.isArray(v) : isObject(v);
+        if (same)
+            return;
+        if (v !== undefined && v !== null)
+            losses.add(["data", k], "dropped", RULE);
+        data[k] = d;
+    };
+    for (const k of V1_FIELDS)
+        fill(k, () => "");
+    for (const [k, make] of V1_DEFAULTS)
+        fill(k, make);
     return appendixDFromV2({ spec: "chara_card_v2", spec_version: "2.0", data }, losses);
 }
 /**
@@ -111,7 +134,7 @@ export function toV3(input) {
         return toV3Unsafe(input);
     }
     catch (e) {
-        return { card: input, losses: [], error: `not a JSON value: ${e instanceof Error ? e.message : String(e)}` };
+        return { card: input, losses: [], error: `not a JSON value: ${errorText(e)}` };
     }
 }
 function toV3Unsafe(input) {

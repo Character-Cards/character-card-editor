@@ -1,4 +1,5 @@
 import { Inflate } from "fflate";
+import { errorText } from "./json.js";
 import { crc32 } from "./png.js";
 import { CardError } from "./types.js";
 // The archive is read and written here, not with fflate's `zipSync`/`unzipSync`: those keep entries in a plain
@@ -78,6 +79,8 @@ export function checkedLimit(name, value, fallback) {
 }
 /** The default limit on the bytes an archive's files hold once inflated (packages/CHOICES.md, "CHARX, size limit"). */
 export const DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). */
+export const MAX_ENTRIES = 1_000_000;
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
@@ -106,6 +109,9 @@ export function readCharx(bytes, options = {}) {
         const prefix = cdEnd - cdSize - cdOffset;
         if (prefix < 0)
             return { ok: false, error: "bad ZIP: central directory out of range" };
+        // Each entry costs an object, so the count is capped (CHOICES.md, "CHARX, size limit"; RESULT.audit3 B16).
+        if (!(count <= MAX_ENTRIES))
+            return { ok: false, error: `bad ZIP: more than ${MAX_ENTRIES} entries` };
         const entries = [];
         let p = prefix + cdOffset;
         for (let i = 0; i < count; i++) {
@@ -224,7 +230,7 @@ export function readCharx(bytes, options = {}) {
         return { ok: true, files, names, sizes, inflate };
     }
     catch (err) {
-        return { ok: false, error: `bad ZIP: ${err instanceof Error ? err.message : String(err)}` };
+        return { ok: false, error: `bad ZIP: ${errorText(err)}` };
     }
 }
 const put16 = (b, i, v) => { b[i] = v & 0xff; b[i + 1] = (v >>> 8) & 0xff; };

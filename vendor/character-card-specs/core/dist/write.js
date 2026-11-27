@@ -16,12 +16,29 @@ function checkDepth(card) {
  * a BigInt (it throws `TypeError`) throw `CardError` (packages/CHOICES.md, "Writing, numbers").
  */
 function strict(_key, value) {
-    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too.
-    if ((typeof value === "number" || value instanceof Number) && !Number.isFinite(Number(value)))
-        throw new CardError(NON_FINITE);
-    if (typeof value === "bigint")
+    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too, and
+    // so does a boxed BigInt (`Object(1n)`). They are told by their internal slot, as JSON.stringify tells them, so one
+    // from another realm (an iframe, a vm context) is not missed (RESULT.audit3 B18).
+    if (typeof value === "number" || boxed(value, Number.prototype.valueOf)) {
+        if (!Number.isFinite(Number(value)))
+            throw new CardError(NON_FINITE);
+    }
+    else if (typeof value === "bigint" || boxed(value, BigInt.prototype.valueOf)) {
         throw new CardError("cannot write a BigInt");
+    }
     return value;
+}
+/** Whether a value is an object with the internal slot that this `valueOf` reads (it throws for any other value). */
+function boxed(value, valueOf) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    try {
+        valueOf.call(value);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 const NON_FINITE = "cannot write a number that is not finite";
 /** A card whose assets name a file by a path the writers refuse is not written (CHOICES.md, "CHARX, asset paths"). */
@@ -36,6 +53,9 @@ function checkUris(card) {
     }
 }
 export function writeJson(card) {
+    // A card, or a lorebook file, is a JSON object, of any version (RESULT.audit3 B23: `undefined` was written as text).
+    if (typeof card !== "object" || card === null || Array.isArray(card))
+        throw new CardError("a card is a JSON object");
     checkDepth(card);
     checkUris(card);
     return utf8(JSON.stringify(card, strict, 2) + "\n");
@@ -80,7 +100,7 @@ export function unsafeAssetPath(path) {
     return unsafeForm(path) || (compat !== path && unsafeForm(compat));
 }
 /** Windows device names, which name a device in any folder and with any extension (`aux.png`). */
-const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
 function unsafeForm(path) {
     if (path.includes("\\"))
         return true;
@@ -90,6 +110,9 @@ function unsafeForm(path) {
         return true;
     // `:` is a drive (`C:/x`, `C:x`) or an NTFS stream (`card.json::$DATA`, `a.png:x`) on Windows.
     if (path.includes(":"))
+        return true;
+    // Windows can't put these in a name (RESULT.audit3 B19).
+    if (/[<>"|?*]/.test(path))
         return true;
     for (const seg of path.split("/")) {
         if (seg === "" || seg === "." || seg === "..")
@@ -103,11 +126,37 @@ function unsafeForm(path) {
     return lower === "card.json" || lower === "card_v4.json";
 }
 /**
- * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, NFC
- * and NFD `é.png`) have the same key: the path in NFC with A to Z folded to a to z.
+ * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, `é.png`
+ * and `É.png`, NFC and NFD `é.png`) have the same key: the path in NFC, upper-cased then lower-cased with the full
+ * Unicode mappings (so `ς` and `σ` meet too), in NFC again (RESULT.audit3 B19).
  */
 export function assetPathKey(path) {
-    return path.normalize("NFC").replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    return path.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+}
+/**
+ * A check, path by path, of whether a path uses an earlier one as a folder, or is a folder of an earlier one (`a` and
+ * `a/b.png`, up to `assetPathKey`): extracted, one of the two can't be written. A trie of the keys' segments, so a
+ * path costs its length.
+ */
+export function folderClash() {
+    const root = { file: false, kids: new Map() };
+    return (path) => {
+        let n = root;
+        for (const seg of assetPathKey(path).split("/")) {
+            if (n.file)
+                return true; // a folder of this path is a file
+            let next = n.kids.get(seg);
+            if (next === undefined) {
+                next = { file: false, kids: new Map() };
+                n.kids.set(seg, next);
+            }
+            n = next;
+        }
+        if (n.kids.size > 0)
+            return true; // this path is a folder of another
+        n.file = true;
+        return false;
+    };
 }
 /**
  * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
@@ -115,9 +164,16 @@ export function assetPathKey(path) {
  * path `unsafeAssetPath` refuses (packages/CHOICES.md, "CHARX, asset paths").
  */
 export function unsafeEmbeddedUri(uri) {
-    if (typeof uri !== "string" || !/^embeded:/i.test(uri))
+    if (typeof uri !== "string")
         return false;
-    const rest = uri.slice("embeded:".length);
+    // The uri as given, and as a URL parser reads it: leading and trailing C0 controls and spaces removed, and every
+    // tab and line end (RESULT.audit3 B19: `" embeded://../x"` slipped past). Either refused is refused.
+    return unsafeUri(uri) || unsafeUri(uri.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, ""));
+}
+function unsafeUri(u) {
+    if (!/^embeded:/i.test(u))
+        return false;
+    const rest = u.slice("embeded:".length);
     return !rest.startsWith("//") || rest.includes("%") || unsafeAssetPath(rest.slice(2));
 }
 /** §4.3: `card_v4.json` for V4, `card.json` for V3/3.1, then the assets in the order given. */
@@ -128,6 +184,8 @@ export function writeCharx(card, assets = []) {
     if (name === null)
         throw new CardError("a CHARX holds a V3 or V4 card");
     const keys = new Set();
+    const clash = folderClash();
+    clash(name);
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
     for (const a of assets) {
@@ -138,6 +196,8 @@ export function writeCharx(card, assets = []) {
             throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
         if (keys.has(assetPathKey(a.path)))
             throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
+        if (clash(a.path))
+            throw new CardError(`an asset path used as a file and as a folder: ${JSON.stringify(a.path)}`);
         keys.add(assetPathKey(a.path));
     }
     return zipFiles([[name, writeJson(card)], ...assets.map(a => [a.path, a.bytes])]);

@@ -218,5 +218,53 @@
   {
     "path": "caf\u00e9.png",
     "refused": false
+  },
+  {
+    "path": "CONIN$",
+    "refused": true
+  },
+  {
+    "path": "conout$.txt",
+    "refused": true
+  },
+  {
+    "path": "a/CONIN$.png",
+    "refused": true
+  },
+  {
+    "path": "conin.png",
+    "refused": false
+  },
+  {
+    "path": "a<b.png",
+    "refused": true
+  },
+  {
+    "path": "a>b.png",
+    "refused": true
+  },
+  {
+    "path": "a\"b.png",
+    "refused": true
+  },
+  {
+    "path": "a|b.png",
+    "refused": true
+  },
+  {
+    "path": "a?.png",
+    "refused": true
+  },
+  {
+    "path": "*.png",
+    "refused": true
+  },
+  {
+    "path": "\u00e9.png",
+    "refused": false
+  },
+  {
+    "path": "\u0391\u03a3.png",
+    "refused": false
   }
 ]

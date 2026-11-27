@@ -31,6 +31,8 @@ const latin1 = (b) => {
         parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
     return parts.join("");
 };
+/** The longest string V8 holds on a 64-bit system (2^29 − 24 UTF-16 units). */
+const MAX_STRING = 0x1fffffe8;
 /** Only these tEXt chunks have their text decoded: the card chunks and the legacy asset chunks (§4.2). */
 const hasCardText = (k) => k === "chara" || k === "ccv3" || k === "ccv4" || k.startsWith("chara-ext-asset_");
 const toLatin1 = (s) => {
@@ -42,9 +44,11 @@ const toLatin1 = (s) => {
 /**
  * The chunks of a PNG, in order, up to and including IEND. With `onlyCards`, only the text chunks a reader takes cards
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
- * costs no object for each (RESULT.audit2 A23). Every chunk's CRC is checked either way.
+ * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
+ * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way.
  */
 export function readChunks(bytes, onlyCards = false) {
+    const wanted = (k) => hasCardText(k) && (onlyCards !== "cards" || !k.startsWith("chara-ext-asset_"));
     if (bytes.length < 8)
         return { ok: false, error: "not a PNG: too short" };
     for (let i = 0; i < 8; i++)
@@ -74,13 +78,15 @@ export function readChunks(bytes, onlyCards = false) {
             const nul = data.indexOf(0);
             if (nul >= 0) {
                 chunk.keyword = latin1(data.subarray(0, nul));
-                if (type === "tEXt" && hasCardText(chunk.keyword))
+                // A text longer than the longest string V8 can hold is left without `text`, as text that doesn't decode:
+                // building it would throw and lose every other chunk (RESULT.audit3 B15).
+                if (type === "tEXt" && wanted(chunk.keyword) && data.length - nul - 1 <= MAX_STRING)
                     chunk.text = latin1(data.subarray(nul + 1));
                 else if (type === "zTXt")
                     chunk.compressed = true;
             }
         }
-        if (!onlyCards || (chunk.keyword !== undefined && hasCardText(chunk.keyword)))
+        if (!onlyCards || (chunk.keyword !== undefined && wanted(chunk.keyword)))
             chunks.push(chunk);
         pos += 12 + len;
         if (type === "IEND")

@@ -3,7 +3,7 @@
  * (src/v3.ts), §13.2 and §13.3 convert the card, and §13.4 its lorebook entries (src/lorebook.ts).
  */
 import { versionOf } from "./detect.js";
-import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
+import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, errorText, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { convertEntries } from "./lorebook.js";
 import { Losses } from "./losses.js";
 import { dropRefusedFields, v4Valid } from "./validate.js";
@@ -536,9 +536,18 @@ function convertV3(v3, losses) {
 function dropRefused(data, at, def, losses) {
     const report = (p) => losses.add(p, "dropped", "§2.3");
     dropRefusedFields(data, def, at, report, ["assets", "character_book", "entries"]);
+    // An `assets` that isn't a list, and an item of it that isn't an object, are of the wrong type (RESULT.kimi C3).
+    if ("assets" in data && !Array.isArray(data.assets)) {
+        delete data.assets;
+        report([...at, "assets"]);
+    }
     if (Array.isArray(data.assets)) {
         data.assets = data.assets.filter((a, i) => {
-            if (!isObject(a) || v4Valid("#/$defs/Asset", a))
+            if (!isObject(a)) {
+                report([...at, "assets", i]);
+                return false;
+            }
+            if (v4Valid("#/$defs/Asset", a))
                 return true;
             const keep = dropRefusedFields(a, "Asset", [...at, "assets", i], report) && v4Valid("#/$defs/Asset", a);
             if (!keep)
@@ -579,7 +588,7 @@ export function toV4(input) {
         return toV4Unsafe(input);
     }
     catch (e) {
-        return { card: input, losses: [], error: `not a JSON value: ${e instanceof Error ? e.message : String(e)}` };
+        return { card: input, losses: [], error: `not a JSON value: ${errorText(e)}` };
     }
 }
 function toV4Unsafe(input) {

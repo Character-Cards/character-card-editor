@@ -1,7 +1,7 @@
 import { parseInput, present, warningsOf } from "./input.js";
 import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
-import { isAgnaiCharacter, refusal, tooDeepRefusal, truthy } from "./shared.js";
+import { isAgnaiCharacter, refusal, tooDeepRefusal, truthy, TOO_MANY_ENTRIES, MAX_ENTRIES } from "./shared.js";
 const ERROR = "not an Agnai character";
 const NOT_LOADED = "[Character not fully loaded]";
 const READ = new Set([
@@ -59,6 +59,9 @@ export function readAgnai(input) {
         const raw = parsed.value;
         if (!isObject(raw) || !isAgnaiCharacter(raw))
             return refusal(parsed, ERROR);
+        const rawBook = raw.characterBook;
+        if (isObject(rawBook) && Array.isArray(rawBook.entries) && rawBook.entries.length > MAX_ENTRIES)
+            return refusal(parsed, TOO_MANY_ENTRIES);
         const losses = new Losses();
         const drop = (n, ...at) => losses.add(at, "dropped", `AGNAI step ${n}`);
         // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").

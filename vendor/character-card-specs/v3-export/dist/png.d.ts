@@ -28,7 +28,8 @@ export declare function crc32(parts: Uint8Array[]): number;
 /**
  * The chunks of a PNG, in order, up to and including IEND. With `onlyCards`, only the text chunks a reader takes cards
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
- * costs no object for each (RESULT.audit2 A23). Every chunk's CRC is checked either way.
+ * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
+ * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way.
  */
-export declare function readChunks(bytes: Uint8Array, onlyCards?: boolean): ChunksResult;
+export declare function readChunks(bytes: Uint8Array, onlyCards?: boolean | "cards"): ChunksResult;
 export declare function chunkBytes(type: string, data: Uint8Array): Uint8Array;

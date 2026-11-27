@@ -60,3 +60,8 @@ export declare function decodeLenient(bytes: Uint8Array): {
 };
 /** Removes exactly one U+FEFF at the start of a text ("Byte order mark"). */
 export declare const stripBom: (text: string) => string;
+/**
+ * The text of a caught value, for an error message. Never throws: reading `message`, or turning a thrown value into a
+ * string, can itself throw (a getter, a Proxy, a `toString` that throws; RESULT.audit3 B17).
+ */
+export declare function errorText(e: unknown, fallback?: string): string;

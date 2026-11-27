@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "The central record of card.json says its size is 0xFFFFFFFF, in a ZIP64 archive, and its ZIP64 extra field is 4 bytes long: too short for the 8-byte size. The 4 bytes after it (the entry's comment) complete a size that matches the file. A reader must not take a size from outside the field, so the archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+ "basis": "convention"
+}

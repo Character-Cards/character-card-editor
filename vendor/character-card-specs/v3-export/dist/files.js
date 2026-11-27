@@ -1,9 +1,9 @@
-import { isObject } from "./json.js";
+import { errorText, isObject } from "./json.js";
 import { CardError, writeJson } from "character-card-specs";
 import { encodeBase64 } from "./base64.js";
 import { writeCharx as zipFiles } from "./charx.js";
 import { exportV3 } from "./export.js";
-import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "./paths.js";
+import { assetPathKey, folderClash, unsafeAssetPath, unsafeEmbeddedUri } from "./paths.js";
 import { PNG_SIGNATURE, TINY_PNG, chunkBytes, readChunks } from "./png.js";
 // references/v3-export.md, "Files". The writers take the V4 card, call the export on it, and hold both cards.
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -12,12 +12,24 @@ const ascii = (s) => Uint8Array.from(s, c => c.charCodeAt(0) & 255);
 function v3Of(card) {
     // The V4 card is written too, as it is: one whose assets name a file by a path the writers refuse is not written
     // (packages/CHOICES.md, "CHARX, asset paths"). The V3 card leaves such an asset out (step 10).
-    const assets = isObject(card) && isObject(card.data) && Array.isArray(card.data.assets) ? card.data.assets : [];
-    for (const a of assets) {
-        const uri = isObject(a) ? a.uri : undefined;
-        if (unsafeEmbeddedUri(uri))
-            throw new CardError(`unsafe asset uri: ${JSON.stringify(uri)}`);
+    // A card that throws when read (a getter, a Proxy) is refused with CardError, as the export refuses it (RESULT.kimi C9).
+    let unsafe = undefined, found = false;
+    try {
+        const assets = isObject(card) && isObject(card.data) && Array.isArray(card.data.assets) ? card.data.assets : [];
+        for (const a of assets) {
+            const uri = isObject(a) ? a.uri : undefined;
+            if (unsafeEmbeddedUri(uri)) {
+                unsafe = uri;
+                found = true;
+                break;
+            }
+        }
     }
+    catch (e) {
+        throw new CardError(`the card could not be read: ${errorText(e)}`);
+    }
+    if (found)
+        throw new CardError(`unsafe asset uri: ${JSON.stringify(unsafe)}`);
     const r = exportV3(card);
     if (r.error !== undefined)
         throw new CardError(r.error);
@@ -42,11 +54,23 @@ function jsonSafe(write) {
 }
 /** As the core's writers: a number that isn't finite throws (packages/CHOICES.md, "Writing, numbers"). */
 function strict(_key, value) {
-    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too.
-    if ((typeof value === "number" || value instanceof Number) && !Number.isFinite(Number(value))) {
+    // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too; it
+    // is told by its internal slot, so one from another realm is not missed (RESULT.audit3 B18).
+    if ((typeof value === "number" || boxedNumber(value)) && !Number.isFinite(Number(value))) {
         throw new CardError("cannot write a number that is not finite");
     }
     return value;
+}
+function boxedNumber(value) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    try {
+        Number.prototype.valueOf.call(value);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 function textChunk(keyword, card) {
     const k = ascii(keyword), v = ascii(encodeBase64(utf8(jsonSafe(() => JSON.stringify(card, strict)))));
@@ -102,6 +126,9 @@ export function writeCharxWithV3(card, assets = []) {
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
     const keys = new Set();
+    const clash = folderClash();
+    clash("card_v4.json");
+    clash("card.json");
     for (const a of assets) {
         if (typeof a !== "object" || a === null || typeof a.path !== "string" || !(a.bytes instanceof Uint8Array)) {
             throw new CardError("an asset is {path, bytes}");
@@ -110,6 +137,8 @@ export function writeCharxWithV3(card, assets = []) {
             throw new CardError(`unsafe asset path: ${JSON.stringify(a.path)}`);
         if (keys.has(assetPathKey(a.path)))
             throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(a.path)}`);
+        if (clash(a.path))
+            throw new CardError(`an asset path used as a file and as a folder: ${JSON.stringify(a.path)}`);
         keys.add(assetPathKey(a.path));
     }
     const [v4Json, v3Json] = jsonSafe(() => [writeJson(card), writeJson(v3)]);

@@ -15,10 +15,17 @@ export declare function writePng(card: Card, picture?: Uint8Array): Uint8Array;
  */
 export declare function unsafeAssetPath(path: string): boolean;
 /**
- * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, NFC
- * and NFD `é.png`) have the same key: the path in NFC with A to Z folded to a to z.
+ * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, `é.png`
+ * and `É.png`, NFC and NFD `é.png`) have the same key: the path in NFC, upper-cased then lower-cased with the full
+ * Unicode mappings (so `ς` and `σ` meet too), in NFC again (RESULT.audit3 B19).
  */
 export declare function assetPathKey(path: string): string;
+/**
+ * A check, path by path, of whether a path uses an earlier one as a folder, or is a folder of an earlier one (`a` and
+ * `a/b.png`, up to `assetPathKey`): extracted, one of the two can't be written. A trie of the keys' segments, so a
+ * path costs its length.
+ */
+export declare function folderClash(): (path: string) => boolean;
 /**
  * Whether an asset `uri` names a file of the archive by a path the writers refuse: `embeded:` in any letter case
  * (schemes are case-insensitive) not followed by `//`, a path with a `%` (an escape could decode to `..` or `/`), or a

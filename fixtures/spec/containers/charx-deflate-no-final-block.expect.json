@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "card.json is deflated as one stored block whose final-block bit is clear, and nothing follows it. It gives exactly its declared size, but the stream never ends, so the archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+ "basis": "convention"
+}

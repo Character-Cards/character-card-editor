@@ -1,11 +1,12 @@
 import { parseInput, present, warningsOf } from "./input.js";
 import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_MANY_NON_FINITE } from "./json.js";
 import { Losses } from "./losses.js";
-import { isWorldInfo, noSpec, refusal, tooDeepRefusal, truthy } from "./shared.js";
+import { isWorldInfo, noSpec, refusal, tooDeepRefusal, truthy, TOO_MANY_ENTRIES, MAX_ENTRIES } from "./shared.js";
 const ERROR = "not a SillyTavern world info file";
 /** The 31 keys step 15 sets: [output key, entry field, fallback]. `NONE` means no fallback (an absent field leaves the key out). */
 const NONE = Symbol("none");
-const F = (v) => () => v;
+// A fresh copy each call, so no two entries share a fallback array (RESULT.kimi C6).
+const F = (v) => () => clone(v);
 const EXT = [
     ["position", "position", NONE], ["exclude_recursion", "excludeRecursion", NONE], ["display_index", "displayIndex", NONE],
     ["probability", "probability", F(null)], ["sticky", "sticky", F(null)], ["cooldown", "cooldown", F(null)],
@@ -41,6 +42,8 @@ export function readWorldInfo(input, options) {
         // Step 1.
         if (!isObject(raw) || !noSpec(raw) || !isWorldInfo(raw))
             return refusal(parsed, ERROR);
+        if (Object.keys(raw.entries).length > MAX_ENTRIES)
+            return refusal(parsed, TOO_MANY_ENTRIES);
         const losses = new Losses();
         // A number that isn't finite is read as absent, as `null` is, and reported (CHOICES.md, "Conversion, numbers").
         const fin = finiteCopy(raw);

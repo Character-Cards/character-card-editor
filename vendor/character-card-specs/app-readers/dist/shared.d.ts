@@ -12,6 +12,13 @@ export interface AppResult extends Converted {
  */
 export declare function refusal(parsed: Parsed, error: string): AppResult;
 /** An object without a `spec` key (a `null` `spec` is no key, Convention 1). */
+/**
+ * The most lorebook entries a world info file or an Agnai character may hold: each becomes a V3 entry of about 730
+ * bytes even when empty, so a bigger book would expand many times past the card size limit (CHOICES.md, "App
+ * readers, entry limit"; RESULT.kimi C4).
+ */
+export declare const MAX_ENTRIES = 50000;
+export declare const TOO_MANY_ENTRIES = "more than 50000 lorebook entries";
 export declare const noSpec: (o: Obj) => boolean;
 export declare const isAgnaiCharacter: (o: Obj) => boolean;
 export declare const isWorldInfo: (o: Obj) => boolean;

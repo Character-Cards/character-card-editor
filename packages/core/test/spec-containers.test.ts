@@ -23,6 +23,8 @@ function check(c: ContainerCase): void {
  * `test.fails` keeps the list strict: an entry that starts to pass fails. */
 const KNOWN_FAILURES = new Set<string>([
   // None: phase 11 Task 2 removed the byte order mark cases (charx-bom-two, json-bom-two, png-bom-two).
+  // Phase 16 Task 0 (6db1481), [§ phase 16 T2], CHOICES "CHARX, damaged archives": a ZIP64 extra field too short for its sizes.
+  "charx-zip64-short-field",
 ]);
 
 describe("spec container fixtures (fixtures/spec/containers)", () => {

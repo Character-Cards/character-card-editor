@@ -1,6 +1,6 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { versionOf } from "./detect.js";
-import { nonFinitePaths, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
+import { errorText, nonFinitePaths, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { pointerOf } from "./losses.js";
 import v1 from "./schemas/v1/card.schema.json" with { type: "json" };
 import v2 from "./schemas/v2/card.schema.json" with { type: "json" };
@@ -172,7 +172,7 @@ export function validate(card, version) {
         return { valid: false, errors };
     }
     catch (e) {
-        return { valid: false, errors: [{ pointer: "", message: e instanceof Error ? e.message : "validation failed" }] };
+        return { valid: false, errors: [{ pointer: "", message: errorText(e, "validation failed") }] };
     }
 }
 /**

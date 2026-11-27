@@ -33,6 +33,8 @@ export interface CharxOptions {
     /** Inflate only these files; the others are left out of `files`. All of them count toward `maxTotalBytes`. */
     only?: readonly string[] | undefined;
 }
+/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). */
+export declare const MAX_ENTRIES = 1000000;
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
