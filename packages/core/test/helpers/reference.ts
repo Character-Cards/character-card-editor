@@ -10,3 +10,6 @@ export type { AppFormat, AppResult } from "../../../../vendor/character-card-spe
 // "character-card-specs", which vitest.config.ts and tsconfig.test.json point at the vendored core above.
 export { exportV3, writeCharxWithV3, writePngWithV3 } from "../../../../vendor/character-card-specs/v3-export/dist/index.js";
 export { CardError } from "../../../../vendor/character-card-specs/core/dist/index.js";
+// Phase 17 Task 1: the reference's length caps and code-point order, which its index does not export.
+export { MAX_NON_FINITE_CHARS as REF_MAX_NON_FINITE_CHARS, TOO_MANY_NON_FINITE as REF_TOO_MANY_NON_FINITE } from "../../../../vendor/character-card-specs/core/dist/json.js";
+export { compareCodePoints as refCompareCodePoints } from "../../../../vendor/character-card-specs/core/dist/losses.js";

@@ -402,8 +402,8 @@ class Down {
   readonly notFinite: [string, number][] = [];
 
   /** packages/CHOICES.md, "Conversion, numbers" (V3X step 1): each number that is not finite is read as absent, as
-   * `null` is, and reported dropped at its own pointer; more than 1,000 refuse the card (WriteError). The document
-   * passed in is not changed. */
+   * `null` is, and reported dropped at its own pointer; more than 1,000, or pointers to them past 1,000,000
+   * characters, refuse the card (WriteError). The document passed in is not changed. */
   finite(doc: JsonObject, spec: boolean): JsonObject {
     const found: [string, number][] = [];
     const read = finiteCopy(doc, (at, n) => found.push([at, n]));

@@ -92,7 +92,8 @@ function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
 
 /** packages/CHOICES.md, "Conversion, numbers": each number that is not finite (NaN, an infinity; JSON `1e400`) is
  * read as absent, as `null` is, and reported dropped at its own pointer by §2.3; an array keeps its places. More
- * than 1,000 refuse the input (ReadError). The pointers point into the input. */
+ * than 1,000, or pointers to them past 1,000,000 characters, refuse the input (ReadError). The pointers point
+ * into the input. */
 function readFinite(json: unknown, rec: Recorder): { json: unknown; found: [string, number][] } {
   const found: [string, number][] = [];
   const read = finiteCopy(json, (at, n) => found.push([at, n]));

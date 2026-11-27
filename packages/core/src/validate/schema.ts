@@ -16,6 +16,13 @@ function message(e: ValidationError): string {
  * "Validation errors": collecting every error of a large hostile card costs the number of errors squared). */
 export const FULL_ERRORS_MAX_VALUES = 20_000;
 
+/** At most this many characters of pointers and messages are listed (packages/CHOICES.md, "Validation errors"; the
+ * reference's FULL_ERRORS_MAX_CHARS, dcf1632): a long key repeats in the pointer of every error below it. */
+export const FULL_ERRORS_MAX_CHARS = 1_000_000;
+/** The reference's last item when the list is cut there, and its error for one pointer longer than the cap. */
+export const MORE_ERRORS_TEXT = `more errors are not listed: their text passes ${FULL_ERRORS_MAX_CHARS} characters`;
+export const TOO_LONG_POINTER = `an error at a pointer longer than ${FULL_ERRORS_MAX_CHARS} characters`;
+
 /** Whether a value holds more than `max` objects, arrays and scalars in all. Iterative; stops at `max`. */
 function moreValuesThan(v: unknown, max: number): boolean {
   let n = 0;
@@ -31,15 +38,30 @@ function moreValuesThan(v: unknown, max: number): boolean {
 
 /** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-specs.mjs). A valid
  * document costs one pass; an invalid one gets every error when it holds at most FULL_ERRORS_MAX_VALUES values, past
- * that the first error and a note. */
+ * that the first error and a note. The errors are listed while their pointers and Ajv's messages hold at most
+ * FULL_ERRORS_MAX_CHARS characters, counted as the reference counts them (ccedit's message repeats the pointer, so
+ * its text is at most about twice that); past it a note ends the list. An error at a pointer longer than the cap is
+ * the reference's TOO_LONG_POINTER at the root. ccedit's root path is "/" (the reference's pointer ""). */
 export function schemaDiagnostics(doc: unknown, kind: "card" | "lorebook"): Diagnostic[] {
   const fast = kind === "card" ? V4_PARTS["#"]! : lorebookFile;
   if (fast(doc)) return [];
   const big = moreValuesThan(doc, FULL_ERRORS_MAX_VALUES);
   const validate = big ? fast : VALIDATORS[kind];
   if (!big) validate(doc);
-  const errors: Diagnostic[] = (validate.errors ?? []).map((e) => ({ rule: "schema", severity: "error", path: e.instancePath || "/", message: message(e), specRef: "App. C" }));
-  if (big) errors.push({ rule: "schema", severity: "error", path: "/", message: `more errors are not listed: the ${kind} holds more than ${FULL_ERRORS_MAX_VALUES} values`, specRef: "App. C" });
+  const error = (path: string, text: string): Diagnostic => ({ rule: "schema", severity: "error", path: path || "/", message: text, specRef: "App. C" });
+  const errors: Diagnostic[] = [];
+  let chars = 0;
+  let cut = false;
+  for (const e of validate.errors ?? []) {
+    chars += e.instancePath.length + (e.message ?? "invalid").length;
+    if (chars > FULL_ERRORS_MAX_CHARS && errors.length > 0) {
+      cut = true;
+      break;
+    }
+    errors.push(e.instancePath.length > FULL_ERRORS_MAX_CHARS ? error("/", TOO_LONG_POINTER) : error(e.instancePath, message(e)));
+  }
+  if (big) errors.push(error("/", `more errors are not listed: the ${kind} holds more than ${FULL_ERRORS_MAX_VALUES} values`));
+  else if (cut) errors.push(error("/", MORE_ERRORS_TEXT));
   return errors;
 }
 

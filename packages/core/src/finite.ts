@@ -6,12 +6,16 @@
 /** At most this many are read; past it the input is refused (the reference's MAX_NON_FINITE): each reported pointer
  * costs as much as the value is deep. */
 export const MAX_NON_FINITE = 1000;
+/** At most this many characters of pointers to them, in UTF-16 units, each token counting its length and one (the
+ * reference's MAX_NON_FINITE_CHARS, dcf1632): a long key repeats in every pointer below it. */
+export const MAX_NON_FINITE_CHARS = 1_000_000;
 /** The reference's refusal text, which ccedit's messages quote. */
-export const TOO_MANY_NON_FINITE = `more than ${MAX_NON_FINITE} numbers that are not finite`;
+export const TOO_MANY_NON_FINITE = `more than ${MAX_NON_FINITE} numbers that are not finite, or more than ${MAX_NON_FINITE_CHARS} characters of paths to them`;
 
 type Container = { [key: string]: unknown } | unknown[];
-/** A container met by the walk: its parent's index (-1 for the root) and its key there. */
-interface Node { parent: number; key: string; value: Container }
+/** A container met by the walk: its parent's index (-1 for the root), its key there, and the characters its pointer's
+ * tokens count (each token's length and one; the key unescaped, as the reference counts). */
+interface Node { parent: number; key: string; value: Container; chars: number }
 /** A second way to reach a container already met (a value built in code shares or cycles; JSON text can't). */
 interface Alias { parent: number; key: string; target: number }
 
@@ -29,7 +33,9 @@ function put(target: Container, key: string, v: unknown): void {
  * The value with each number that is not finite read as `null`, and `report(pointer, original)` called for each, in
  * the order found. Returns the input itself (no copy) when it holds none; otherwise only the containers on the way to
  * one are copied, so the input is never changed. Returns undefined, and reports nothing, when it holds more than
- * MAX_NON_FINITE: the caller refuses the input.
+ * MAX_NON_FINITE, or their pointers more than MAX_NON_FINITE_CHARS characters in all: the caller refuses the input.
+ * The characters are counted as the walk goes, from each container's own count, so no pointer is built before the
+ * whole count is known.
  *
  * One walk, iterative: each container is visited once and kept with a link to its parent, and a pointer is built
  * only for a number that is found, so memory follows the value's size, not its size times its depth. A container
@@ -43,22 +49,24 @@ export function finiteCopy<T>(value: T, report: (pointer: string, original: numb
   }
   if (!isContainer(value)) return value;
 
-  const nodes: Node[] = [{ parent: -1, key: "", value }];
+  const nodes: Node[] = [{ parent: -1, key: "", value, chars: 0 }];
   const index = new Map<Container, number>([[value, 0]]);
   const aliases: Alias[] = [];
   const bad: { node: number; key: string; value: number }[] = [];
   const stack: number[] = [0];
+  let chars = 0;
   const visit = (parent: number, key: string, y: unknown): boolean => {
     if (isBad(y)) {
       bad.push({ node: parent, key, value: y });
-      return bad.length <= MAX_NON_FINITE;
+      chars += nodes[parent]!.chars + key.length + 1;
+      return bad.length <= MAX_NON_FINITE && chars <= MAX_NON_FINITE_CHARS;
     }
     if (!isContainer(y)) return true;
     const seen = index.get(y);
     if (seen !== undefined) aliases.push({ parent, key, target: seen });
     else {
       index.set(y, nodes.length);
-      nodes.push({ parent, key, value: y });
+      nodes.push({ parent, key, value: y, chars: nodes[parent]!.chars + key.length + 1 });
       stack.push(nodes.length - 1);
     }
     return true;

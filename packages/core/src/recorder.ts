@@ -32,22 +32,28 @@ export class Recorder {
         seen.add(k);
         return true;
       })
-      .sort((a, b) => byCodePoints(a.pointer, b.pointer) || byCodePoints(a.kind, b.kind) || byCodePoints(a.rule, b.rule));
+      .sort((a, b) => compareCodePoints(a.pointer, b.pointer) || compareCodePoints(a.kind, b.kind) || compareCodePoints(a.rule, b.rule));
   }
 }
 
-/** Compares two strings by Unicode code point, not by UTF-16 code unit as `<` does: a character from U+E000 to U+FFFF
- * sorts before one above U+FFFF. */
-export function byCodePoints(a: string, b: string): number {
-  const x = Array.from(a);
-  const y = Array.from(b);
-  const n = Math.min(x.length, y.length);
-  for (let i = 0; i < n; i++) {
-    const p = x[i]!.codePointAt(0)!;
-    const q = y[i]!.codePointAt(0)!;
-    if (p !== q) return p - q;
+const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+
+/** Compares two strings by Unicode code point, as Python sorts them (packages/CHOICES.md, "Order"), not by UTF-16 code
+ * unit as `<` does: a character from U+E000 to U+FFFF sorts before one above U+FFFF. A lone surrogate is its own code
+ * point. Walks the units and reads code points only where the strings first differ, so a comparison costs their
+ * common prefix and copies nothing (the reference's compareCodePoints, dcf1632). Where the first difference follows a
+ * high surrogate, the code point that surrogate starts is compared first: a pair in one string and a lone surrogate in
+ * the other differ there (the reference reads the second string's next pair instead, and can call two strings equal). */
+export function compareCodePoints(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  if (i === n) return a.length - b.length;
+  if (i > 0 && isHigh(a.charCodeAt(i - 1))) {
+    const d = a.codePointAt(i - 1)! - b.codePointAt(i - 1)!;
+    if (d !== 0) return d;
   }
-  return x.length - y.length;
+  return a.codePointAt(i)! - b.codePointAt(i)!;
 }
 
 /** Keep a value the conversion drops, under the holder's own `extensions.ccedit.original` (spec §4.3, "loss").

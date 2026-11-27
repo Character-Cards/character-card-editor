@@ -60,7 +60,7 @@ describe("finiteCopy", () => {
   });
 
   test(`past ${MAX_NON_FINITE} it refuses the value, reporting nothing`, () => {
-    expect(TOO_MANY_NON_FINITE).toBe("more than 1000 numbers that are not finite");
+    expect(TOO_MANY_NON_FINITE).toBe("more than 1000 numbers that are not finite, or more than 1000000 characters of paths to them");
     const at: string[] = [];
     expect(finiteCopy(Array(MAX_NON_FINITE + 1).fill(NaN), (p) => at.push(p))).toBeUndefined();
     expect(at).toStrictEqual([]);
@@ -140,9 +140,9 @@ describe("validate", () => {
     ]);
   });
 
-  test(`past ${MAX_NON_FINITE}: one error at ""`, () => {
+  test(`past ${MAX_NON_FINITE}: one error at the root, "/" (ccedit's root path; the reference's "")`, () => {
     const errors = validate(v4Card({ many: Array(1001).fill(NaN) }), "card").filter((d) => d.rule === "schema");
-    expect(errors.map((d) => [d.path, d.message])).toStrictEqual([["", TOO_MANY_NON_FINITE]]);
+    expect(errors.map((d) => [d.path, d.message])).toStrictEqual([["/", TOO_MANY_NON_FINITE]]);
   });
 });
 
