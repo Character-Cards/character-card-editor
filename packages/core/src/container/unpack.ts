@@ -41,7 +41,7 @@ export interface Unpacked {
 export interface UnpackOptions {
   /** §4.4: refuse an archive that expands beyond this many bytes. Default 512 MiB. */
   maxExpanded?: number;
-  /** The longest PNG text chunk read; a longer one is skipped. Default MAX_PNG_TEXT; given so a test needs no huge chunk. */
+  /** The longest PNG text chunk read; a longer one is skipped. It can only lower the limit (MAX_PNG_TEXT, the default and the ceiling); given so a test needs no huge chunk. */
   maxPngText?: number;
 }
 
@@ -308,8 +308,11 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   return { container: "charx", payloads, chosen, binaries: { assets }, notes };
 }
 
+/** The PNG text limit in force: the option, never above MAX_PNG_TEXT. */
+export const pngTextLimit = (option: number | undefined): number => Math.min(option ?? MAX_PNG_TEXT, MAX_PNG_TEXT);
+
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
-  if (isPng(bytes)) return unpackPng(bytes, options.maxPngText);
+  if (isPng(bytes)) return unpackPng(bytes, pngTextLimit(options.maxPngText));
   if (isArchive(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {

@@ -137,6 +137,16 @@ describe("CHARX directory entry limit", () => {
   });
 });
 
+describe("maxPngText can only lower the PNG text limit", () => {
+  test("a value above MAX_PNG_TEXT is the default; a lower one stands", async () => {
+    const { pngTextLimit } = await import("../src/container/unpack.ts");
+    expect(pngTextLimit(undefined)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(MAX_PNG_TEXT + 1)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(Infinity)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(200)).toBe(200);
+  });
+});
+
 describe("PNG over-long text chunks are named for their length", () => {
   const long = (keyword: string): PngChunk => ({ type: "tEXt", data: new Uint8Array(Buffer.from(`${keyword}\0${"x".repeat(300)}`, "latin1")) });
   const small = { maxPngText: 200 };
