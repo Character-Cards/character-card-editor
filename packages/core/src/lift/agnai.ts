@@ -6,6 +6,7 @@ import { languageTag } from "../text.ts";
 import { assetFolder } from "../assets.ts";
 import { tidyHolder } from "./namespace.ts";
 import { truthy } from "./world-info.ts";
+import { checkEntryCount } from "../container/safe.ts";
 
 /**
  * Agnai's own files (phase 7 §3). A native character is read as the reference's app reader reads it
@@ -197,6 +198,8 @@ function readAvatar(data: JsonObject, avatar: Json, rec: Recorder): boolean {
 /** An Agnai native character as the V3 card the reference's app reader gives (AGNAI steps 2–12). `extras`: ccedit's
  * readings of Agnai fields the export leaves in extensions or out (appearance, culture, a data: avatar). */
 export function agnaiCharacterAsV3(c: JsonObject, rec: Recorder, extras = true): JsonObject {
+  const rawBook = c.characterBook;
+  if (isObject(rawBook) && Array.isArray(rawBook.entries)) checkEntryCount(rawBook.entries.length);
   const step = "agnai-character";
   rec.add({ step, kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "references/app-readers.md, AGNAI",
     message: "Read as an Agnai character, as Agnai's Tavern export writes it" });

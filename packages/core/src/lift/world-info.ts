@@ -2,6 +2,7 @@ import { clone, deepEqual, isObject, own, type Json, type JsonObject } from "../
 import { pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { tidyHolder } from "./namespace.ts";
+import { checkEntryCount } from "../container/safe.ts";
 
 /**
  * SillyTavern World Info read as the reference's app reader reads it (character-card-specs
@@ -125,6 +126,7 @@ function entry(e: JsonObject, at: string, rec: Recorder): JsonObject {
 /** A SillyTavern World Info file as the `lorebook_v3` file the reference's app reader gives (ST-WI steps 1–16).
  * `fileName` gives the book's name (SillyTavern names a world after its file). */
 export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string): JsonObject {
+  checkEntryCount(Object.keys(json.entries as JsonObject).length);
   rec.add({ step: STEP, kind: "mechanical", path: "/data", before: undefined, after: undefined, specRef: "references/app-readers.md, ST-WI",
     message: "Read as SillyTavern World Info, as SillyTavern turns a world into a card's lorebook" });
   const book: JsonObject = {};

@@ -1,7 +1,7 @@
 import { ReadError } from "../errors.ts";
 import { assetPathKey, folderClash, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
-import { decodeBase64, isPng, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
+import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
 import { checkDepth, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
@@ -150,6 +150,10 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     const keyword = chunk.type === "tEXt" ? null : textKeyword(chunk);
     if (keyword !== null && (CARD_KEYWORDS as readonly string[]).includes(keyword)) skipped.push({ type: chunk.type, keyword });
     const t = readText(chunk);
+    if (t === null && chunk.type === "tEXt" && chunk.data.length > MAX_PNG_TEXT) {
+      const kw = textKeyword(chunk);
+      if (kw !== null && (CARD_KEYWORDS as readonly string[]).includes(kw)) skipped.push({ type: chunk.type, keyword: kw });
+    }
     if (t && (CARD_KEYWORDS as readonly string[]).includes(t.keyword)) {
       const first = found.get(t.keyword);
       if (first === undefined) found.set(t.keyword, t.text); // §4.2: a reader that finds several uses the first

@@ -26,6 +26,18 @@ export function checkDepth<T>(value: T): T {
 /** The end of central directory record is at most this far from the end: 22 bytes and a comment of up to 65,535. */
 export const END_RECORD_WINDOW = 22 + 0xffff;
 
+/** The most entries a zip directory may declare; more is refused before any is read (packages/CHOICES.md, "CHARX, size limit"). */
+export const MAX_ZIP_ENTRIES = 1_000_000;
+
+/** The most lorebook entries a World Info file or an Agnai character's book may hold (packages/CHOICES.md, "App readers, entry limit"). */
+export const MAX_LOREBOOK_ENTRIES = 50_000;
+export const TOO_MANY_ENTRIES = `more than ${MAX_LOREBOOK_ENTRIES} lorebook entries`;
+
+/** Refuses a lorebook of `count` entries that is over the limit, before any entry is read. */
+export function checkEntryCount(count: number): void {
+  if (count > MAX_LOREBOOK_ENTRIES) throw new ReadError("too-large", TOO_MANY_ENTRIES);
+}
+
 const u16 = (b: Uint8Array, i: number): number => b[i]! | (b[i + 1]! << 8);
 const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000;
 const u64 = (b: Uint8Array, i: number): number => u32(b, i) + u32(b, i + 4) * 0x100000000;
@@ -85,6 +97,8 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     const prefix = cdEnd - cdSize - cdOffset;
     if (prefix < 0) throw onError();
     if (![count, cdSize, cdOffset].every(Number.isFinite)) throw onError();
+    // Each entry costs an object, so the count is capped, before any record is read.
+    if (!(count <= MAX_ZIP_ENTRIES)) throw new ReadError("bad-zip", `bad ZIP: more than ${MAX_ZIP_ENTRIES} entries`);
     let expanded = 0;
     let p = prefix + cdOffset;
     const records: Member[] = [];
@@ -104,8 +118,11 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       const name = flags & 0x800 ? utf8.decode(nameBytes) : latin1(nameBytes);
       if (zip64 && (packed === MAX32 || size === MAX32 || offset === MAX32)) {
         // The ZIP64 extra field (id 1) holds, in this order, each of these three that is 0xFFFFFFFF above.
+        const need = 8 * [size, packed, offset].filter((v) => v === MAX32).length;
         for (let x = p + 46 + nameLength, end = x + extraLength; x + 4 <= end; x += 4 + u16(bytes, x + 2)) {
           if (u16(bytes, x) !== 1) continue;
+          // The field must lie inside the extra field and the file and hold every size the record defers to it.
+          if (end > bytes.length || x + 4 + u16(bytes, x + 2) > end || u16(bytes, x + 2) < need) throw onError();
           let at = x + 4;
           if (size === MAX32) (size = u64(bytes, at), (at += 8));
           if (packed === MAX32) (packed = u64(bytes, at), (at += 8));
@@ -115,6 +132,8 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       }
       // A value read from past the end of the file is NaN, which would pass every comparison below.
       if (![size, packed, offset].every(Number.isFinite)) throw onError();
+      // A value still 0xFFFFFFFF in a ZIP64 archive had no ZIP64 field to give it.
+      if (zip64 && [size, packed, offset].includes(MAX32)) throw onError();
       p += 46 + nameLength + extraLength + commentLength;
       const local = prefix + offset;
       if (local + 30 > bytes.length || u32(bytes, local) !== LOCAL) throw onError();

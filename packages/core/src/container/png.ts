@@ -134,9 +134,20 @@ export function textKeyword(chunk: PngChunk): string | null {
   return zero < 0 ? null : fromLatin1(chunk.data.subarray(0, zero));
 }
 
+/** The longest string V8 can hold. A text chunk longer than this is skipped, not read: building its text would throw
+ * and lose every other chunk (packages/CHOICES.md, Known limits "Longest PNG text"). */
+export const MAX_PNG_TEXT = 0x1fffffe8;
+
+/** The text of a tEXt chunk; null for another chunk, one with no keyword, or one whose text is longer than `max`. */
 export function readText(chunk: PngChunk): { keyword: string; text: string } | null {
+  return readTextWithin(chunk, MAX_PNG_TEXT);
+}
+
+/** readText with the length guard given, so it can be tested without a text of half a gigabyte. */
+export function readTextWithin(chunk: PngChunk, max: number): { keyword: string; text: string } | null {
   if (chunk.type !== "tEXt") return null;
   const zero = chunk.data.indexOf(0);
   if (zero < 0) return null;
+  if (chunk.data.length - zero - 1 > max) return null;
   return { keyword: fromLatin1(chunk.data.subarray(0, zero)), text: fromLatin1(chunk.data.subarray(zero + 1)) };
 }

@@ -1,8 +1,12 @@
-// Phase 15 Task 4: reading limits (packages/CHOICES.md, "CHARX, size limit", "PNG, first chunk", "Validation errors").
+// Phase 15 Task 4 and phase 16 Task 2: reading limits (packages/CHOICES.md, "CHARX, size limit", "PNG, first chunk", "Validation errors").
 import { describe, expect, test } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { liftFile, MAX_CARD_BYTES, ReadError, textChunk, unpack, validate } from "../src/index.ts";
 import { makePng } from "./helpers/png.ts";
+import { liftJson } from "../src/lift/lift.ts";
+import { readTextWithin, MAX_PNG_TEXT } from "../src/container/png.ts";
+import { MAX_ZIP_ENTRIES, unzipMembers } from "../src/container/safe.ts";
+import type { JsonObject } from "../src/json.ts";
 
 const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000;
 const put32 = (b: Uint8Array, i: number, n: number): void => { for (let k = 0; k < 4; k++) b[i + k] = (n >>> (8 * k)) & 0xff; };
@@ -55,5 +59,81 @@ describe("Validation errors: past 20,000 values the first error and a note", () 
     expect(errors).toHaveLength(2);
     expect(errors[1]!.message).toBe("more errors are not listed: the card holds more than 20000 values");
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+// Phase 16 Task 2: entry limits, damaged archives and the longest PNG text (packages/CHOICES.md, "App readers, entry limit",
+// "CHARX, damaged archives", "CHARX, size limit", Known limits "Longest PNG text").
+const refusal = (fn: () => unknown): ReadError => {
+  try { fn(); } catch (e) { if (e instanceof ReadError) return e; throw e; }
+  throw new Error("not refused");
+};
+
+describe("lorebook entry limit", () => {
+  const entry = { keys: ["a"], content: "b", comment: "c" };
+  // A shared entry object keeps building the input cheap.
+  const worldInfo = (n: number): JsonObject => {
+    const entries: JsonObject = {};
+    for (let i = 0; i < n; i++) entries[String(i)] = entry;
+    return { entries };
+  };
+  const agnai = (n: number): JsonObject => ({
+    kind: "character", name: "A", persona: { kind: "text", attributes: { text: ["p"] } }, greeting: "g", scenario: "s", sampleChat: "",
+    characterBook: { name: "b", entries: Array.from({ length: n }, () => entry) },
+  });
+
+  test("World Info with 50,001 entries is refused before any entry is read", () => {
+    const input = worldInfo(50_001);
+    const t = performance.now();
+    const err = refusal(() => liftJson(input));
+    expect(err.message).toContain("more than 50000 lorebook entries");
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+  test("an Agnai character whose book has 50,001 entries is refused before any entry is read", () => {
+    const input = agnai(50_001);
+    const t = performance.now();
+    const err = refusal(() => liftJson(input));
+    expect(err.message).toContain("more than 50000 lorebook entries");
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+  test("50,000 entries still read", () => {
+    expect(() => liftJson(worldInfo(50_000))).not.toThrow();
+    expect(() => liftJson(agnai(50_000))).not.toThrow();
+  }, 60_000);
+});
+
+describe("CHARX directory entry limit", () => {
+  /** A zip that is only a ZIP64 end record, its locator and an end of central directory record, declaring `count` entries. */
+  function eocd64(count: number): Uint8Array {
+    const b = new Uint8Array(56 + 20 + 22);
+    const v = new DataView(b.buffer);
+    v.setUint32(0, 0x06064b50, true);
+    v.setBigUint64(4, 44n, true);
+    v.setBigUint64(24, BigInt(count), true);
+    v.setBigUint64(32, BigInt(count), true);
+    v.setUint32(56, 0x07064b50, true);
+    v.setUint32(56 + 20, 0x06054b50, true);
+    v.setUint16(56 + 20 + 10, 0xffff, true);
+    return b;
+  }
+  test("1,000,001 declared entries are refused without reading them", () => {
+    const t = performance.now();
+    const err = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20));
+    expect(err.message).toBe("bad ZIP: more than 1000000 entries");
+    expect(MAX_ZIP_ENTRIES).toBe(1_000_000);
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+  test("1,000,000 declared entries pass the limit and fail later on the missing directory", () => {
+    const err = refusal(() => unzipMembers(eocd64(1_000_000), 1 << 20));
+    expect(err.message).not.toContain("more than");
+  });
+});
+
+describe("PNG text length guard", () => {
+  const chunk = { type: "tEXt", data: new Uint8Array(Buffer.from("chara\0abc", "latin1")) };
+  test("a text longer than the guard is skipped, one at the guard is read", () => {
+    expect(MAX_PNG_TEXT).toBe(0x1fffffe8);
+    expect(readTextWithin(chunk, 3)?.text).toBe("abc");
+    expect(readTextWithin(chunk, 2)).toBeNull();
   });
 });
