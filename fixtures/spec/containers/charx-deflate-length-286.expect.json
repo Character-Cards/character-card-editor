@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "A file of the archive is deflated with the fixed codes and uses length symbol 286, which RFC 1951 reserves. The archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+ "basis": "convention"
+}

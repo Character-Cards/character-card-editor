@@ -2,7 +2,7 @@
  * V4 §13.4: converting lorebook entries. One function per step, applied in order by `convertEntries`.
  *
  * Each step takes the whole list (step 2 needs it) and the loss report. An item of the list that is not an object
- * (and not `null`, which §13.2 step 2 dropped) is removed and reported before the steps (§2.3).
+ * (and not `null`, which §13.2 step 2 dropped) is left out and reported before the steps (§2.3).
  */
 import { formatRun, joinList, parseRun, splitList, trimSpaces } from "./decorators.js";
 import { clone, deepEqual, hasKey, isObject, setKey } from "./json.js";
@@ -21,16 +21,24 @@ const absent = (o, k) => !hasKey(o, k) || o[k] === null || o[k] === undefined;
  * Sets up the conversion of a list of entries. `path` is where the list is in the input card. `input` is the list
  * as the input card has it, before §13.2 step 2 dropped its `null` items and those of each entry's `keys`, so that
  * loss pointers point into the input.
+ *
+ * §2.3 (packages/CHOICES.md, "Non-object items"): an item of the list that is not an object is read as absent. It is
+ * left out and reported `dropped` in `losses`, at its index in the input, and nothing is built for it: a record for
+ * each such item cost about 500 bytes of heap for an item of 2 (RESULT.audit6 H3). The other entries keep their
+ * places (step 2).
  */
-export function prepare(entries, path, input) {
+export function prepare(entries, path, input, losses) {
     const originals = Array.isArray(input) ? input : entries;
     const index = originals.flatMap((x, i) => (x === null ? [] : [i]));
     const aligned = Array.isArray(input) && index.length === entries.length;
-    return entries.map((item, j) => {
+    const works = [];
+    entries.forEach((item, j) => {
         const i = aligned ? index[j] : j;
+        if (!isObject(item)) {
+            losses?.add([...path, i], "dropped", "§2.3");
+            return;
+        }
         const at = [...path, i];
-        if (!isObject(item))
-            return { entry: null, item: clone(item), at, keyIndex: [], run: [], rest: "", tail: [] };
         const entry = clone(item);
         const orig = aligned ? originals[i] : item;
         const keys = Array.isArray(entry.keys) ? entry.keys : [];
@@ -38,15 +46,16 @@ export function prepare(entries, path, input) {
         const kept = origKeys.flatMap((k, n) => (k === null ? [] : [n]));
         const keyIndex = kept.length === keys.length ? kept : keys.map((_, n) => n);
         const { lines, rest } = parseRun(typeof entry.content === "string" ? entry.content : "");
-        return { entry, item: entry, at, keyIndex, run: lines, rest, tail: [] };
+        works.push({ entry, at, keyIndex, run: lines, rest, tail: [] });
     });
+    return works;
 }
 /**
  * §13.4, "For each entry:" steps 1 to 9, in order. `path` is where the entries list is in the input card, and
  * `input` the list as it is there (see `prepare`). Returns new entries; the arguments are not changed.
  */
 export function convertEntries(entries, losses, path, input) {
-    const works = removeNonObjects(prepare(entries, path, input), losses);
+    const works = prepare(entries, path, input, losses);
     step1Defaults(works, losses);
     step2Ids(works, losses);
     step3Position(works, losses);
@@ -56,7 +65,7 @@ export function convertEntries(entries, losses, path, input) {
     step7Localizations(works, losses);
     step8Decorators(works, losses);
     step9EndAndPriority(works, losses);
-    return stepSchema(works, losses).map(w => w.entry ?? w.item);
+    return stepSchema(works, losses).map(w => w.entry);
 }
 /**
  * The end of §13.4 (packages/CHOICES.md, "Step 3, schema"): a field of the entry V4's schema refuses (a key of V3's own
@@ -66,7 +75,7 @@ export function convertEntries(entries, losses, path, input) {
 function stepSchema(works, losses) {
     return works.filter(w => {
         // Most entries are valid: the fields are looked at one by one only for one that isn't.
-        if (w.entry === null || v4Valid("#/$defs/LorebookEntry", w.entry))
+        if (v4Valid("#/$defs/LorebookEntry", w.entry))
             return true;
         const ok = dropRefusedFields(w.entry, "LorebookEntry", w.at, p => losses.add(p, "dropped", "§2.3"))
             && v4Valid("#/$defs/LorebookEntry", w.entry);
@@ -75,22 +84,9 @@ function stepSchema(works, losses) {
         return ok;
     });
 }
-/**
- * §2.3 (packages/CHOICES.md, "Non-object items"): an item of the list that is not an object is read as absent. It is
- * removed and reported `dropped` at its index in the input. The other entries keep their places (step 2).
- */
-export function removeNonObjects(works, losses) {
-    return works.filter(w => {
-        if (w.entry !== null)
-            return true;
-        losses.add(w.at, "dropped", "§2.3");
-        return false;
-    });
-}
 const each = (works, f) => {
     for (const w of works)
-        if (w.entry !== null)
-            f(w.entry, w);
+        f(w.entry, w);
 };
 /**
  * §13.4 step 1: "**`use_regex`** missing becomes `false`. **`enabled`** missing becomes `true`.
@@ -160,8 +156,6 @@ export function step2Ids(works, losses) {
     });
     const kept = new Set();
     const renew = works.map(w => {
-        if (w.entry === null)
-            return false;
         if (!hasKey(w.entry, "id"))
             return true;
         const t = idText(w.entry.id);
@@ -258,11 +252,18 @@ function selectiveLogic(e) {
 }
 /** Places lines before the run's first decorator line of their name, or at the end of the run when it has none. */
 function placeBefore(w, name, lines) {
+    // No spread into a call: one line per key can be more lines than a call takes arguments (RESULT.audit5 M2).
     const i = firstOf(w.run, name);
-    if (i < 0)
-        w.tail.push(...lines);
-    else
-        w.run.splice(i, 0, ...lines);
+    if (i < 0) {
+        for (const l of lines)
+            w.tail.push(l);
+        return;
+    }
+    const after = w.run.splice(i);
+    for (const l of lines)
+        w.run.push(l);
+    for (const l of after)
+        w.run.push(l);
 }
 /**
  * §13.4 step 5: "**`secondary_keys` and `selective`** are removed."

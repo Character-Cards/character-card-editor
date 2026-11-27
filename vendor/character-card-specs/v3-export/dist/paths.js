@@ -2,6 +2,7 @@
  * Copied from packages/ts/core/src/write.ts (not part of the core's public API), unchanged in behaviour.
  */
 import { CardError } from "character-card-specs";
+import { NameSet } from "./names.js";
 /**
  * Whether an asset path is refused (packages/CHOICES.md, "CHARX, asset paths"): one with a `\`, an empty, `.` or `..`
  * segment (so a leading or trailing `/`, and `//`, too), an empty path, a root `card.json` or `card_v4.json` in any
@@ -36,12 +37,21 @@ function unsafeForm(path) {
         if (seg === "" || seg === "." || seg === "..")
             return true;
         // Windows drops a final `.` or space (`card.json.` is `card.json`), and a device name is no file.
-        if (seg.endsWith(".") || seg.endsWith(" ") || DEVICE.test(seg.split(".")[0].replace(/ +$/, "")))
+        if (seg.endsWith(".") || seg.endsWith(" "))
+            return true;
+        // The part before the first `.`, less the spaces that end it, found with an index loop: `/ +$/` started anew at
+        // every space of a run that isn't at the end, so a long run cost its length squared (RESULT.audit6 H2).
+        const dot = seg.indexOf(".");
+        let end = dot < 0 ? seg.length : dot;
+        while (end > 0 && seg.charCodeAt(end - 1) === 0x20)
+            end--;
+        if (DEVICE.test(seg.slice(0, end)))
             return true;
     }
     // A to Z fold to a to z, and nothing else does (not toLowerCase: U+017F and the Kelvin sign are not ASCII letters).
     const lower = path.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
-    return lower === "card.json" || lower === "card_v4.json";
+    // A card file's Windows short (8.3) name, `CARD~1.JSO` or `CARD_V~1.JSO`, is the card file there (RESULT.audit5 L4).
+    return lower === "card.json" || lower === "card_v4.json" || /^card(_v)?~[0-9]+(\.[^/]*)?$/.test(lower);
 }
 /**
  * Two asset paths that are the same file on a case-insensitive or normalising file system (`a.png` and `A.png`, `é.png`
@@ -104,13 +114,33 @@ export function unsafeEmbeddedUri(uri) {
         return false;
     // The uri as given, and as a URL parser reads it: leading and trailing C0 controls and spaces removed, and every
     // tab and line end (RESULT.audit3 B19: `" embeded://../x"` slipped past). Either refused is refused.
-    return unsafeUri(uri) || unsafeUri(uri.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, ""));
+    // The ends are found with index loops: the regex `[\x00-\x20]+$` started anew at every space of a run inside the
+    // uri, so a long run cost its length squared (RESULT.audit6 H2).
+    let from = 0, to = uri.length;
+    while (from < to && uri.charCodeAt(from) <= 0x20)
+        from++;
+    while (to > from && uri.charCodeAt(to - 1) <= 0x20)
+        to--;
+    return unsafeUri(uri) || unsafeUri(uri.slice(from, to).replace(/[\t\n\r]/g, ""));
 }
 function unsafeUri(u) {
     if (!/^embeded:/i.test(u))
         return false;
     const rest = u.slice("embeded:".length);
-    return !rest.startsWith("//") || rest.includes("%") || unsafeAssetPath(rest.slice(2));
+    // A `#` ends the path for a URL parser, so `embeded://card_v4.json#.png` would name the card file (RESULT.audit5 L5).
+    return !rest.startsWith("//") || rest.includes("%") || rest.includes("#") || unsafeAssetPath(rest.slice(2));
+}
+/**
+ * Bytes as the readers take them (CHOICES.md, "Byte inputs"): a `Uint8Array` (from any realm), another typed array or
+ * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined.
+ */
+export function bytesView(x) {
+    if (typeof x !== "object" || x === null)
+        return undefined;
+    if (ArrayBuffer.isView(x))
+        return x instanceof Uint8Array ? x : new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+    const t = Object.prototype.toString.call(x);
+    return t === "[object ArrayBuffer]" || t === "[object SharedArrayBuffer]" ? new Uint8Array(x) : undefined;
 }
 /**
  * Each asset read once, as `[path, bytes]`, and checked (CHOICES.md, "CHARX, asset paths"): a getter can't pass the
@@ -120,11 +150,12 @@ function unsafeUri(u) {
  */
 export function checkedAssets(assets, cardFiles) {
     const files = [];
-    const keys = new Set();
+    const keys = new NameSet(); // not a Set: long paths of one length would share its bucket (names.ts)
     for (const a of assets) {
         const path = typeof a === "object" && a !== null ? a.path : undefined;
         const bytes = typeof a === "object" && a !== null ? a.bytes : undefined;
-        if (typeof path !== "string" || !(bytes instanceof Uint8Array))
+        const view = bytesView(bytes);
+        if (typeof path !== "string" || view === undefined)
             throw new CardError("an asset is {path, bytes}");
         if (unsafeAssetPath(path))
             throw new CardError(`unsafe asset path: ${JSON.stringify(path)}`);
@@ -132,7 +163,7 @@ export function checkedAssets(assets, cardFiles) {
         if (keys.has(key))
             throw new CardError(`asset paths that differ only in case or form: ${JSON.stringify(path)}`);
         keys.add(key);
-        files.push([path, bytes]);
+        files.push([path, view]);
     }
     const marks = folderClashes([...cardFiles, ...files.map(f => f[0])]);
     const i = marks.findIndex(m => m);

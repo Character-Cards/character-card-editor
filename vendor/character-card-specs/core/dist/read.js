@@ -1,5 +1,6 @@
 import { decodeBase64 } from "./base64.js";
 import { checkedOptions, detectWithSources, versionOf, warning } from "./detect.js";
+import { NameMap, NameSet } from "./names.js";
 import { assetPathKey, folderClashes, unsafeAssetPath } from "./write.js";
 const ASSET_PREFIX = "chara-ext-asset_";
 /** §4.2: a PNG's card, in a V4 reader's order: ccv4, then ccv3, then chara (Appendix D); the first of its keyword. */
@@ -25,13 +26,13 @@ export function read(input, options = {}) {
     checkedOptions(options); // a bad option throws TypeError; bad input never throws
     try {
         // The container is parsed once, with its assets (`full`), and the card and the assets are taken from it.
-        const { result: d, replaced, chunks, files } = detectWithSources(input, options, true);
+        const { result: d, replaced, chunks, files, names } = detectWithSources(input, options, true);
         if (d.container === null)
             return empty();
         const result = pick(d.container === "png" ? PNG_ORDER : d.container === "charx" ? CHARX_ORDER : ["json"], d.cards, replaced);
         if (d.container === "json")
             return result ?? empty();
-        const assets = d.container === "png" ? pngAssets(chunks ?? []) : charxAssets(files ?? new Map());
+        const assets = d.container === "png" ? pngAssets(chunks ?? []) : charxAssets(files ?? new NameMap(), names ?? []);
         if (!result)
             return { ...empty(), assets };
         // A warning about the file itself (CHOICES.md, "PNG, damage") comes before the card's own.
@@ -60,9 +61,11 @@ function pngAssets(chunks) {
     return marked(found.map(f => ({ path: "__asset:" + f.suffix, bytes: f.data })), found.map(f => f.suffix), []);
 }
 /** §4.3: every file of the archive other than the two card files is an asset, named by its path. */
-function charxAssets(files) {
+function charxAssets(files, names) {
     const assets = [...files].filter(([p]) => !CHARX_ORDER.includes(p)).map(([path, bytes]) => ({ path, bytes }));
-    return marked(assets, assets.map(a => a.path), CHARX_ORDER.filter(n => files.has(n)));
+    // The card files the archive has, by its directory's names: one past `maxCardBytes` isn't inflated, so it isn't in
+    // `files`, and `card.json/x.png` under it went unmarked (RESULT.audit6 L2).
+    return marked(assets, assets.map(a => a.path), CHARX_ORDER.filter(n => names.includes(n)));
 }
 /**
  * Marks each asset whose path (for a PNG asset, the part after `__asset:`) the writers refuse, or that an earlier
@@ -70,7 +73,7 @@ function charxAssets(files) {
  * card file too) as a folder or is a folder of one (CHOICES.md, "CHARX, asset paths").
  */
 function marked(assets, paths, cardFiles) {
-    const seen = new Set();
+    const seen = new NameSet(); // not a Set: long paths of one length would share its bucket (names.ts)
     const folders = folderClashes([...cardFiles, ...paths]).slice(cardFiles.length);
     return assets.map((asset, i) => {
         const key = assetPathKey(paths[i]);

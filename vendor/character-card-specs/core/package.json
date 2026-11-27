@@ -5,15 +5,32 @@
   "description": "Reference reader, validator, converter and writer for character cards (V1–V4).",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22" },
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" } },
-  "files": ["dist"],
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "schemas": "node scripts/copy-schemas.mjs",
     "build": "npm run schemas && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run schemas && vitest run"
   },
-  "dependencies": { "ajv": "8.20.0", "fflate": "0.8.3" },
-  "devDependencies": { "@types/node": "26.6.6", "typescript": "7.0.2", "vitest": "5.1.0" }
+  "dependencies": {
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "fflate": "0.8.3",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
 }

@@ -1,6 +1,6 @@
 export type { Asset, Card, Container, Converted, DetectResult, FoundCard, Loss, ReadOptions, ReadResult, ValidationError, ValidationResult, Version, } from "./types.js";
 export { CardError } from "./types.js";
-export { detect } from "./detect.js";
+export { detect, versionOf } from "./detect.js";
 export { read } from "./read.js";
 export { DEFAULT_MAX_TOTAL_BYTES } from "./charx.js";
 export { DEFAULT_MAX_CARD_BYTES } from "./detect.js";

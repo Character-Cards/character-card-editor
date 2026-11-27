@@ -18,18 +18,7 @@ export type Parsed = {
     kind: "deep";
     value: unknown;
 };
-/**
- * Whether JSON text nests brackets deeper than the limit: a scan that skips strings and their escapes, so it decides
- * before any parse and whether or not the text is valid JSON.
- *
- * It gives the same answer as `text_too_deep` in packages/python/core/src/character_card_specs/json_util.py, whose
- * token pattern is `"(?:[^"\\]|\\.)*+"?|[\[\]{}]` (with `.` matching any character). A regular expression is not used
- * here because V8's matcher overflows on a single string of about 10 million characters. A string starts at a `"` and
- * reads characters, taking a backslash with the character after it, until an unescaped `"` closes it. A string that
- * reaches the end of the text first runs to the end, so no bracket after its opening quote counts (RESULT.kimi C7):
- * the scan stops there. Linear time. The tests hold a table of results made with the Python function.
- */
-export declare function textTooDeep(text: string, max?: number): boolean;
+export { textTooDeep } from "./json.js";
 /** The text of the warning for an input that was bytes with invalid UTF-8 (packages/CHOICES.md, "Warnings"). */
 export declare const warningFor: (source: string) => string;
 /** The `warnings` of a result: `{warnings: [...]}` when the input's bytes had invalid UTF-8, nothing otherwise. */

@@ -266,5 +266,33 @@
   {
     "path": "\u0391\u03a3.png",
     "refused": false
+  },
+  {
+    "path": "CARD~1.JSO",
+    "refused": true
+  },
+  {
+    "path": "CARD_V~1.JSO",
+    "refused": true
+  },
+  {
+    "path": "card_v~12.jso",
+    "refused": true
+  },
+  {
+    "path": "card~1",
+    "refused": true
+  },
+  {
+    "path": "a/CARD~1.JSO",
+    "refused": false
+  },
+  {
+    "path": "card~x.png",
+    "refused": false
+  },
+  {
+    "path": "cards~1.png",
+    "refused": false
   }
 ]

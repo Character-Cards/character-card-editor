@@ -151,6 +151,16 @@ the key is also in `cards`, that card is what a reader finds, and the checker ve
 `packages/CHOICES.md` says ("JSON bytes", "Byte order mark"), must parse to it. A key that is only in `raw` is a file
 that no reader can read.
 
+A `charx` or `jpeg-charx` recipe may instead give the whole archive, for damage no other field makes:
+
+```
+{"kind": "charx", "why_bytes": "how the bytes were made", "raw_base64": "..."}
+```
+
+The checker wants `why_bytes`, no field that builds an archive beside `raw_base64`, and bytes that start as a ZIP
+archive does. It does not decide what a reader finds in them: the libraries' tests read every container against
+its `expect.json`.
+
 Each `card` value names a key in `cards`. The builder produces the same bytes on every run and on every zlib version.
 Do not edit the built files; change the recipe and rebuild.
 

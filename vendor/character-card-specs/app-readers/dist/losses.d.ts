@@ -13,11 +13,27 @@ export declare function pointerOf(path: Path): string;
  */
 export declare function compareCodePoints(a: string, b: string): number;
 /**
+ * The most items a loss report holds, and the most UTF-16 units its pointers hold in all (CHOICES.md, "Loss reports").
+ * A pointer repeats every token above it, and the author picks them (an entry's key, a folder's name, a locale tag),
+ * so a report's size doesn't follow the input's: 216 KB gave 2.4 G characters of pointers (RESULT.audit6 H1).
+ */
+export declare const MAX_LOSSES = 1000000;
+export declare const MAX_LOSS_POINTER_CHARS = 16000000;
+export declare const TOO_MANY_LOSSES = "more than 1000000 losses, or more than 16000000 characters of loss pointers";
+/** Thrown by `Losses.add` past the budget. Each never-throw function turns it into a result with this `error`. */
+export declare class TooManyLossesError extends Error {
+    constructor();
+}
+/**
  * The loss report of a conversion (fixtures/README.md, "Conversion cases"): items of exactly
- * `{pointer, kind, rule}`, with pointers into the input card, sorted by pointer.
+ * `{pointer, kind, rule}`, with pointers into the input card, sorted by pointer. It holds each item once, and at most
+ * `MAX_LOSSES` items and `MAX_LOSS_POINTER_CHARS` UTF-16 units of pointers: `add` throws `TooManyLossesError` past
+ * either.
  */
 export declare class Losses {
-    private readonly items;
+    private readonly runs;
+    private count;
+    private chars;
     /** `pointer` is a JSON Pointer already escaped, or a path of tokens to escape. */
     add(pointer: string | Path, kind: Loss["kind"], rule: string): void;
     /** Adds every item of an earlier report (as from `toV3`). */

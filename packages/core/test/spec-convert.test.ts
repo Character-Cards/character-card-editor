@@ -16,6 +16,8 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
  * `test.fails` keeps the list strict: an entry that starts to pass fails. (Phase 11 Task 3 fixed the last ones.) */
 const KNOWN_FAILURES = new Set<string>([
   // Phase 15 Task 0 (character-card-specs 0435b11).
+  // Phase 18 Task 0 (cbab27a), all [§ phase 18 T2]: the reference's toV4 reports and repairs more.
+  "appd-v1-book-without-extensions", "appd-v2-list-items", "appd-v2-list-items: losses", "assets-input-index: losses", "cnm-localizations-wrong-type: losses",
 ]);
 const known = (name: string) => (KNOWN_FAILURES.has(name) ? test.fails : test);
 
@@ -24,7 +26,7 @@ describe("spec conversion fixtures (fixtures/spec/convert)", () => {
     const names = new Set(cases.flatMap((c) => [c.name, `${c.name}: losses`]));
     expect([...KNOWN_FAILURES].filter((n) => !names.has(n))).toStrictEqual([]);
   });
-  test("every case directory is covered", () => expect(cases).toHaveLength(56));
+  test("every case directory is covered", () => expect(cases).toHaveLength(60));
   for (const c of cases) {
     known(c.name)(c.name, () => {
       expect(withoutOwn(run(c).doc)).toStrictEqual(c.expected);

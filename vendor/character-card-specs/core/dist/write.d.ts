@@ -35,6 +35,11 @@ export declare function folderClashes(paths: readonly string[]): boolean[];
  */
 export declare function unsafeEmbeddedUri(uri: unknown): boolean;
 /**
+ * Bytes as the readers take them (CHOICES.md, "Byte inputs"): a `Uint8Array` (from any realm), another typed array or
+ * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined.
+ */
+export declare function bytesView(x: unknown): Uint8Array | undefined;
+/**
  * Each asset read once, as `[path, bytes]`, and checked (CHOICES.md, "CHARX, asset paths"): a getter can't pass the
  * check with one value and be written with another (RESULT.audit5 L2). `cardFiles` are the archive's card files.
  * Throws `CardError` for an item that isn't `{path, bytes}`, an unsafe path, two paths that are one file, and a path

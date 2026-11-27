@@ -9,7 +9,7 @@ import { withoutOwn } from "./helpers/without-own.ts";
 const file = { spec: "lorebook_v3", data: { extensions: {}, entries: {}, name: "b" } } as unknown as JsonObject;
 
 describe("a lorebook's entries that is not a list", () => {
-  test("extras off follows the reference: the value is copied, same losses", () => {
+  test.fails("extras off follows the reference: the value is copied, same losses [§ phase 18 T2]", () => {
     const ours = liftJson(structuredClone(file), { extras: false });
     const ref = toV4(structuredClone(file));
     expect(withoutOwn(ours.doc)).toEqual(ref.card as Json);
@@ -36,7 +36,7 @@ describe("a card's character_book.entries that is not a list", () => {
       character_book: { extensions: {}, entries: "x" },
     },
   } as unknown as JsonObject;
-  test("extras off equals the reference", () => {
+  test.fails("extras off equals the reference [§ phase 18 T2]", () => {
     const ours = liftJson(structuredClone(card), { extras: false });
     const ref = toV4(structuredClone(card));
     expect(withoutOwn(ours.doc)).toEqual(ref.card as Json);

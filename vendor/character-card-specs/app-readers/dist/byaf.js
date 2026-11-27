@@ -3,7 +3,8 @@ import { encodeBase64 } from "./base64.js";
 import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { bytesOf, present, warningFor } from "./input.js";
 import { decodeLenient, finiteCopy, isObject, stripBom, tooDeep, TOO_DEEP } from "./json.js";
-import { Losses } from "./losses.js";
+import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
+import { NameMap, NameSet } from "./names.js";
 import { MAX_ENTRIES, TOO_MANY_ENTRIES } from "./shared.js";
 const refuse = (error) => ({ cards: [], error });
 const CHARACTER_PATH = /^characters\/[^/]+\/character\.json$/;
@@ -69,13 +70,16 @@ export function readByaf(input, options = {}) {
         const dir = readCharx(bytes, { maxTotalBytes, only: [] });
         if (!dir.ok || dir.names.includes("card.json") || dir.names.includes("card_v4.json"))
             return refuse("not a BYAF archive");
-        const names = new Set(dir.names);
-        const inflated = new Map();
-        const fetched = new Set(); // inflated once, even if let go since
-        const damaged = new Set(); // inflated past its declared size: unreadable, as a missing entry is
+        // Entry names are kept in `NameSet` and `NameMap`, not `Set` and `Map`: V8 looks up a string past 16,383
+        // characters by its length alone, so many long names of one length cost their number squared (names.ts;
+        // RESULT.audit6 review R4).
+        const names = new NameSet(dir.names);
+        const inflated = new NameMap();
+        const fetched = new NameSet(); // inflated once, even if let go since
+        const damaged = new NameSet(); // inflated past its declared size: unreadable, as a missing entry is
         /** Inflates these entries from the directory already read (RESULT.audit3 B6); a damaged one is unreadable. */
         const fetch = (want) => {
-            const todo = [...new Set(want)].filter(n => names.has(n) && !fetched.has(n));
+            const todo = [...new NameSet(want)].filter(n => names.has(n) && !fetched.has(n));
             if (todo.length === 0)
                 return;
             for (const n of todo)
@@ -96,11 +100,11 @@ export function readByaf(input, options = {}) {
             },
         };
         let parsedBytes = 0;
-        const warned = new Set();
+        const warned = new NameSet();
         const warnings = [];
         // Each entry is parsed once however often the manifest names it: a small archive can name one large scenario
         // thousands of times. The objects are only read, never changed, so sharing them is safe.
-        const parsed = new Map();
+        const parsed = new NameMap();
         const readJson = (name) => {
             if (!parsed.has(name))
                 parsed.set(name, parseJson(name));
@@ -139,7 +143,10 @@ export function readByaf(input, options = {}) {
                     drop(1, name, ...p);
                 return value;
             }
-            catch {
+            catch (e) {
+                // The loss report past its budget refuses the archive; it doesn't make this entry unreadable (RESULT.audit6 H1).
+                if (e instanceof TooManyLossesError)
+                    throw e;
                 return undefined;
             }
         };
@@ -159,9 +166,10 @@ export function readByaf(input, options = {}) {
         // The character and the first scenario in one pass; later scenarios in groups, each let go once read.
         // The scenarios that could be read, each once, in the manifest's order: a name that is no scenario path, isn't in
         // the archive or is past the card limit is never inflated (RESULT.audit3 B7, B10).
-        const scenarioQueue = [...new Set(Array.isArray(manifest.scenarios) ? manifest.scenarios : [])]
-            .filter((x) => typeof x === "string" && SCENARIO_PATH.test(x) && names.has(x) && (dir.sizes.get(x) ?? 0) <= cap);
-        const queueIndex = new Map(scenarioQueue.map((n, i) => [n, i]));
+        const scenarioNames = (Array.isArray(manifest.scenarios) ? manifest.scenarios : []).filter((x) => typeof x === "string");
+        const scenarioQueue = [...new NameSet(scenarioNames)]
+            .filter(x => SCENARIO_PATH.test(x) && names.has(x) && (dir.sizes.get(x) ?? 0) <= cap);
+        const queueIndex = new NameMap(scenarioQueue.map((n, i) => [n, i]));
         // The character is inflated only once its path and declared size pass (RESULT.audit5 M5).
         const charOk = typeof charPath === "string" && CHARACTER_PATH.test(charPath) && names.has(charPath)
             && (dir.sizes.get(charPath) ?? 0) <= cap;
@@ -334,14 +342,14 @@ export function readByaf(input, options = {}) {
             return { type, uri: `data:${MIME[ext]};base64,${b64}`, name: aname, ext };
         };
         const assets = [];
-        const seenPaths = new Set(); // a path named again is not usable (step 11)
+        const seenPaths = new NameSet(); // a path named again is not usable (step 11)
         const images = character.images;
         // The pictures and the background are inflated as they are reached, in groups that together declare no more than
         // the room left under the card limit; one that can't fit by its declared size is never inflated.
         const pictureNames = [...(Array.isArray(images)
                 ? images.map(x => (isObject(x) && typeof x.path === "string" && IMAGE_PATH.test(x.path) ? folder + x.path : "")) : []),
             ...(first !== undefined && typeof first.backgroundImage === "string" ? [first.backgroundImage] : [])];
-        const pictureIndex = new Map();
+        const pictureIndex = new NameMap();
         pictureNames.forEach((n, i) => { if (!pictureIndex.has(n))
             pictureIndex.set(n, i); });
         const room = () => cap - uriBytes;
@@ -435,7 +443,8 @@ export function readByaf(input, options = {}) {
             return refuse(TOO_DEEP);
         return { cards: [{ card, losses: losses.sorted() }], ...(warnings.length > 0 ? { warnings } : {}) };
     }
-    catch {
-        return refuse("not a BYAF archive");
+    catch (e) {
+        // A card's loss report past its budget refuses the archive, as other refusals do (RESULT.audit6 H1).
+        return refuse(e instanceof TooManyLossesError ? TOO_MANY_LOSSES : "not a BYAF archive");
     }
 }

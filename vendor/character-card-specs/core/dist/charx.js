@@ -1,10 +1,11 @@
-import { Inflate } from "fflate";
 import { errorText } from "./json.js";
+import { NameMap, NameSet } from "./names.js";
 import { crc32 } from "./png.js";
 import { CardError } from "./types.js";
 // The archive is read and written here, not with fflate's `zipSync`/`unzipSync`: those keep entries in a plain
-// object, where a path `__proto__` sets the object's prototype in place of an entry. Entries are kept in a `Map`, so
-// every path is an ordinary path. fflate still inflates compressed entries.
+// object, where a path `__proto__` sets the object's prototype in place of an entry. Entries are kept in a `NameMap`
+// (a `Map` whose cost doesn't grow with long names of one length: names.ts; RESULT.audit6 review R4), so every path is
+// an ordinary path. Compressed entries are inflated here too, with zlib's rules (`inflateRaw`).
 const u16 = (b, i) => b[i] | (b[i + 1] << 8);
 const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 0x1000000;
 const u64 = (b, i) => u32(b, i) + u32(b, i + 4) * 0x100000000;
@@ -25,42 +26,236 @@ function findEocd(b) {
             return e;
     return -1;
 }
-/** The input is fed to the inflater in pieces of this size, so output past the declared size stops it early. */
-const INFLATE_STEP = 4096;
+// A raw deflate decoder (RFC 1951) that refuses what zlib refuses, so the two libraries read the same archives:
+// Python uses zlib, and fflate accepted streams zlib refuses (RESULT.audit5 M1). It refuses
+// - a stored block whose NLEN isn't the complement of LEN;
+// - a code-length code that is incomplete or over-subscribed, and a literal/length or distance code that is
+//   over-subscribed, or incomplete unless it is a single code of one bit;
+// - more than 286 length or 30 distance codes, a missing end-of-block code, a bad repeat in the code lengths;
+// - the length symbols 286 and 287, the distance codes 30 and 31, a distance past the output, and a stream that ends
+//   before its final block.
+const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073,
+    4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const CODE_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const FAST_BITS = 9;
+/** The tables of a code of up to `symbols` symbols, for `huffman` to fill, any number of times. */
+const tables = (symbols) => ({
+    count: new Uint16Array(16), offs: new Uint16Array(16), symbol: new Uint16Array(symbols),
+    fast: new Int32Array(1 << FAST_BITS), bits: 0,
+});
+class InflateError extends Error {
+}
+/**
+ * Builds a code in `h` from the code lengths `lengths[from..to)`. `incomplete` is "single" (only one code of one bit
+ * may be incomplete) or "refuse". The tables are the caller's, filled again for each block, and the lookup table is
+ * filled only as far as the longest code needs: a stream of empty dynamic blocks, 90 bits each, otherwise cost four
+ * new arrays and 512 entries for each of a block's three codes (RESULT.audit6 M2).
+ */
+function huffman(h, lengths, from, to, incomplete) {
+    const { count, offs, symbol, fast } = h;
+    count.fill(0);
+    for (let i = from; i < to; i++)
+        count[lengths[i]]++;
+    count[0] = 0;
+    let left = 1, max = 0;
+    for (let len = 1; len <= 15; len++) {
+        left = left * 2 - count[len];
+        if (left < 0)
+            throw new InflateError("over-subscribed code");
+        if (count[len] > 0)
+            max = len;
+    }
+    if (left > 0 && max > 0 && (incomplete === "refuse" || max !== 1))
+        throw new InflateError("incomplete code");
+    if (max === 0 && incomplete === "refuse")
+        throw new InflateError("incomplete code");
+    offs[1] = 0;
+    for (let len = 1; len < 15; len++)
+        offs[len + 1] = offs[len] + count[len];
+    for (let i = from; i < to; i++)
+        if (lengths[i] !== 0)
+            symbol[offs[lengths[i]]++] = i - from;
+    // No code is longer than `max`, so a table indexed by `bits` bits tells as much as one indexed by FAST_BITS.
+    const bits = Math.min(max, FAST_BITS);
+    fast.fill(-1, 0, 1 << bits);
+    let code = 0, k = 0;
+    for (let len = 1; len <= bits; len++) {
+        for (let j = 0; j < count[len]; j++, k++, code++) {
+            let r = 0; // the code's bits reversed: the stream sends a code's first bit first
+            for (let b = 0; b < len; b++)
+                r |= ((code >> b) & 1) << (len - 1 - b);
+            for (let fill = r; fill < 1 << bits; fill += 1 << len)
+                fast[fill] = (symbol[k] << 4) | len;
+        }
+        code <<= 1;
+    }
+    h.bits = bits;
+    return h;
+}
+let fixedCodes;
+function fixed() {
+    if (fixedCodes === undefined) {
+        const lit = new Uint8Array(288);
+        lit.fill(8, 0, 144);
+        lit.fill(9, 144, 256);
+        lit.fill(7, 256, 280);
+        lit.fill(8, 280, 288);
+        const dist = new Uint8Array(32).fill(5);
+        fixedCodes = [huffman(tables(288), lit, 0, 288, "single"), huffman(tables(32), dist, 0, 32, "single")];
+    }
+    return fixedCodes;
+}
 /**
  * Inflates raw deflate data whose declared size is `size`. Returns `null` once the output passes `size`, without
- * decoding the rest. A stream that ends early throws; one that ends short of `size` gives what it holds. The output
- * is collected in pieces and copied once into an array of its real length: memory follows what the stream holds, not
- * what the archive declares.
+ * decoding the rest. A damaged stream, one that ends early among them, throws; one that ends short of `size` gives
+ * what it holds. The output grows by doubling up to `size`, then is copied once to its real length.
  */
 function inflateAtMost(data, size) {
-    const pieces = [];
-    let n = 0, over = false;
-    const inflater = new Inflate((chunk) => {
-        if (over)
-            return;
-        if (n + chunk.length > size) {
-            over = true;
-            return;
+    let pos = 0, buf = 0, cnt = 0;
+    const need = (n) => {
+        while (cnt < n) {
+            if (pos >= data.length)
+                throw new InflateError("unexpected end of compressed data");
+            buf |= data[pos++] << cnt;
+            cnt += 8;
         }
-        pieces.push(chunk);
-        n += chunk.length;
-    });
-    let at = 0;
-    do {
-        const end = Math.min(at + INFLATE_STEP, data.length);
-        inflater.push(data.subarray(at, end), end === data.length);
-        at = end;
-    } while (at < data.length && !over);
-    if (over)
-        return null;
-    const out = new Uint8Array(n);
-    let k = 0;
-    for (const piece of pieces) {
-        out.set(piece, k);
-        k += piece.length;
+    };
+    const bits = (n) => { need(n); const v = buf & ((1 << n) - 1); buf >>>= n; cnt -= n; return v; };
+    let out = new Uint8Array(Math.min(size, 1 << 16)), n = 0;
+    const room = (k) => {
+        if (n + k > size)
+            return false;
+        if (n + k > out.length) {
+            const bigger = new Uint8Array(Math.min(size, Math.max(n + k, out.length * 2)));
+            bigger.set(out.subarray(0, n));
+            out = bigger;
+        }
+        return true;
+    };
+    const decode = (h) => {
+        while (cnt < 15 && pos < data.length) {
+            buf |= data[pos++] << cnt;
+            cnt += 8;
+        }
+        const e = h.fast[buf & ((1 << h.bits) - 1)];
+        if (e >= 0 && (e & 15) <= cnt) {
+            buf >>>= e & 15;
+            cnt -= e & 15;
+            return e >> 4;
+        }
+        let code = 0, first = 0, index = 0; // canonical decoding, a bit at a time (puff.c)
+        for (let len = 1; len <= 15; len++) {
+            code |= bits(1);
+            const c = h.count[len];
+            if (code - c < first)
+                return h.symbol[index + (code - first)];
+            index += c;
+            first = (first + c) << 1;
+            code <<= 1;
+        }
+        throw new InflateError("invalid code");
+    };
+    // A dynamic block's three codes and its code lengths, made at the first such block and used again by every later
+    // one of this call (RESULT.audit6 M2).
+    let dyn;
+    for (let last = 0; !last;) {
+        last = bits(1);
+        const type = bits(2);
+        if (type === 0) {
+            // Stored: to the next byte boundary, then LEN and NLEN; the whole bytes already in the buffer go back.
+            buf >>>= cnt & 7;
+            cnt -= cnt & 7;
+            pos -= cnt >> 3;
+            buf = 0;
+            cnt = 0;
+            if (pos + 4 > data.length)
+                throw new InflateError("unexpected end of compressed data");
+            const len = data[pos] | (data[pos + 1] << 8), nlen = data[pos + 2] | (data[pos + 3] << 8);
+            if (len !== (~nlen & 0xffff))
+                throw new InflateError("invalid stored block lengths");
+            pos += 4;
+            if (pos + len > data.length)
+                throw new InflateError("unexpected end of compressed data");
+            if (!room(len))
+                return null;
+            out.set(data.subarray(pos, pos + len), n);
+            n += len;
+            pos += len;
+            continue;
+        }
+        let lit, dist;
+        if (type === 1)
+            [lit, dist] = fixed();
+        else if (type === 2) {
+            const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+            if (hlit > 286 || hdist > 30)
+                throw new InflateError("too many length or distance symbols");
+            dyn ??= {
+                cl: new Uint8Array(19), lengths: new Uint8Array(286 + 30), clCode: tables(19), lit: tables(286), dist: tables(30),
+            };
+            const { cl, lengths } = dyn;
+            cl.fill(0); // `lengths` needs none: the loop below writes each of its hlit + hdist, and none past them is read
+            for (let i = 0; i < hclen; i++)
+                cl[CODE_ORDER[i]] = bits(3);
+            const clCode = huffman(dyn.clCode, cl, 0, 19, "refuse");
+            for (let i = 0; i < hlit + hdist;) {
+                const sym = decode(clCode);
+                if (sym < 16) {
+                    lengths[i++] = sym;
+                    continue;
+                }
+                let len = 0, rep;
+                if (sym === 16) {
+                    if (i === 0)
+                        throw new InflateError("invalid bit length repeat");
+                    len = lengths[i - 1];
+                    rep = 3 + bits(2);
+                }
+                else if (sym === 17)
+                    rep = 3 + bits(3);
+                else
+                    rep = 11 + bits(7);
+                if (i + rep > hlit + hdist)
+                    throw new InflateError("invalid bit length repeat");
+                lengths.fill(len, i, i + rep);
+                i += rep;
+            }
+            if (lengths[256] === 0)
+                throw new InflateError("invalid code -- missing end-of-block");
+            lit = huffman(dyn.lit, lengths, 0, hlit, "single");
+            dist = huffman(dyn.dist, lengths, hlit, hlit + hdist, "single");
+        }
+        else
+            throw new InflateError("invalid block type");
+        for (;;) {
+            const sym = decode(lit);
+            if (sym < 256) {
+                if (!room(1))
+                    return null;
+                out[n++] = sym;
+                continue;
+            }
+            if (sym === 256)
+                break;
+            if (sym > 285)
+                throw new InflateError("invalid literal/length code");
+            const len = LENGTH_BASE[sym - 257] + bits(LENGTH_EXTRA[sym - 257]);
+            const ds = decode(dist);
+            if (ds > 29)
+                throw new InflateError("invalid distance code");
+            const d = DIST_BASE[ds] + bits(DIST_EXTRA[ds]);
+            if (d > n)
+                throw new InflateError("invalid distance too far back");
+            if (!room(len))
+                return null;
+            for (let j = 0; j < len; j++, n++)
+                out[n] = out[n - d];
+        }
     }
-    return out;
+    return out.slice(0, n);
 }
 /**
  * The `maxTotalBytes` option, or the default. Anything but a number from 0 up (NaN, a string from a failed parse)
@@ -92,6 +287,9 @@ export const MAX_ENTRIES = 1_000_000;
  */
 export function readCharx(bytes, options = {}) {
     const max = checkedMax(options.maxTotalBytes); // throws for a bad option, before the try
+    // Before the try as well: inside it, this TypeError came back as a `bad ZIP` result (RESULT.audit6 L4).
+    if (options.only !== undefined && !Array.isArray(options.only))
+        throw new TypeError("only must be an array of paths");
     try {
         const e = findEocd(bytes);
         if (e < 0)
@@ -176,15 +374,15 @@ export function readCharx(bytes, options = {}) {
                 total += it.method === 0 ? it.packed : it.size;
         if (!(total <= max))
             return { ok: false, error: `archive too large: its files hold ${total} bytes, more than ${max}` };
-        if (options.only !== undefined && !Array.isArray(options.only))
-            throw new TypeError("only must be an array of paths");
         /** One file's bytes, or null when it inflates past its declared size. */
         const content = (it) => {
             const data = bytes.subarray(it.start, it.start + it.packed);
             return it.method === 0 ? data.slice() : inflateAtMost(data, it.size);
         };
-        const only = options.only === undefined ? undefined : new Set(options.only);
-        const files = new Map();
+        // A NameSet: even a lookup of a long name in a small Set costs V8 a comparison with every long name of that
+        // length looked up before (names.ts). Every entry name is a string, so no other item of `only` could match.
+        const only = options.only === undefined ? undefined : new NameSet(options.only.filter(n => typeof n === "string"));
+        const files = new NameMap();
         for (const it of entries) {
             if (it.name.endsWith("/") || (only !== undefined && !only.has(it.name)))
                 continue;
@@ -193,9 +391,9 @@ export function readCharx(bytes, options = {}) {
                 return { ok: false, error: `bad ZIP: ${it.name} is larger than its declared size` };
             files.set(it.name, c);
         }
-        const names = [...new Set(entries.filter(it => !it.name.endsWith("/")).map(it => it.name))];
-        const sizes = new Map();
-        const byName = new Map();
+        const names = [...new NameSet(entries.filter(it => !it.name.endsWith("/")).map(it => it.name))];
+        const sizes = new NameMap();
+        const byName = new NameMap();
         for (const it of entries) {
             if (it.name.endsWith("/"))
                 continue;
@@ -207,8 +405,8 @@ export function readCharx(bytes, options = {}) {
                 byName.set(it.name, [it]);
         }
         const inflate = (want) => {
-            const out = new Map(), failed = new Set();
-            for (const n of new Set(want)) {
+            const out = new NameMap(), failed = new NameSet();
+            for (const n of new NameSet(want)) {
                 for (const it of byName.get(n) ?? []) {
                     let c = null;
                     try {
@@ -244,7 +442,7 @@ const DOS_DATE = (1 << 5) | 1;
  * with `level: 0`.
  */
 export function writeCharx(files) {
-    const entries = new Map();
+    const entries = new NameMap();
     for (const [path, bytes] of files) {
         if (entries.has(path))
             throw new CardError(`duplicate path in archive: ${path}`);

@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "A file of the archive is deflated as a dynamic block whose literal/length code is incomplete (three 2-bit codes). zlib refuses such a code, so the archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+ "basis": "convention"
+}

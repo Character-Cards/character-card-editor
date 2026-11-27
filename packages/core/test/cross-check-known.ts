@@ -11,6 +11,9 @@ export const REASON_TAGS = [
   ...["extras", "valid output", "V4 repair", "ccedit-only format", "one entry point", "CHARX write paths", "V4 PNG", "x-risu-asset"].map((t) => `[§1.2 ${t}] `),
   // Phase 12: a difference of the export aspect from the reference's V3 export, named by its V3X step.
   "[§ export] ",
+  // Phase 18: a difference from the reference's sixth audit (cbab27a): T1 containers, T2 conversion, T3 V3 export, paths and
+  // validation, T4 walks and name maps, T5 anything else. Each task removes the entries it fixes.
+  ...["T1", "T2", "T3", "T4", "T5"].map((t) => `[§ phase 18 ${t}] `),
 ];
 export interface Known { input: string; aspect: Aspect; row: string; reason: string; pointer: string | string[] }
 
@@ -248,4 +251,41 @@ export const KNOWN: Known[] = [
   // Phase 15 Task 0: recorded at character-card-specs 0435b11 (three audit rounds); Tasks 1 to 4 fix them (T1 asset paths,
   // T2 non-finite numbers, T3 schema drops on the extras-off path, T4 reading limits).
   // Phase 16 Task 0: recorded at character-card-specs 6db1481 (fourth audit, third-audit lows); Tasks 1 to 4 fix them.
+  // Phase 18 Task 0: recorded at character-card-specs cbab27a (sixth audit); Tasks 1 to 5 fix them.
+  { input: "fixtures/spec/containers/charx-deflate-bad-nlen.charx", aspect: "read", row: "Containers",
+    reason: "[§ phase 18 T1] the reference's inflate refuses a stored block whose NLEN is not the complement of LEN; ccedit reads the card",
+    pointer: "/card" },
+  { input: "fixtures/spec/containers/charx-deflate-incomplete-code.charx", aspect: "read", row: "Containers",
+    reason: "[§ phase 18 T1] the reference's inflate refuses an incomplete Huffman code; ccedit reads the card",
+    pointer: "/card" },
+  { input: "fixtures/spec/containers/charx-deflate-length-286.charx", aspect: "read", row: "Containers",
+    reason: "[§ phase 18 T1] the reference's inflate refuses length symbol 286; ccedit reads the card",
+    pointer: "/card" },
+  { input: "fixtures/spec/convert/assets-input-index/input.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 18 T2] the reference reports each asset loss at the asset's index in the input, which counts the null items (/data/assets/3); ccedit reports /data/assets/1",
+    pointer: "/0/pointer" },
+  { input: "fixtures/spec/convert/cnm-localizations-wrong-type/input.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 18 T2] the reference's toV4 reports a wrong-typed `localizations` dropped (§2.3); ccedit reports nothing",
+    pointer: "/0" },
+  { input: "fixtures/spec/invalid/v3-lorebook/entries-not-array.json", aspect: "convert", row: "Conversion",
+    reason: "[§ phase 18 T2] the reference's toV4 replaces a lorebook's `entries` that is not a list by []; ccedit copies the value",
+    pointer: "/data/entries" },
+  { input: "fixtures/spec/invalid/v3-lorebook/entries-not-array.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 18 T2] the reference's toV4 reports a lorebook's `entries` that is not a list dropped (§2.3); ccedit reports nothing",
+    pointer: "/0" },
+  { input: "fixtures/spec/invalid/v3.1/asset-info-bad-lang.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 18 T2] the reference's first loss is /data/creator_notes_multilingual (§13.2 step 4); ccedit's first is /data/assets/0/lang",
+    pointer: "/0/pointer" },
+  { input: "fixtures/spec/invalid/v3.1/icons-without-main.json", aspect: "export", row: "V3 export",
+    reason: "[§ phase 18 T3] V3X step 10: the reference names the main icon main when icons exist and none is named main; ccedit keeps the first icon's name",
+    pointer: "/card/data/assets/0/name" },
+  { input: "fixtures/spec/invalid/v3/icons-without-main.json", aspect: "export", row: "V3 export",
+    reason: "[§ phase 18 T3] V3X step 10: the reference names the main icon main when icons exist and none is named main; ccedit keeps the first icon's name",
+    pointer: "/card/data/assets/0/name" },
+  { input: "fixtures/spec/invalid/v3/two-main-backgrounds.json", aspect: "export", row: "V3 export",
+    reason: "[§ phase 18 T3] V3X step 10: the reference renames the second asset named main (main2, ...) in the export; ccedit keeps main",
+    pointer: "/card/data/assets/6/name" },
+  { input: "fixtures/spec/invalid/v3/two-main-icons.json", aspect: "export", row: "V3 export",
+    reason: "[§ phase 18 T3] V3X step 10: the reference renames the second icon named main (main2, ...) in the export; ccedit keeps main",
+    pointer: "/card/data/assets/1/name" },
 ];

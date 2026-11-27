@@ -1,0 +1,6 @@
+{
+ "reads": null,
+ "via": null,
+ "why": "card.json is deflated as a stored block whose NLEN is not the complement of LEN (RFC 1951, 3.2.4). The stream is damaged, so the archive is damaged and no card is read (packages/CHOICES.md, \"CHARX, damaged archives\").",
+ "basis": "convention"
+}

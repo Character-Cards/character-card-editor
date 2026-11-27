@@ -1,5 +1,5 @@
 import { clone, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
-import { Losses } from "./losses.js";
+import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
 import { unsafeEmbeddedUri } from "./paths.js";
 // references/v3-export.md, step by step. Every function names the step it follows. Pointers are token paths into the
 // input card (`Path`), and `rule(n)` is the rule text of step n.
@@ -93,18 +93,51 @@ function reportOthers(L, src, known, ptr, step) {
 }
 const hasLang = (s) => typeof s === "string" && fold(s).includes("{{lang}}");
 // ---------------------------------------------------------------------------------------------------------------
-/** V4 to V3 with 3.1's keys (references/v3-export.md). Never throws on a bad input. */
+/**
+ * The most lorebook entries and the most assets of a card that is exported, and the errors past them: the numbers and
+ * texts of the core's `toV3` and `toV4` (packages/ts/core/src/v3.ts), which this package doesn't import.
+ */
+export const MAX_LOREBOOK_ENTRIES = 50_000;
+export const MAX_ASSETS = 50_000;
+export const TOO_MANY_ENTRIES = `more than ${MAX_LOREBOOK_ENTRIES} lorebook entries`;
+export const TOO_MANY_ASSETS = `more than ${MAX_ASSETS} assets`;
+/**
+ * V4 to V3 with 3.1's keys (references/v3-export.md). Never throws on a bad input. A card with more lorebook entries
+ * or assets than `MAX_LOREBOOK_ENTRIES` or `MAX_ASSETS` is refused, as one nested too deeply is.
+ */
 export function exportV3(input) {
     // Never throws: a value built in code that JSON has no form for (a getter that throws, a revoked Proxy) is refused.
+    // A loss report past its budget refuses the card with its own error (RESULT.audit6 H1).
     try {
         return exportV3Unsafe(input);
     }
-    catch {
-        return refuse(input, "not a V4 card");
+    catch (e) {
+        return refuse(input, e instanceof TooManyLossesError ? TOO_MANY_LOSSES : "not a V4 card");
     }
 }
+/**
+ * The error for a V4 card whose lorebook or `assets` holds more items than the export takes, or null. `null` items
+ * count. It reads the `spec` and two lengths, before anything is built for an item (RESULT.audit6 H3).
+ */
+function tooManyItems(input) {
+    if (!isObject(input) || get(input, "spec") !== "chara_card_v4")
+        return null;
+    const D = get(input, "data");
+    if (!isObject(D))
+        return null;
+    const book = get(D, "character_book"), entries = isObject(book) ? get(book, "entries") : undefined;
+    if (Array.isArray(entries) && entries.length > MAX_LOREBOOK_ENTRIES)
+        return TOO_MANY_ENTRIES;
+    const assets = get(D, "assets");
+    return Array.isArray(assets) && assets.length > MAX_ASSETS ? TOO_MANY_ASSETS : null;
+}
 function exportV3Unsafe(input) {
-    // Step 1: the depth first, without recursion, then the spec.
+    // Step 1: the item limits before any walk of the card, as in the core's converters (CHOICES.md, "Conversion, item
+    // limits"): a card past a limit gets that error whatever else is wrong with it.
+    const many = tooManyItems(input);
+    if (many !== null)
+        return refuse(input, many);
+    // Then the depth, without recursion, then the spec.
     if (tooDeep(input))
         return refuse(input, TOO_DEEP);
     if (!isObject(input) || get(input, "spec") !== "chara_card_v4" || !isObject(get(input, "data"))) {
@@ -384,6 +417,47 @@ function step9(L, tags, rating, userPov) {
     }
     return items.map(x => x.t);
 }
+/** A variant has both `lang` and `variant_of` (3.1, "Language variants"). */
+const isVariant = (a) => a.lang !== undefined && a.variant_of !== undefined;
+/**
+ * Leaves one asset of `group` (the icons, or the backgrounds) named `main`: of two or more, the first that isn't a
+ * variant (else the first) keeps the name, and each other takes the first of `main2`, `main3`, … that is free, each
+ * rename reported `changed`. A name is free when no asset of the group has it and no asset's `variant_of` names it:
+ * a `variant_of` that named no asset would otherwise come to name the renamed one (RESULT.audit6 L1).
+ */
+function oneMain(L, list, group) {
+    const named = group.filter(a => a.name === "main");
+    if (named.length < 2)
+        return;
+    const keep = named.find(a => !isVariant(a)) ?? named[0];
+    const used = new Set(group.map(a => a.name));
+    for (const a of list)
+        if (a.variant_of !== undefined)
+            used.add(a.variant_of);
+    let k = 2;
+    for (const a of named) {
+        if (a === keep)
+            continue;
+        while (used.has(`main${k}`))
+            k++;
+        a.name = `main${k}`;
+        used.add(a.name);
+        L.add(["data", "assets", a.i, "name"], "changed", rule(10));
+    }
+}
+/**
+ * Before an asset of `group` is given a name that none of the group has: each `variant_of` of the group that names it
+ * named no asset, and would come to name the renamed one, so it is dropped and reported (RESULT.audit6 review R3).
+ * The `main2`, … of `oneMain` are never such a name, so this is for the rename to `main` only.
+ */
+function dropDangling(L, group, name) {
+    for (const a of group) {
+        if (a.variant_of !== name)
+            continue;
+        delete a.variant_of;
+        L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
+    }
+}
 function step10(L, D, ext, data) {
     const av = get(D, "assets");
     if (!Array.isArray(av)) {
@@ -423,11 +497,11 @@ function step10(L, D, ext, data) {
     // The main icon (R10).
     const icons = list.filter(a => a.type === "icon");
     if (icons.length >= 2) {
-        const isVariant = (a) => a.lang !== undefined && a.variant_of !== undefined;
         const mains = icons.filter(a => !isVariant(a));
         const main = mains[0];
         if (mains.length === 1 && main !== undefined && main.name !== "main" && !icons.some(a => a !== main && a.name === "main")) {
             const old = main.name;
+            dropDangling(L, icons, "main");
             main.name = "main";
             L.add(["data", "assets", main.i, "name"], "changed", rule(10));
             for (const a of icons) {
@@ -437,7 +511,29 @@ function step10(L, D, ext, data) {
                 }
             }
         }
+        // V3 holds exactly one icon named `main` when it has two or more (RESULT.audit5 M6). With none, the first icon
+        // that isn't a variant (else the first icon) is named `main`, and the variants that named it follow. With more,
+        // the first that isn't a variant (else the first) keeps it, and each other takes the first free `main2`,
+        // `main3`, … (`oneMain`). Each rename is reported `changed`.
+        if (!icons.some(a => a.name === "main")) {
+            const pick = icons.find(a => !isVariant(a)) ?? icons[0];
+            const old = pick.name;
+            dropDangling(L, icons, "main");
+            pick.name = "main";
+            L.add(["data", "assets", pick.i, "name"], "changed", rule(10));
+            for (const a of icons) {
+                if (a !== pick && isVariant(a) && a.variant_of === old) {
+                    a.variant_of = "main";
+                    L.add(["data", "assets", a.i, "variant_of"], "changed", rule(10));
+                }
+            }
+        }
+        else
+            oneMain(L, list, icons);
     }
+    // 3.1 takes at most one background named `main`, variants counted, so the others are renamed as the icons are
+    // (RESULT.audit6 M1). A card with no `main` background is valid V3, so none is named.
+    oneMain(L, list, list.filter(a => a.type === "background"));
     // asset_info: the first asset of a (type, name) pair claims it.
     const info = [];
     const seen = new Set();

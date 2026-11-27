@@ -1,3 +1,4 @@
+import type { NameMap } from "./names.js";
 import type { Chunk } from "./png.js";
 import type { DetectResult, ReadOptions, Version } from "./types.js";
 /** Bytes (`Uint8Array`, `ArrayBuffer`, `DataView` or any typed array), a JSON string, or a parsed object. */
@@ -16,13 +17,15 @@ export declare function bytesOf(input: unknown): Uint8Array | undefined;
 export declare function versionOf(card: unknown): Version | null;
 /**
  * A detect result, and for each of its `cards` (by index) whether its text had invalid UTF-8 replaced. With `full`,
- * the parsed container too, so `read` takes its assets without parsing the file again.
+ * the parsed container too, so `read` takes its assets without parsing the file again: a PNG's `chunks`, or a
+ * CHARX's inflated `files` and the `names` of all its files, inflated or not.
  */
 export interface Detected {
     result: DetectResult;
     replaced: boolean[];
     chunks?: Chunk[];
-    files?: Map<string, Uint8Array>;
+    files?: NameMap<Uint8Array>;
+    names?: string[];
 }
 /**
  * §4.1 to §4.3: finds the container and every card in it. JSON nested deeper than `MAX_DEPTH` (a JSON input, a

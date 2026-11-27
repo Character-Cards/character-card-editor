@@ -2,17 +2,15 @@
  * V4 §13.4: converting lorebook entries. One function per step, applied in order by `convertEntries`.
  *
  * Each step takes the whole list (step 2 needs it) and the loss report. An item of the list that is not an object
- * (and not `null`, which §13.2 step 2 dropped) is removed and reported before the steps (§2.3).
+ * (and not `null`, which §13.2 step 2 dropped) is left out and reported before the steps (§2.3).
  */
 import { type Decorator } from "./decorators.js";
 import { type Obj } from "./json.js";
 import type { Losses, Path } from "./losses.js";
 /** One entry as it is converted. */
 export interface EntryWork {
-    /** The entry, a copy of the input's; `null` for an item that is not an object. */
-    entry: Obj | null;
-    /** The item as it is output when it is not an object. */
-    item: unknown;
+    /** The entry, a copy of the input's. */
+    entry: Obj;
     /** Where the entry is in the input card. */
     at: Path;
     /** For each item of the entry's `keys` now, its index in the input (§13.2 step 2 drops `null` items). */
@@ -28,18 +26,18 @@ export interface EntryWork {
  * Sets up the conversion of a list of entries. `path` is where the list is in the input card. `input` is the list
  * as the input card has it, before §13.2 step 2 dropped its `null` items and those of each entry's `keys`, so that
  * loss pointers point into the input.
+ *
+ * §2.3 (packages/CHOICES.md, "Non-object items"): an item of the list that is not an object is read as absent. It is
+ * left out and reported `dropped` in `losses`, at its index in the input, and nothing is built for it: a record for
+ * each such item cost about 500 bytes of heap for an item of 2 (RESULT.audit6 H3). The other entries keep their
+ * places (step 2).
  */
-export declare function prepare(entries: readonly unknown[], path: Path, input?: unknown): EntryWork[];
+export declare function prepare(entries: readonly unknown[], path: Path, input?: unknown, losses?: Losses): EntryWork[];
 /**
  * §13.4, "For each entry:" steps 1 to 9, in order. `path` is where the entries list is in the input card, and
  * `input` the list as it is there (see `prepare`). Returns new entries; the arguments are not changed.
  */
 export declare function convertEntries(entries: readonly unknown[], losses: Losses, path: Path, input?: unknown): unknown[];
-/**
- * §2.3 (packages/CHOICES.md, "Non-object items"): an item of the list that is not an object is read as absent. It is
- * removed and reported `dropped` at its index in the input. The other entries keep their places (step 2).
- */
-export declare function removeNonObjects(works: EntryWork[], losses: Losses): EntryWork[];
 /**
  * §13.4 step 1: "**`use_regex`** missing becomes `false`. **`enabled`** missing becomes `true`.
  * **`insertion_order`** missing becomes 0."

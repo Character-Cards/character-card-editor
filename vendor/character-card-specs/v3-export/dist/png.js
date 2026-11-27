@@ -16,6 +16,13 @@ const CRC_TABLE = (() => {
     }
     return t;
 })();
+/** The CRC-32 of `b[from..to)`: a chunk's type and data lie together, so no view of either is made for it. */
+function crcOf(b, from, to) {
+    let c = 0xffffffff;
+    for (let i = from; i < to; i++)
+        c = CRC_TABLE[(c ^ b[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+}
 /** CRC-32 (ISO 3309), as PNG chunks and ZIP entries use it, over the parts in order. */
 export function crc32(parts) {
     let c = 0xffffffff;
@@ -31,6 +38,12 @@ const latin1 = (b) => {
         parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
     return parts.join("");
 };
+/** The most card chunks a reader keeps, and the most chunks of a writer's picture; a PNG with more is refused
+ * (CHOICES.md, "PNG chunks"). */
+const MAX_TEXT_CHUNKS = 1_000_000;
+/** The most asset chunks a reader keeps. Each costs about 1 KB once kept and decoded, an empty one too, so a million
+ * of them in a 31 MB file came to 1.5 GB (RESULT.audit6 M3). */
+const MAX_ASSET_CHUNKS = 100_000;
 /** The longest string V8 holds on a 64-bit system (2^29 − 24 UTF-16 units). */
 const MAX_STRING = 0x1fffffe8;
 /** Only these tEXt chunks have their text decoded: the card chunks and the legacy asset chunks (§4.2). */
@@ -41,14 +54,58 @@ const toLatin1 = (s) => {
         out[i] = s.charCodeAt(i) & 255;
     return out;
 };
+/** Chunk types, as the big-endian numbers their four bytes are. */
+const IEND = 0x49454e44, TEXT = 0x74455874, ZTXT = 0x7a545874, ITXT = 0x69545874;
+const CCV = toLatin1("ccv"), CHARA = toLatin1("chara"), ASSET_PREFIX = toLatin1("chara-ext-asset_");
+const startsWith = (b, at, end, word) => {
+    if (end - at < word.length)
+        return false;
+    for (let i = 0; i < word.length; i++)
+        if (b[at + i] !== word[i])
+            return false;
+    return true;
+};
+/**
+ * Where the keyword of a text chunk's data `b[start..end)` ends (its NUL), when it is a card keyword (`chara`, `ccv3`,
+ * `ccv4`) or an asset keyword (`chara-ext-asset_…`); -1 for any other data. Told from the bytes, so nothing is built
+ * for a chunk a reader doesn't keep, nor for one past a cap (RESULT.audit6 M3).
+ */
+function cardKeywordEnd(b, start, end) {
+    if (startsWith(b, start, end, CCV)) {
+        return start + 4 < end && (b[start + 3] === 0x33 || b[start + 3] === 0x34) && b[start + 4] === 0 ? start + 4 : -1;
+    }
+    if (!startsWith(b, start, end, CHARA))
+        return -1;
+    if (b[start + 5] === 0 && start + 5 < end)
+        return start + 5;
+    if (!startsWith(b, start, end, ASSET_PREFIX))
+        return -1;
+    // A keyword longer than the longest string V8 can hold is no keyword (RESULT.audit5 L1): building it would throw.
+    for (let i = start + ASSET_PREFIX.length; i < end && i - start <= MAX_STRING; i++)
+        if (b[i] === 0)
+            return i;
+    return -1;
+}
+/** The refusal of a PNG past a cap, which the text names. */
+const tooMany = (cap, what) => ({ ok: false, error: `bad PNG: more than ${cap} ${what}` });
+/**
+ * Why a writer refuses a picture's chunks, or undefined when it takes them: the first must be an IHDR of 13 bytes, as
+ * in every PNG. Without it, the file written was no PNG, though the readers here read it (RESULT.audit6 L3).
+ */
+export function pictureError(chunks) {
+    const first = chunks[0];
+    if (first !== undefined && first.type === "IHDR" && first.data.length === 13)
+        return undefined;
+    return "bad PNG: its first chunk is not a 13-byte IHDR";
+}
 /**
  * The chunks of a PNG, in order, up to and including IEND. With `onlyCards`, only the text chunks a reader takes cards
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
  * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
- * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way.
+ * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way. A reader's card
+ * chunks are capped, and its asset chunks at a tenth of that; without `onlyCards`, the chunks of any kind are.
  */
 export function readChunks(bytes, onlyCards = false) {
-    const wanted = (k) => hasCardText(k) && (onlyCards !== "cards" || !k.startsWith("chara-ext-asset_"));
     if (bytes.length < 8)
         return { ok: false, error: "not a PNG: too short" };
     for (let i = 0; i < 8; i++)
@@ -56,40 +113,63 @@ export function readChunks(bytes, onlyCards = false) {
             return { ok: false, error: "not a PNG: bad signature" };
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const chunks = [];
-    let pos = 8, endCrcWrong = false;
+    let pos = 8, endCrcWrong = false, cards = 0, assets = 0;
     while (pos < bytes.length) {
         if (pos + 12 > bytes.length)
             return { ok: false, error: "truncated chunk header" };
         const len = view.getUint32(pos);
         if (pos + 12 + len > bytes.length)
             return { ok: false, error: "truncated chunk" };
-        const typeBytes = bytes.subarray(pos + 4, pos + 8);
-        const data = bytes.subarray(pos + 8, pos + 8 + len);
-        const type = latin1(typeBytes);
-        if (crc32([typeBytes, data]) !== view.getUint32(pos + 8 + len)) {
+        const code = view.getUint32(pos + 4), start = pos + 8, end = start + len;
+        if (crcOf(bytes, pos + 4, end) !== view.getUint32(end)) {
             // An empty IEND with a wrong CRC is read: it holds nothing a CRC could protect (CHOICES.md, "PNG, damage").
-            if (type === "IEND" && len === 0)
+            if (code === IEND && len === 0)
                 endCrcWrong = true;
             else
-                return { ok: false, error: "bad CRC in chunk " + type };
+                return { ok: false, error: "bad CRC in chunk " + latin1(bytes.subarray(pos + 4, start)) };
         }
-        const chunk = { type, data };
-        if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
-            const nul = data.indexOf(0);
-            if (nul >= 0) {
+        const isText = code === TEXT || code === ZTXT || code === ITXT;
+        if (!onlyCards) {
+            if (chunks.length >= MAX_TEXT_CHUNKS)
+                return tooMany(MAX_TEXT_CHUNKS, "chunks");
+            const data = bytes.subarray(start, end);
+            const chunk = { type: latin1(bytes.subarray(pos + 4, start)), data };
+            // A keyword longer than the longest string V8 can hold is no keyword (RESULT.audit5 L1): building it would throw.
+            const nul = isText ? data.indexOf(0) : -1;
+            if (nul >= 0 && nul <= MAX_STRING) {
                 chunk.keyword = latin1(data.subarray(0, nul));
                 // A text longer than the longest string V8 can hold is left without `text`, as text that doesn't decode:
                 // building it would throw and lose every other chunk (RESULT.audit3 B15).
-                if (type === "tEXt" && wanted(chunk.keyword) && data.length - nul - 1 <= MAX_STRING)
+                const wanted = code === TEXT && hasCardText(chunk.keyword) && len - nul - 1 <= MAX_STRING;
+                if (wanted)
                     chunk.text = latin1(data.subarray(nul + 1));
-                else if (type === "zTXt")
+                else if (code === ZTXT)
                     chunk.compressed = true;
             }
-        }
-        if (!onlyCards || (chunk.keyword !== undefined && wanted(chunk.keyword)))
             chunks.push(chunk);
+        }
+        else if (isText) {
+            const nul = cardKeywordEnd(bytes, start, end);
+            const asset = nul - start >= ASSET_PREFIX.length;
+            if (nul >= 0 && !(asset && onlyCards === "cards")) {
+                // Each kept chunk costs an object and its strings, so a reader's are capped, and counted before any of that
+                // is built (RESULT.audit5 M11; RESULT.audit6 M3).
+                if (asset && assets++ >= MAX_ASSET_CHUNKS)
+                    return tooMany(MAX_ASSET_CHUNKS, "asset chunks");
+                if (!asset && cards++ >= MAX_TEXT_CHUNKS)
+                    return tooMany(MAX_TEXT_CHUNKS, "card chunks");
+                const type = code === TEXT ? "tEXt" : code === ZTXT ? "zTXt" : "iTXt";
+                const chunk = { type, data: bytes.subarray(start, end), keyword: latin1(bytes.subarray(start, nul)) };
+                // As above (RESULT.audit3 B15): a text too long for a string is left out.
+                if (code === TEXT && end - nul - 1 <= MAX_STRING)
+                    chunk.text = latin1(bytes.subarray(nul + 1, end));
+                else if (code === ZTXT)
+                    chunk.compressed = true;
+                chunks.push(chunk);
+            }
+        }
         pos += 12 + len;
-        if (type === "IEND")
+        if (code === IEND)
             break;
     }
     return endCrcWrong ? { ok: true, chunks, endCrcWrong: true } : { ok: true, chunks };

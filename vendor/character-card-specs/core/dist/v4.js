@@ -3,11 +3,11 @@
  * (src/v3.ts), §13.2 and §13.3 convert the card, and §13.4 its lorebook entries (src/lorebook.ts).
  */
 import { versionOf } from "./detect.js";
-import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, errorText, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
+import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { convertEntries } from "./lorebook.js";
 import { Losses } from "./losses.js";
 import { dropRefusedFields, v4Valid } from "./validate.js";
-import { toV3 } from "./v3.js";
+import { thrownError, tooManyItems, toV3ForV4 as toV3 } from "./v3.js";
 const leaf = { kind: "leaf" };
 const opaque = { kind: "opaque" };
 const obj = (fields) => ({ kind: "obj", fields });
@@ -251,8 +251,14 @@ export function step13_2_4_creatorNotesMultilingual(s) {
         }
         setKey(locales, tag, { creator_notes: text });
     }
-    if (Object.keys(locales).length > 0)
-        data.localizations = locales;
+    if (Object.keys(locales).length === 0)
+        return;
+    // A `localizations` that is here and is no object (step 3 would have returned above for one with locales) is of the
+    // wrong type, so read as absent: the locales take its place, and it is reported as the end of the conversion
+    // reports it when nothing takes its place (RESULT.audit6 L7).
+    if (hasKey(data, "localizations") && !isObject(data.localizations))
+        losses.add(["data", "localizations"], "dropped", "§2.3");
+    data.localizations = locales;
 }
 /**
  * §13.2 step 5: "**Assets.** An asset of type `x-risu-asset` becomes `inline`."
@@ -471,8 +477,14 @@ function moveAssetInfo(s, info) {
             s.losses.add([...path, i], "dropped", RULE_13_3);
             return;
         }
-        if (typeof item.lang === "string")
-            asset.lang = item.lang;
+        // A `lang` that is no language tag is reported here, where the input has it: moved to the asset, the end of the
+        // conversion dropped it there and reported `/data/assets/N/lang`, which the input doesn't have (RESULT.audit6 L5).
+        if (typeof item.lang === "string") {
+            if (v4Valid("#/$defs/LanguageTag", item.lang))
+                asset.lang = item.lang;
+            else
+                s.losses.add([...path, i, "lang"], "dropped", RULE_13_3);
+        }
         if (typeof item.variant_of === "string")
             asset.variant_of = item.variant_of;
     });
@@ -531,14 +543,14 @@ function convertV3(v3, losses) {
     const card = step13_2_1_label(v3, losses);
     const data = isObject(v3.data) ? v3.data : {};
     const inputEntries = isObject(data.character_book) ? data.character_book.entries : undefined;
-    const s = { data: card.data, losses, movedFrom: new Map(), inputEntries };
+    const s = { data: card.data, losses, movedFrom: new Map(), inputEntries, inputAssets: data.assets };
     step13_2_2_nullsAndDefaults(s);
     step13_2_3_v31Keys(s);
     step13_2_4_creatorNotesMultilingual(s);
     step13_2_5_assets(s);
     step13_2_6_lorebook(s);
     step13_2_7_placeholders(s);
-    dropRefused(s.data, ["data"], "CardData", losses);
+    dropRefused(s.data, ["data"], "CardData", losses, s.inputAssets);
     card.data = s.data;
     return card;
 }
@@ -546,10 +558,28 @@ function convertV3(v3, losses) {
  * The end of conversion (packages/CHOICES.md, "Step 3, schema"): V2 and V3 allow keys of their own in `data`, an
  * asset and the lorebook, and where such a key has a V4 name it is kept as it is. Each one V4's schema refuses is
  * dropped and reported, as a value of the wrong type is (§2.3); an asset whose required field is refused is dropped
- * whole. The entries are checked in §13.4 (lorebook.ts). So the output is a valid V4 card.
+ * whole. The entries are checked in §13.4 (lorebook.ts). So the output is a valid V4 card. `inputAssets` is the
+ * card's `assets` as the input has them: an asset is reported at its index there, which counts the `null` items that
+ * step 2 dropped, as an entry is (RESULT.audit6 L5).
  */
-function dropRefused(data, at, def, losses) {
+function dropRefused(data, at, def, losses, inputAssets) {
     const report = (p) => losses.add(p, "dropped", "§2.3");
+    // A lorebook of the wrong type, and a lorebook's `entries` or `extensions` of the wrong type, are read as absent:
+    // the book is dropped, and the required two get their defaults (RESULT.audit5 L9).
+    if (hasKey(data, "character_book") && !isObject(data.character_book)) {
+        delete data.character_book;
+        report([...at, "character_book"]);
+    }
+    if (def === "Lorebook") {
+        if (!Array.isArray(data.entries)) {
+            data.entries = [];
+            report([...at, "entries"]);
+        }
+        if (!isObject(data.extensions)) {
+            data.extensions = {};
+            report([...at, "extensions"]);
+        }
+    }
     dropRefusedFields(data, def, at, report, ["assets", "character_book", "entries"]);
     // An `assets` that isn't a list, and an item of it that isn't an object, are of the wrong type (RESULT.kimi C3).
     if ("assets" in data && !Array.isArray(data.assets)) {
@@ -557,7 +587,10 @@ function dropRefused(data, at, def, losses) {
         report([...at, "assets"]);
     }
     if (Array.isArray(data.assets)) {
-        data.assets = data.assets.filter((a, i) => {
+        const index = Array.isArray(inputAssets) ? inputAssets.flatMap((x, n) => (x === null ? [] : [n])) : [];
+        const aligned = Array.isArray(inputAssets) && index.length === data.assets.length;
+        data.assets = data.assets.filter((a, j) => {
+            const i = aligned ? index[j] : j;
             if (!isObject(a)) {
                 report([...at, "assets", i]);
                 return false;
@@ -594,7 +627,8 @@ function convertLorebookFile(file, losses) {
 /**
  * Converts a V1, V2, V3 or 3.1 card, or a `lorebook_v3` file, to V4 (§13; V1 and V2 through Appendix D first).
  * Any other input is returned unchanged with an empty report. An input nested deeper than `MAX_DEPTH` is returned
- * as it is, with `error` set. Never throws, and doesn't change its input.
+ * as it is, with `error` set, and so is one with more than 50,000 lorebook entries or assets (src/v3.ts,
+ * `tooManyItems`). Never throws, and doesn't change its input.
  */
 export function toV4(input) {
     // Never throws: a value built in code that JSON has no form for (a getter that throws, a revoked Proxy) is refused
@@ -603,10 +637,15 @@ export function toV4(input) {
         return toV4Unsafe(input);
     }
     catch (e) {
-        return { card: input, losses: [], error: `not a JSON value: ${errorText(e)}` };
+        return { card: input, losses: [], error: thrownError(e) };
     }
 }
 function toV4Unsafe(input) {
+    // Before anything is built for an item: a card with more entries or assets than a converter takes is refused
+    // (CHOICES.md, "Conversion, item limits"; RESULT.audit6 H3).
+    const many = tooManyItems(input, ["v1", "v2", "v3", "v3.1", "lorebook_v3"]);
+    if (many !== null)
+        return { card: input, losses: [], error: many };
     if (tooDeep(input))
         return { card: input, losses: [], error: TOO_DEEP };
     const losses = new Losses();
@@ -621,6 +660,10 @@ function toV4Unsafe(input) {
         case "v1":
         case "v2": {
             const v3 = toV3(card);
+            // Appendix D refused the card (its report alone was past the budget, RESULT.audit6 H1, or any other error):
+            // refused here too, as in Python, not converted from the card it returned unchanged (RESULT.audit6 review R5).
+            if (v3.error !== undefined)
+                return { card: input, losses: [], error: v3.error };
             losses.addAll(v3.losses);
             return { card: convertV3(v3.card, losses), losses: losses.sorted() };
         }

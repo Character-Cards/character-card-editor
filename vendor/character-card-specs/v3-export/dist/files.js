@@ -3,15 +3,25 @@ import { CardError, writeJson } from "character-card-specs";
 import { encodeBase64 } from "./base64.js";
 import { writeCharx as zipFiles } from "./charx.js";
 import { exportV3 } from "./export.js";
-import { checkedAssets, unsafeEmbeddedUri } from "./paths.js";
-import { PNG_SIGNATURE, TINY_PNG, chunkBytes, readChunks } from "./png.js";
+import { bytesView, checkedAssets, unsafeEmbeddedUri } from "./paths.js";
+import { PNG_SIGNATURE, TINY_PNG, chunkBytes, pictureError, readChunks } from "./png.js";
 // references/v3-export.md, "Files". The writers take the V4 card, call the export on it, and hold both cards.
 const utf8 = (s) => new TextEncoder().encode(s);
 const ascii = (s) => Uint8Array.from(s, c => c.charCodeAt(0) & 255);
 /** The V3 card of a V4 card, or `CardError` when the export refuses it (Step 1). */
 function v3Of(card) {
-    // The V4 card is written too, as it is: one whose assets name a file by a path the writers refuse is not written
-    // (packages/CHOICES.md, "CHARX, asset paths"). The V3 card leaves such an asset out (step 10).
+    const r = exportV3(card);
+    if (r.error !== undefined)
+        throw new CardError(r.error);
+    return r.card;
+}
+/**
+ * The V4 card is written too, as it is: one whose assets name a file by a path the writers refuse is not written
+ * (packages/CHOICES.md, "CHARX, asset paths"). The V3 card leaves such an asset out (step 10).
+ * Called after the export, and in `writeCharxWithV3` after the check of the asset paths given, which is Python's order
+ * and both cores', so every writer gives the same message (RESULT.audit5 L19; RESULT.audit6 review R1).
+ */
+function checkCardUris(card) {
     // A card that throws when read (a getter, a Proxy) is refused with CardError, as the export refuses it (RESULT.kimi C9).
     let unsafe = undefined, found = false;
     try {
@@ -30,16 +40,14 @@ function v3Of(card) {
     }
     if (found)
         throw new CardError(`unsafe asset uri: ${JSON.stringify(unsafe)}`);
-    const r = exportV3(card);
-    if (r.error !== undefined)
-        throw new CardError(r.error);
-    return r.card;
 }
 /** A card chunk the writer replaces, or a `chara-ext-asset_` chunk (§4.2; ruling R13), in any text chunk kind. */
 function isCardChunk(type, keyword) {
     if (keyword === undefined || (type !== "tEXt" && type !== "zTXt" && type !== "iTXt"))
         return false;
-    return keyword === "chara" || keyword === "ccv3" || keyword === "ccv4" || keyword.startsWith("chara-ext-asset_");
+    // In any letter case (A to Z), as SillyTavern matches them (RESULT.audit5 M8).
+    const k = keyword.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    return k === "chara" || k === "ccv3" || k === "ccv4" || k.startsWith("chara-ext-asset_");
 }
 /** Runs a JSON write; a value JSON has no form for (a BigInt) is misuse, so it becomes `CardError` (ruling R18). */
 function jsonSafe(write) {
@@ -86,11 +94,16 @@ function textChunk(keyword, card) {
  */
 export function writePngWithV3(card, picture = TINY_PNG) {
     const v3 = v3Of(card);
-    if (!(picture instanceof Uint8Array))
+    checkCardUris(card);
+    const pic = bytesView(picture); // bytes in any form the readers take (RESULT.audit5 L3)
+    if (pic === undefined)
         throw new CardError("the picture is not a PNG");
-    const r = readChunks(picture);
+    const r = readChunks(pic);
     if (!r.ok)
         throw new CardError(r.error);
+    const bad = pictureError(r.chunks); // its first chunk must be IHDR, as for the core's writer (RESULT.audit6 L3)
+    if (bad !== undefined)
+        throw new CardError(bad);
     const fresh = [textChunk("ccv4", card), textChunk("ccv3", v3)];
     const out = [PNG_SIGNATURE];
     let wrote = false;
@@ -126,6 +139,7 @@ export function writeCharxWithV3(card, assets = []) {
     if (!Array.isArray(assets))
         throw new CardError("assets is not a list");
     const files = checkedAssets(assets, ["card_v4.json", "card.json"]);
+    checkCardUris(card);
     const [v4Json, v3Json] = jsonSafe(() => [writeJson(card), writeJson(v3)]);
     return zipFiles([["card_v4.json", v4Json], ["card.json", v3Json],
         ...files]);

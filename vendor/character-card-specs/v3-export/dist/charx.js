@@ -3,6 +3,7 @@
  * writer and the constants it uses.
  */
 import { CardError } from "character-card-specs";
+import { NameMap } from "./names.js";
 import { crc32 } from "./png.js";
 const EOCD = 0x06054b50, EOCD64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
 const MAX32 = 0xffffffff;
@@ -17,7 +18,7 @@ const DOS_DATE = (1 << 5) | 1;
  * with `level: 0`.
  */
 export function writeCharx(files) {
-    const entries = new Map();
+    const entries = new NameMap();
     for (const [path, bytes] of files) {
         if (entries.has(path))
             throw new CardError(`duplicate path in archive: ${path}`);

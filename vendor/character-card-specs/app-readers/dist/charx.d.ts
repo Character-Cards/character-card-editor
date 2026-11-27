@@ -1,3 +1,4 @@
+import { NameMap, NameSet } from "./names.js";
 /**
  * `files` holds the files that were inflated (all of them unless `only` was given), in the archive's order; `names`
  * lists every file's path, inflated or not, once each in that order; `sizes` gives each one's declared size (its
@@ -7,12 +8,12 @@
  */
 export type CharxResult = {
     ok: true;
-    files: Map<string, Uint8Array>;
+    files: NameMap<Uint8Array>;
     names: string[];
-    sizes: Map<string, number>;
+    sizes: NameMap<number>;
     inflate: (names: readonly string[]) => {
-        files: Map<string, Uint8Array>;
-        failed: Set<string>;
+        files: NameMap<Uint8Array>;
+        failed: NameSet;
     };
 } | {
     ok: false;

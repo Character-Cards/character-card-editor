@@ -1,7 +1,7 @@
 import { decodeBase64 } from "./base64.js";
 import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { readChunks, PNG_SIGNATURE } from "./png.js";
-import { decodeLenient, stripBom, tooDeep } from "./json.js";
+import { decodeLenient, stripBom, textTooDeep, tooDeep } from "./json.js";
 const tag = (v) => Object.prototype.toString.call(v);
 /**
  * The bytes of an input given as bytes, as a `Uint8Array` over the same memory; `undefined` for a string or a
@@ -53,7 +53,7 @@ function parseJsonBytes(bytes) {
         const d = decodeLenient(bytes);
         replaced = d.replaced;
         const text = stripBom(d.text);
-        return { value: parsed(JSON.parse(text)), replaced };
+        return { value: parseText(text), replaced };
     }
     catch {
         return { value: undefined, replaced };
@@ -61,6 +61,12 @@ function parseJsonBytes(bytes) {
 }
 /** §4.4: JSON nested deeper than `MAX_DEPTH` is refused, read as if it didn't parse. */
 const parsed = (v) => (tooDeep(v) ? undefined : v);
+/**
+ * JSON text, parsed; undefined when it doesn't parse or nests too deeply. The depth is measured on the text first, as
+ * in Python: a key given twice whose first value nests too deeply is refused, though `JSON.parse` keeps only the last
+ * (CHOICES.md, "Nesting"; RESULT.audit5 M10).
+ */
+const parseText = (text) => (textTooDeep(text) ? undefined : parsed(JSON.parse(text)));
 function parseChunkText(text) {
     const bytes = decodeBase64(text);
     return bytes === null ? { value: undefined, replaced: false } : parseJsonBytes(bytes);
@@ -136,7 +142,7 @@ export function detectWithSources(input, options = {}, full = false) {
             if (utf8Length(input) > cap)
                 return none;
             try {
-                value = parsed(JSON.parse(stripBom(input)));
+                value = parseText(stripBom(input));
             }
             catch {
                 return none;
@@ -214,9 +220,11 @@ function detectCharx(bytes, options, full) {
     if (!dir.ok)
         return detected(null, []);
     const cap = checkedOptions(options);
-    const over = new Set(CARD_FILES.filter(n => (dir.sizes.get(n) ?? 0) > cap));
+    // A list, looked up with `includes`: a Set would cost V8 a comparison of each long name with every long name of
+    // that length looked up before (names.ts; RESULT.audit6 review R4).
+    const over = CARD_FILES.filter(n => (dir.sizes.get(n) ?? 0) > cap);
     // Only the card files are inflated unless `read` wants the assets too; the size limit counts every file either way.
-    const only = (full ? dir.names : CARD_FILES).filter(n => !over.has(n));
+    const only = (full ? dir.names : CARD_FILES).filter(n => !over.includes(n));
     // Inflated from the directory already read, not read again (RESULT.audit3 B16); a damaged file refuses the archive.
     const r = dir.inflate(only);
     if (r.failed.size > 0)
@@ -224,7 +232,7 @@ function detectCharx(bytes, options, full) {
     const cards = [];
     const replaced = [];
     for (const name of CARD_FILES) {
-        if (over.has(name)) {
+        if (over.includes(name)) {
             cards.push({ source: name, version: null, card: null });
             replaced.push(false);
             continue;
@@ -237,7 +245,9 @@ function detectCharx(bytes, options, full) {
         replaced.push(p.replaced);
     }
     const d = detected("charx", cards, replaced);
-    if (full)
+    if (full) {
         d.files = r.files;
+        d.names = dir.names;
+    }
     return d;
 }

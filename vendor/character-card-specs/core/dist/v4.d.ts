@@ -9,6 +9,8 @@ interface State {
     movedFrom: Map<string, Path>;
     /** The lorebook's entries as the input has them, before step 2, for loss pointers (§13.4). */
     inputEntries?: unknown;
+    /** The assets as the input has them, before step 2 dropped the `null` items, for loss pointers (RESULT.audit6 L5). */
+    inputAssets?: unknown;
 }
 /**
  * §13.2 step 1: "**The label.** `spec` becomes `chara_card_v4` and `spec_version` `"4.0"`."
@@ -66,7 +68,8 @@ export declare function step13_3_povTags(s: State): void;
 /**
  * Converts a V1, V2, V3 or 3.1 card, or a `lorebook_v3` file, to V4 (§13; V1 and V2 through Appendix D first).
  * Any other input is returned unchanged with an empty report. An input nested deeper than `MAX_DEPTH` is returned
- * as it is, with `error` set. Never throws, and doesn't change its input.
+ * as it is, with `error` set, and so is one with more than 50,000 lorebook entries or assets (src/v3.ts,
+ * `tooManyItems`). Never throws, and doesn't change its input.
  */
 export declare function toV4(input: unknown): Converted;
 export {};

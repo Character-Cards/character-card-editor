@@ -1,0 +1,5 @@
+[
+  {"pointer": "/data/assets/3", "kind": "dropped", "rule": "§2.3"},
+  {"pointer": "/data/assets/4/alt", "kind": "dropped", "rule": "§2.3"},
+  {"pointer": "/data/extensions/asset_info/0/lang", "kind": "dropped", "rule": "§13.3"}
+]

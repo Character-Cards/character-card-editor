@@ -28,6 +28,23 @@ const PATH = {
     lorebook_v3: "v3/lorebook.schema.json",
     lorebook_v4: "v4/lorebook.schema.json",
 };
+/** A language tag longer than this many UTF-16 units is no language tag (CHOICES.md, "Validation, patterns"). */
+export const MAX_LANGUAGE_TAG = 255;
+const LANGUAGE_TAG = v4.$defs.LanguageTag.pattern;
+/**
+ * The regular expression Ajv tests a schema `pattern` with. For the language tag's pattern (V4's `LanguageTag`, and
+ * the same pattern where the 3.1 schema has it), a text longer than `MAX_LANGUAGE_TAG` doesn't match, and the pattern
+ * is not run: V8 recurses once for each subtag of its `(-…)*` group, and a tag of 5.6 MB overflowed its stack, so
+ * `validate` said invalid and `toV4` gave an error where Python said valid (RESULT.audit6 M6). The schemas stay as
+ * they are. Every check of a tag goes through here: `validate`, `v4Valid`, and through them `toV4`.
+ */
+const schemaRegExp = Object.assign((pattern, flags) => {
+    const re = new RegExp(pattern, flags);
+    if (pattern !== LANGUAGE_TAG)
+        return re;
+    // Ajv keeps one compiled value for each `toString()`: this one must not be taken for the plain expression's.
+    return { test: (s) => s.length <= MAX_LANGUAGE_TAG && re.test(s), toString: () => `language tag ${String(re)}` };
+}, { code: "schemaRegExp" });
 // Two instances: `full` reports every error (allErrors), `fast` stops at the first. Ajv's allErrors joins the error
 // lists of the items of an array with concat, so a value with many bad items costs their number squared; a yes or
 // no needs none of that (RESULT.audit3 B2, B3).
@@ -38,7 +55,7 @@ function instance(kind) {
     if (!a) {
         // Built whole before it is kept: adding a schema compiles it, and a compile that fails must not leave a
         // half-built instance for the next call. `logger: false`: Ajv would print the failing code to the console.
-        const built = new Ajv2020({ strict: false, allErrors: kind === "full", logger: false });
+        const built = new Ajv2020({ strict: false, allErrors: kind === "full", logger: false, code: { regExp: schemaRegExp } });
         for (const [p, schema] of Object.entries(SCHEMAS))
             built.addSchema(schema, BASE + p);
         a = instances[kind] = built;
@@ -70,6 +87,33 @@ function validatorFor(ref, kind = "full") {
 }
 /** Errors are collected in full only for a card of at most this many values; past it, the first one is reported. */
 const FULL_ERRORS_MAX_VALUES = 20_000;
+/**
+ * The V4 lists with `uniqueItems`: `user_pov.genders` (3 distinct values) and a script's `targets` (5). One of more
+ * than this many items gets the short list of errors: it is invalid by its length, and the check that its items are
+ * distinct costs their count squared. Up to here that cost is small, so a card with a 4-item `genders` still gets
+ * every error (RESULT.audit6 L9). Not 1,000: Ajv compares each pair of items with a deep equality, about 2.5 µs a
+ * pair for objects whose keys differ, so one list of 1,000 `{"0":0}, {"1":0}, …` took 1.3 s, and the nine that fit
+ * under `FULL_ERRORS_MAX_VALUES` (an 89 KB card) 11.5 s. Lists of 100 take a quarter of a second in all.
+ */
+const LONG_UNIQUE_LIST_ITEMS = 100;
+const LONG_UNIQUE_LIST = "more errors are not listed: this list holds more items than it has distinct values";
+function longUniqueList(card) {
+    const data = isPlainObject(card) ? card.data : undefined;
+    if (!isPlainObject(data))
+        return null;
+    const pov = data.user_pov;
+    if (isPlainObject(pov) && Array.isArray(pov.genders) && pov.genders.length > LONG_UNIQUE_LIST_ITEMS)
+        return "/data/user_pov/genders";
+    if (Array.isArray(data.scripts)) {
+        for (let i = 0; i < data.scripts.length; i++) {
+            const s = data.scripts[i];
+            if (isPlainObject(s) && Array.isArray(s.targets) && s.targets.length > LONG_UNIQUE_LIST_ITEMS)
+                return `/data/scripts/${i}/targets`;
+        }
+    }
+    return null;
+}
+const isPlainObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 /** At most this many characters of pointers and messages are listed (CHOICES.md, "Validation errors"). */
 const FULL_ERRORS_MAX_CHARS = 1_000_000;
 const MORE_ERRORS_TEXT = `more errors are not listed: their text passes ${FULL_ERRORS_MAX_CHARS} characters`;
@@ -98,6 +142,13 @@ function moreValuesThan(v, max) {
  */
 export function v4Valid(pointer, value) {
     return validatorFor(PATH.v4 + pointer, "fast")(value) === true;
+}
+/**
+ * Whether a value is valid against one part of the V3 card schema, named by a JSON pointer into it. `toV3` checks by
+ * hand (src/v3.ts); the tests hold those checks to this.
+ */
+export function v3Valid(pointer, value) {
+    return validatorFor(PATH.v3 + pointer, "fast")(value) === true;
 }
 /** The fields one V4 definition (`CardData`, `Asset`, `Lorebook`, `LorebookEntry`) names, and those it requires. */
 export function v4Fields(def) {
@@ -158,7 +209,10 @@ export function validate(card, version) {
         const fast = validatorFor(path, "fast");
         if (fast(card))
             return { valid: true, errors: [] };
-        const fn = moreValuesThan(card, FULL_ERRORS_MAX_VALUES) ? fast : validatorFor(path);
+        // A long `uniqueItems` list is invalid by its length, and checking that its object items are distinct costs
+        // their count squared: such a card gets the short list (RESULT.audit5 M9; only past 100 items, RESULT.audit6 L9).
+        const tooLong = v === "v4" ? longUniqueList(card) : null;
+        const fn = tooLong !== null || moreValuesThan(card, FULL_ERRORS_MAX_VALUES) ? fast : validatorFor(path);
         if (fn !== fast)
             fn(card);
         // The errors are listed while their pointers and messages hold at most FULL_ERRORS_MAX_CHARS characters: a long
@@ -174,7 +228,9 @@ export function validate(card, version) {
             }
             errors.push(item.pointer.length > FULL_ERRORS_MAX_CHARS ? { pointer: "", message: TOO_LONG_POINTER } : item);
         }
-        if (fn === fast)
+        if (fn === fast && tooLong !== null)
+            errors.push({ pointer: tooLong, message: LONG_UNIQUE_LIST });
+        else if (fn === fast)
             errors.push({ pointer: "", message: `more errors are not listed: the card holds more than ${FULL_ERRORS_MAX_VALUES} values` });
         else if (cut)
             errors.push({ pointer: "", message: MORE_ERRORS_TEXT });

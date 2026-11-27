@@ -205,11 +205,13 @@ describe("code point order, without copying", () => {
     expect(differ).toStrictEqual([]);
   });
 
-  test("a lone high surrogate before a pair is its own code point (the reference's compareCodePoints reads it as the pair)", () => {
-    // [U+10000] and [U+D800, U+10000]: Python orders the first after the second; the reference calls them equal.
+  test("a lone high surrogate before a pair is its own code point (the reference's compareCodePoints agrees since b6ebf74)", () => {
+    // [U+10000] and [U+D800, U+10000]: Python orders the first after the second; the reference did call them equal, and
+    // now agrees (phase 17 ruling 1 closed).
     expect(compareCodePoints("\uD800\uDC00", "\uD800\uD800\uDC00")).toBeGreaterThan(0);
     expect(compareCodePoints("\uD800\uD800\uDC00", "\uD800\uDC00")).toBeLessThan(0);
-    expect(refCompareCodePoints("\uD800\uDC00", "\uD800\uD800\uDC00")).toBe(0);
+    expect(refCompareCodePoints("\uD800\uDC00", "\uD800\uD800\uDC00")).toBeGreaterThan(0);
+    expect(refCompareCodePoints("\uD800\uD800\uDC00", "\uD800\uDC00")).toBeLessThan(0);
   });
 
   test("a comparison costs the common prefix, not copies of the strings", () => {

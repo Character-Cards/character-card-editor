@@ -1,6 +1,6 @@
 import { parseInput, present, warningsOf } from "./input.js";
 import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_MANY_NON_FINITE } from "./json.js";
-import { Losses } from "./losses.js";
+import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
 import { isAgnaiCharacter, refusal, tooDeepRefusal, truthy, TOO_MANY_ENTRIES, MAX_ENTRIES } from "./shared.js";
 const ERROR = "not an Agnai character";
 const NOT_LOADED = "[Character not fully loaded]";
@@ -152,8 +152,9 @@ export function readAgnai(input) {
             return tooDeepRefusal(input);
         return { card: card, losses: losses.sorted(), ...warningsOf(parsed) };
     }
-    catch {
-        return refusal(parsed, ERROR);
+    catch (e) {
+        // A loss report past its budget refuses the input with its own error (RESULT.audit6 H1).
+        return refusal(parsed, e instanceof TooManyLossesError ? TOO_MANY_LOSSES : ERROR);
     }
 }
 function book(m, losses) {

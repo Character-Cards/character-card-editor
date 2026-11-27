@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_CARD_BYTES } from "character-card-specs";
-import { decodeLenient, isObject, MAX_DEPTH, stripBom, tooDeep } from "./json.js";
+import { decodeLenient, isObject, stripBom, textTooDeep, tooDeep } from "./json.js";
 const tag = (v) => Object.prototype.toString.call(v);
 /** The bytes of an input given as bytes (the same rule as the core's `detect`); `undefined` otherwise. */
 export function bytesOf(input) {
@@ -24,49 +24,8 @@ export function firstNonSpace(b) {
     return b[i] ?? -1;
 }
 const BAD = { kind: "bad" };
-/**
- * Whether JSON text nests brackets deeper than the limit: a scan that skips strings and their escapes, so it decides
- * before any parse and whether or not the text is valid JSON.
- *
- * It gives the same answer as `text_too_deep` in packages/python/core/src/character_card_specs/json_util.py, whose
- * token pattern is `"(?:[^"\\]|\\.)*+"?|[\[\]{}]` (with `.` matching any character). A regular expression is not used
- * here because V8's matcher overflows on a single string of about 10 million characters. A string starts at a `"` and
- * reads characters, taking a backslash with the character after it, until an unescaped `"` closes it. A string that
- * reaches the end of the text first runs to the end, so no bracket after its opening quote counts (RESULT.kimi C7):
- * the scan stops there. Linear time. The tests hold a table of results made with the Python function.
- */
-export function textTooDeep(text, max = MAX_DEPTH) {
-    const n = text.length;
-    let d = 0, i = 0;
-    while (i < n) {
-        const c = text.charCodeAt(i);
-        if (c === 0x22) { // "
-            let k = i + 1;
-            while (k < n) {
-                const ch = text.charCodeAt(k);
-                if (ch === 0x5c)
-                    k += 2; // a backslash and the character after it (at the end, k passes n: unterminated)
-                else if (ch === 0x22)
-                    break;
-                else
-                    k++;
-            }
-            if (k >= n)
-                return false; // unterminated: the rest of the text is the string
-            i = k + 1;
-            continue;
-        }
-        else if (c === 0x5b || c === 0x7b) { // [ {
-            if (++d > max)
-                return true;
-        }
-        else if (c === 0x5d || c === 0x7d) { // ] }
-            d--;
-        }
-        i++;
-    }
-    return false;
-}
+// textTooDeep is the core's (json.ts), so the readers and the core refuse the same text (RESULT.audit5 M10).
+export { textTooDeep } from "./json.js";
 /** The text of the warning for an input that was bytes with invalid UTF-8 (packages/CHOICES.md, "Warnings"). */
 export const warningFor = (source) => `invalid UTF-8 replaced in ${source}`;
 /** The `warnings` of a result: `{warnings: [...]}` when the input's bytes had invalid UTF-8, nothing otherwise. */
