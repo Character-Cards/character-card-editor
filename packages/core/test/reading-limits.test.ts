@@ -143,6 +143,9 @@ describe("maxPngText can only lower the PNG text limit", () => {
     expect(pngTextLimit(undefined)).toBe(MAX_PNG_TEXT);
     expect(pngTextLimit(MAX_PNG_TEXT + 1)).toBe(MAX_PNG_TEXT);
     expect(pngTextLimit(Infinity)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(NaN)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(-1)).toBe(MAX_PNG_TEXT);
+    expect(pngTextLimit(0)).toBe(0);
     expect(pngTextLimit(200)).toBe(200);
   });
 });

@@ -309,7 +309,8 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
 }
 
 /** The PNG text limit in force: the option, never above MAX_PNG_TEXT. */
-export const pngTextLimit = (option: number | undefined): number => Math.min(option ?? MAX_PNG_TEXT, MAX_PNG_TEXT);
+export const pngTextLimit = (option: number | undefined): number =>
+  option !== undefined && Number.isFinite(option) && option >= 0 ? Math.min(option, MAX_PNG_TEXT) : MAX_PNG_TEXT;
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
   if (isPng(bytes)) return unpackPng(bytes, pngTextLimit(options.maxPngText));
