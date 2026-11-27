@@ -8,7 +8,8 @@
 // It runs on a converted document only (the reference returns a V4 card as it is; ccedit shows a V4 card's refused
 // values with their warnings). Extras off it runs after the steps that drop a refused 3.1 key or locale where the
 // reference does (card.ts, entry.ts); extras on, after every repair, and it also drops a refused locale one at a time
-// and an asset that is no object: so a converted card is valid V4.
+// (both paths also drop an `assets` that isn't a list and an asset that is no object, as toV4 does): so a converted card
+// is valid V4.
 import { clone, isObject, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginalOnce, type Recorder } from "../recorder.ts";
@@ -171,8 +172,8 @@ function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
   if (Array.isArray(assets)) {
     const kept: Json[] = [];
     assets.forEach((a, i) => {
-      // Extras off, an asset that is no object is copied (toV4 does); extras on, V4 has no such asset.
-      if (!isObject(a) ? !extras : v4Valid("#/$defs/Asset", a)) {
+      // An item that is no object is of the wrong type, dropped as toV4 drops it (CHOICES.md, "Step 3, schema").
+      if (isObject(a) && v4Valid("#/$defs/Asset", a)) {
         kept.push(a);
         return;
       }
@@ -191,7 +192,8 @@ function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
       lossChange(rec, pointer("data", "assets", kept.length), before, "The asset");
     });
     if (kept.length !== assets.length) data.assets = kept;
-  } else if (extras && assets !== undefined) {
+  } else if (assets !== undefined) {
+    // An `assets` that isn't a list is of the wrong type (§2.3), dropped as toV4 drops it, extras off too.
     keep("/assets", assets);
     delete data.assets;
     rec.specLoss(`${base}/assets`, "dropped", "§2.3");

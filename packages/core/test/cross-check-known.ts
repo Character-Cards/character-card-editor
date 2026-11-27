@@ -250,10 +250,4 @@ export const KNOWN: Known[] = [
   // Phase 15 Task 0: recorded at character-card-specs 0435b11 (three audit rounds); Tasks 1 to 4 fix them (T1 asset paths,
   // T2 non-finite numbers, T3 schema drops on the extras-off path, T4 reading limits).
   // Phase 16 Task 0: recorded at character-card-specs 6db1481 (fourth audit, third-audit lows); Tasks 1 to 4 fix them.
-  { input: "fixtures/spec/invalid/v3/assets-not-array.json", aspect: "convert", row: "Step 3, schema",
-    reason: "[§ phase 16 T3] toV4 drops an `assets` that is not a list and reports it `dropped` at /data/assets (§2.3); ccedit keeps an empty `assets` object there",
-    pointer: "/data/assets" },
-  { input: "fixtures/spec/invalid/v3/assets-not-array.json", aspect: "losses", row: "Step 3, schema",
-    reason: "[§ phase 16 T3] the reference reports the dropped `assets` (§2.3) at /data/assets; ccedit reports nothing",
-    pointer: "/0" },
 ];

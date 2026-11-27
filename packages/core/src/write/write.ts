@@ -8,7 +8,7 @@ import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
 import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
-import { hasNonFinite } from "../finite.ts";
+import { BIGINT_WRITE, NOT_FINITE_WRITE, unwritable } from "../finite.ts";
 import { tidyDocMacros } from "../macro-tidy.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
@@ -143,10 +143,13 @@ function checkAssetUris(doc: JsonObject): void {
   }
 }
 
-/** packages/CHOICES.md, "Writing, numbers": JSON.stringify would write `null` for a number that is not finite, a file
- * that no longer says what the card said; every writer refuses it, for every target, and nothing is written. */
+/** packages/CHOICES.md, "Writing, numbers": JSON.stringify would write `null` for a number that is not finite (boxed
+ * too), a file that no longer says what the card said, and throws a TypeError for a BigInt; every writer refuses
+ * both, for every target, and nothing is written. */
 function checkNumbers(doc: JsonObject): void {
-  if (hasNonFinite(doc)) throw new WriteError("not-finite", "cannot write a number that is not finite");
+  const why = unwritable(doc);
+  if (why === "not-finite") throw new WriteError("not-finite", NOT_FINITE_WRITE);
+  if (why === "bigint") throw new WriteError("bigint", BIGINT_WRITE);
 }
 
 function archivePath(uri: string, keys: Map<string, string>, clash: (path: string) => string | null): string {
@@ -311,6 +314,8 @@ function companionAssetChunks(doc: JsonObject, down: JsonObject, inlined: readon
 /** writeCard without encoding: the laid-out document, the V3.1 document and every change it would record. The same
  * code path writeCard takes, so a preview built on it can't differ from the export. Throws what writeCard throws. */
 export function planCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): CardPlan {
+  // packages/CHOICES.md, "JSON": a card, or a lorebook file, is a JSON object; anything else is no card to write.
+  if (!isObject(source)) throw new WriteError("not-object", "a card is a JSON object");
   const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
   checkTarget(kind, format, options.target);
   const rec = new Recorder();

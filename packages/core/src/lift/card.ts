@@ -41,6 +41,41 @@ const V1_DEFAULTS: readonly (readonly [string, () => Json])[] = [
   ["post_history_instructions", () => ""], ["creator_notes", () => ""], ["tags", () => []], ["alternate_greetings", () => []],
 ];
 
+/** The required fields a V1 file with data holds data to (packages/CHOICES.md, "V1 with `data`"), with their
+ * defaults, in the reference's order: the six V1 fields, then the rest V3 requires. */
+const V1_DATA_DEFAULTS: readonly (readonly [string, () => Json])[] = [
+  ...V1_FIELDS.map((k) => [k, () => ""] as const),
+  ["creator_notes", () => ""], ["system_prompt", () => ""], ["post_history_instructions", () => ""], ["creator", () => ""],
+  ["character_version", () => ""], ["alternate_greetings", () => []], ["tags", () => []], ["extensions", () => ({})],
+];
+
+/** A V1 file with data: each required field of data that is missing or null gets its default, unreported; one of
+ * another type gets its default, kept in extensions.ccedit and reported dropped at /data/<field> (§2.3, Appendix D). */
+function v1DataDefaults(data: JsonObject, rec: Recorder): void {
+  const defaulted: string[] = [];
+  const wrong: [string, Json][] = [];
+  for (const [k, make] of V1_DATA_DEFAULTS) {
+    const v = data[k];
+    const d = make();
+    const same = typeof d === "string" ? typeof v === "string" : Array.isArray(d) ? Array.isArray(v) : isObject(v);
+    if (same) continue;
+    if (v !== undefined && v !== null) {
+      wrong.push([k, v]);
+      rec.specLoss(`/data/${k}`, "dropped", "Appendix D");
+      rec.add({ step: "v1-to-v2", kind: "loss", path: `/data/${k}`, before: v, after: d, specRef: "App. D, §2.3",
+        message: `data.${k} was of the wrong type and was given its default. The value is kept in extensions.ccedit.` });
+    } else defaulted.push(k);
+    own(data, k, d);
+  }
+  // Kept once every field is read: keeping one makes data.extensions an object, which a wrong-typed one isn't.
+  for (const [k, v] of wrong) keepOriginal(data, `/data/${k}`, v);
+  if (defaulted.length) {
+    rec.add({ step: "defaults", kind: "mechanical", path: "/data", before: undefined,
+      after: Object.fromEntries(defaulted.map((k) => [k, data[k]!])), specRef: "§2.3, App. D",
+      message: `Missing required fields were given their defaults: ${defaulted.join(", ")}.` });
+  }
+}
+
 /** Appendix D, V1: the six fields into data, the remaining required fields defaulted, the V2 steps after. Any other
  * top-level field is dropped, kept in extensions.ccedit, and reported. */
 function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
@@ -90,6 +125,8 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
     rec.add({ step: "v2-to-v3", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "App. D, §2.3",
       message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
   }
+  const labelled = card.spec !== undefined && card.spec !== null;
+  if (!labelled) v1DataDefaults(data, rec);
   const had = data.group_only_greetings;
   const added = !Array.isArray(had);
   if (added) {
@@ -106,12 +143,22 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   const book = data.character_book;
   let regexAdded = 0;
   if (isObject(book) && Array.isArray(book.entries)) {
-    for (const e of book.entries) {
-      if (isObject(e) && !Object.hasOwn(e, "use_regex")) {
+    book.entries.forEach((e, i) => {
+      if (!isObject(e)) return;
+      // packages/CHOICES.md, "V2": a null use_regex is absent; one that is no boolean becomes false and is reported.
+      const v = e.use_regex;
+      if (v === undefined || v === null) {
         e.use_regex = false;
         regexAdded++;
+      } else if (typeof v !== "boolean") {
+        const at = `/data/character_book/entries/${i}/use_regex`;
+        keepOriginal(data, at, v);
+        rec.specLoss(at, "dropped", "Appendix D");
+        rec.add({ step: "v2-to-v3", kind: "loss", path: at, before: v, after: false, specRef: "App. D",
+          message: `A lorebook entry's use_regex wasn't true or false and was read as false. The value is kept in extensions.ccedit.` });
+        e.use_regex = false;
       }
-    }
+    });
   }
   const did = [added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean);
   rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
@@ -119,7 +166,6 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   // packages/CHOICES.md, "V2" and "Top-level keys": Appendix D copies a V2 card's other top-level keys, and §13.2
   // step 1 drops each of them (the V1 fields SillyTavern repeats included). A V1 file with data: Appendix D drops
   // each top-level value that differs from data's.
-  const labelled = card.spec !== undefined && card.spec !== null;
   if (labelled && inLift) keepTopLevel(card, data, rec, "§13.2 step 1", true);
   else if (labelled) {
     // Appendix D alone (as the reference's toV3): "what isn't mentioned is copied as it is", with no report.

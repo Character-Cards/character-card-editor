@@ -119,20 +119,47 @@ export function finiteCopy<T>(value: T, report: (pointer: string, original: numb
   return copies.get(0) as T;
 }
 
-/** Whether a value holds a number that is not finite: the writers' check. Iterative; stops at the first; each
- * container is visited once. */
-export function hasNonFinite(value: unknown): boolean {
+/** Whether a value is an object with the internal slot that this `valueOf` reads (a boxed number or BigInt), told as
+ * JSON.stringify tells it, so one from another realm is not missed. */
+function boxed(value: unknown, valueOf: () => unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    valueOf.call(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The writers' refusals (packages/CHOICES.md, "Writing, numbers"), with the reference's messages. */
+export const NOT_FINITE_WRITE = "cannot write a number that is not finite";
+export const BIGINT_WRITE = "cannot write a BigInt";
+
+/**
+ * What in a value no writer writes: a number that is not finite (JSON.stringify would write `null`), boxed or not
+ * (JSON.stringify unboxes `new Number(NaN)`), or a BigInt, boxed or not (JSON.stringify throws a TypeError). The first
+ * one found in the order JSON.stringify meets them, as the reference's writers report it; null when there is none.
+ * Iterative; each container is visited once.
+ */
+export function unwritable(value: unknown): "not-finite" | "bigint" | null {
   const seen = new Set<Container>();
   const stack: unknown[] = [value];
   while (stack.length) {
     const x = stack.pop();
-    if (isBad(x)) return true;
+    if (typeof x === "number" || boxed(x, Number.prototype.valueOf)) {
+      if (!Number.isFinite(Number(x))) return "not-finite";
+      continue;
+    }
+    if (typeof x === "bigint" || boxed(x, BigInt.prototype.valueOf)) return "bigint";
     if (!isContainer(x) || seen.has(x)) continue;
     seen.add(x);
-    if (Array.isArray(x)) for (let i = 0; i < x.length; i++) stack.push(x[i]);
-    else for (const k of Object.keys(x)) stack.push(x[k]);
+    if (Array.isArray(x)) for (let i = x.length - 1; i >= 0; i--) stack.push(x[i]);
+    else {
+      const keys = Object.keys(x);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push(x[keys[i]!]);
+    }
   }
-  return false;
+  return null;
 }
 
 /** The text ccedit keeps for such a number under `extensions.ccedit.original` (JSON can hold no NaN): "NaN",

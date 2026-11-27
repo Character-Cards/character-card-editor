@@ -3,7 +3,9 @@
 // reports each, and the writers throw.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { finiteCopy, MAX_NON_FINITE, TOO_MANY_NON_FINITE } from "../src/finite.ts";
+import { runInNewContext } from "node:vm";
+import { BIGINT_WRITE, finiteCopy, MAX_NON_FINITE, NOT_FINITE_WRITE, TOO_MANY_NON_FINITE, unwritable } from "../src/finite.ts";
+import { refWriteJson } from "./helpers/reference.ts";
 import { ReadError, WriteError } from "../src/errors.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { liftFile } from "../src/lift/file.ts";
@@ -141,6 +143,34 @@ describe("validate", () => {
   test(`past ${MAX_NON_FINITE}: one error at ""`, () => {
     const errors = validate(v4Card({ many: Array(1001).fill(NaN) }), "card").filter((d) => d.rule === "schema");
     expect(errors.map((d) => [d.path, d.message])).toStrictEqual([["", TOO_MANY_NON_FINITE]]);
+  });
+});
+
+describe("unwritable (phase 16 Task 3)", () => {
+  test("null for a value JSON can hold, a boxed finite number and a shared or cyclic container included", () => {
+    const shared = { a: 1 };
+    const cyclic: JsonObject = { b: [shared, shared] };
+    (cyclic.b as Json[]).push(cyclic as Json);
+    expect(unwritable({ a: [1, "x", null, true, { b: -2.5 }], c: new Number(5) })).toBe(null);
+    expect(unwritable(cyclic)).toBe(null);
+  });
+  test("a number that isn't finite, boxed or not, from this realm or another", () => {
+    for (const v of [NaN, -Infinity, new Number(Infinity), runInNewContext("new Number(NaN)") as unknown]) {
+      expect(unwritable({ x: [v] })).toBe("not-finite");
+    }
+  });
+  test("a BigInt, boxed or not, from this realm or another", () => {
+    for (const v of [1n, Object(1n) as unknown, runInNewContext("Object(1n)") as unknown]) expect(unwritable({ x: { y: v } })).toBe("bigint");
+  });
+  test("the first in JSON.stringify's order, as the reference's writers report it", () => {
+    const card = (x: JsonObject) => ({ spec: "chara_card_v4", spec_version: "4.0", data: x });
+    for (const [doc, why] of [[{ a: NaN, b: 1n }, "not-finite"], [{ a: 1n, b: NaN }, "bigint"], [{ a: [[1n]], b: NaN }, "bigint"],
+      [{ a: [1, [2, NaN]], b: [1n] }, "not-finite"]] as const) {
+      expect(unwritable(doc)).toBe(why);
+      let e: unknown;
+      try { refWriteJson(card(doc as unknown as JsonObject)); } catch (x) { e = x; }
+      expect((e as Error).message).toBe(why === "bigint" ? BIGINT_WRITE : NOT_FINITE_WRITE);
+    }
   });
 });
 
