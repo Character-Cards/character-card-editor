@@ -101,3 +101,15 @@ function unsafeUri(u: string): string | null {
   if (rest.includes("%")) return "has a % (an escape could decode to .. or /)";
   return unsafeAssetPath(rest.slice(2));
 }
+
+const typedArrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)!.get!;
+
+/** Whether `x` is a Uint8Array (a Buffer too, and one from another realm): branded through the TypedArray tag getter,
+ * which a `Symbol.toStringTag` property of the value's own can't spoof. */
+export function isBytes(x: unknown): x is Uint8Array {
+  try {
+    return typedArrayTag.call(x) === "Uint8Array";
+  } catch {
+    return false;
+  }
+}

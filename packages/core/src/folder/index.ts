@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts";
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath } from "../asset-path.ts";
+import { assetPathKey, FOLDER_CLASH, isBytes, folderClashes, unsafeAssetPath } from "../asset-path.ts";
 
 /** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
 export type FolderFiles = Map<string, Uint8Array>;
@@ -229,6 +229,10 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   const cardFiles = ["card_v4.json", "card.json"];
   const asked: { key: string; path: string }[] = [];
   for (const [key, bytes] of Object.entries(binaries.assets)) {
+    if (!isBytes(bytes)) {
+      problem(key, "bad-marker", `The binary ${key} is not a Uint8Array, and a folder holds only bytes (an asset is {path, bytes}).`);
+      continue;
+    }
     const path = assetPath(key);
     if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".", and one the asset path rule accepts).`);
     else {

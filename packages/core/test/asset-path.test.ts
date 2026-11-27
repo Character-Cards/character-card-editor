@@ -5,6 +5,8 @@ import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "../src/asset-p
 import { liftJson } from "../src/lift/lift.ts";
 import { writeV4 } from "../src/write/write.ts";
 import { WriteError } from "../src/errors.ts";
+import { runInNewContext } from "node:vm";
+import { isBytes } from "../src/asset-path.ts";
 
 const CASES = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/spec/write/charx-paths.json", import.meta.url)), "utf8")) as { path: string; refused: boolean }[];
 
@@ -162,7 +164,25 @@ describe("the first problem is the reference's (checkedAssets)", () => {
       const thrown = catchError(() => writeV4(card([uri]), { assets }, "charx"));
       expect(thrown).toBeInstanceOf(WriteError);
       expect((thrown as Error).message).toContain("an asset is {path, bytes}");
+      expect((thrown as Error).message).toContain(`${uri}: its bytes are not a Uint8Array`);
     }
+  });
+  test("a spoofed DataView, a plain DataView and a Float32Array are refused by every writer", () => {
+    const uri = "embeded://a.png";
+    const spoof = new DataView(new ArrayBuffer(1));
+    Object.defineProperty(spoof, Symbol.toStringTag, { value: "Uint8Array" });
+    for (const bad of [spoof, new DataView(new ArrayBuffer(1)), new Float32Array(1)]) {
+      const assets = { [uri]: bad } as unknown as Record<string, Uint8Array>;
+      for (const format of ["json", "charx"] as const) {
+        expect(catchError(() => writeV4(card([uri]), { assets }, format))).toBeInstanceOf(WriteError);
+      }
+      expect(catchError(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeInstanceOf(FolderError);
+    }
+  });
+  test("a Node Buffer and a cross-realm Uint8Array are bytes", () => {
+    expect(isBytes(Buffer.from([1]))).toBe(true);
+    expect(isBytes(runInNewContext("new Uint8Array([1])"))).toBe(true);
+    expect(isBytes(new Uint8Array(1))).toBe(true);
   });
 });
 

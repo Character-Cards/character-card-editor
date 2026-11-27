@@ -2,7 +2,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
-import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
+import { assetPathKey, FOLDER_CLASH, isBytes, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
@@ -191,15 +191,13 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
   }
 }
 
-// A Uint8Array from another realm (a browser test environment, an iframe) is bytes too, so no `instanceof`.
-const isBytes = (x: unknown): x is Uint8Array => ArrayBuffer.isView(x) && Object.prototype.toString.call(x) === "[object Uint8Array]";
 
 /** Each asset's bytes read once, as the reference's checkedAssets reads them (a getter can't pass with one value and
  * be written with another), and refused when they aren't bytes. Own keys only; `__proto__` is an ordinary key. */
 function readAssets(binaries: Binaries): Binaries {
   const assets: Record<string, Uint8Array> = {};
   for (const [uri, bytes] of Object.entries(binaries.assets)) {
-    if (!isBytes(bytes)) throw new WriteError("bad-path", "an asset is {path, bytes}");
+    if (!isBytes(bytes)) throw new WriteError("bad-path", `${uri}: its bytes are not a Uint8Array (an asset is {path, bytes})`);
     Object.defineProperty(assets, uri, { value: bytes, enumerable: true, writable: true, configurable: true });
   }
   return { ...binaries, assets };

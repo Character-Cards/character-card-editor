@@ -36,7 +36,7 @@ function moreValuesThan(v: unknown, max: number): boolean {
   return false;
 }
 
-/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/vendor-specs.mjs). A valid
+/** Appendix C: check a document against the V4 schemas (validators precompiled by tools/gen-validators.mjs). A valid
  * document costs one pass; an invalid one gets every error when it holds at most FULL_ERRORS_MAX_VALUES values, past
  * that the first error and a note. The errors are listed while their pointers and Ajv's messages hold at most
  * FULL_ERRORS_MAX_CHARS characters, counted as the reference counts them (ccedit's message repeats the pointer, so
