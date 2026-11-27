@@ -50,7 +50,7 @@ describe("every writer refuses an unsafe asset", () => {
 
 // Phase 16 Task 1: the reference's 6db1481 rule, compared with the vendored v3-export library on the same inputs.
 import * as ref from "../../../vendor/character-card-specs/v3-export/dist/paths.js";
-import { folderClash } from "../src/asset-path.ts";
+import { folderClashes } from "../src/asset-path.ts";
 import { unpackCard, FolderError } from "../src/folder/index.ts";
 import { unpack } from "../src/container/unpack.ts";
 import { storedZip } from "../src/container/zip-write.ts";
@@ -66,14 +66,25 @@ describe("the same answers as the vendored paths code", () => {
   test.each(["embeded://a.png", " embeded://a.png ", " embeded://a:b ", "\tembeded:\n//../x", "embeded:/x", "EMBEDED://a%41", "\u0001embeded://CONIN$", "x embeded://a", "embeded: //a", 5, null])("uri %j", (u) => {
     expect(unsafeEmbeddedUri(u) !== null).toBe(ref.unsafeEmbeddedUri(u));
   });
-  // [§ phase 17 T2] the reference replaced `folderClash()` (a checker per path) by `folderClashes(paths)` (sort-based); Task 2
-  // moves ccedit to the new shape and rewrites this test against it.
-  test.fails("folderClash, path by path [§ phase 17 T2]", () => {
-    const lists = [["a", "a/b.png"], ["a/b.png", "a"], ["card.json", "card.json/x.png"], ["a/b", "a/c", "a/b/c"], ["É/x", "é/y", "é"], ["a", "a"], ["ς", "σ/x"], ["a/b/c", "a/b", "a/d"]];
-    for (const list of lists) {
-      const mine = folderClash(), theirs = (ref as unknown as { folderClash(): (p: string) => boolean }).folderClash();
-      for (const p of list) expect(mine(p) !== null).toBe(theirs(p));
+  const LISTS = [["a", "a/b.png"], ["a/b.png", "a"], ["card.json", "card.json/x.png"], ["a/b", "a/c", "a/b/c"], ["É/x", "é/y", "é"], ["a", "a"], ["ς", "σ/x"],
+    ["a/b/c", "a/b", "a/d"], ["x/a", "x", "x/b", "x/a/c"], ["a\u0000b", "a/b", "a"], ["card_v4.json", "CARD_V4.JSON/x", "z"], ["a/b", "a/b", "a/b/c", "a"], [], ["é/x", "é", "E\u0301/y"]];
+  test.each(LISTS)("folderClashes %j is the reference's", (...list) => {
+    expect(folderClashes(list)).toEqual(ref.folderClashes(list));
+  });
+  test("folderClashes on random path lists is the reference's", () => {
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+    const seg = ["a", "A", "b", "é", "É", "x", "\u0000"];
+    for (let t = 0; t < 300; t++) {
+      const list = Array.from({ length: 1 + rnd(8) }, () => Array.from({ length: 1 + rnd(3) }, () => seg[rnd(seg.length)]).join("/"));
+      expect(folderClashes(list), JSON.stringify(list)).toEqual(ref.folderClashes(list));
     }
+  });
+  test("folderClashes is not quadratic", () => {
+    const list = Array.from({ length: 50_000 }, (_, i) => `d${i % 100}/s${i}/f.png`);
+    const t = performance.now();
+    expect(folderClashes(list).some(Boolean)).toBe(false);
+    expect(performance.now() - t).toBeLessThan(3000);
   });
 });
 
@@ -91,23 +102,49 @@ describe("the 6db1481 rule", () => {
     expect(unsafeEmbeddedUri("\tembeded://../x")).not.toBeNull();
     expect(unsafeEmbeddedUri(" embeded://a.png ")).toBeNull();
   });
-  test("folderClash names a path used as a file and as a folder, in either order", () => {
-    const c = folderClash();
-    expect(c("a")).toBeNull();
-    expect(c("a/b.png")).not.toBeNull();
-    const d = folderClash();
-    expect(d("a/b.png")).toBeNull();
-    expect(d("a")).not.toBeNull();
-    const e = folderClash();
-    expect(e("card.json")).toBeNull();
-    expect(e("card.json/x.png")).not.toBeNull();
-    expect(e("card.json")).toBeNull();
+});
+
+function catchError(f: () => unknown): unknown {
+  try {
+    f();
+  } catch (e) {
+    return e;
+  }
+  return undefined;
+}
+
+describe("the first problem is the reference's (checkedAssets)", () => {
+  const bytes = new Uint8Array([1]);
+  const firstOf = (uris: string[]) => {
+    const doc = card(uris);
+    const e = catchError(() => writeV4(doc, { assets: Object.fromEntries(uris.map((u) => [u, bytes])) }, "charx")) as WriteError;
+    const r = catchError(() => ref.checkedAssets(uris.map((u) => ({ path: u.slice("embeded://".length), bytes })), ["card_v4.json", "card.json"])) as Error;
+    return { e, r };
+  };
+  test("a folder clash first and an unsafe path later: the unsafe path is reported", () => {
+    const { e, r } = firstOf(["embeded://a", "embeded://a/b.png", "embeded://x\\y.png"]);
+    expect(r.message).toContain("unsafe asset path");
+    expect(e.message).toContain("x\\\\y.png");
+    expect(e.message).toContain("backslash");
   });
-  test("folderClash is linear", () => {
-    const c = folderClash();
-    const t = performance.now();
-    for (let i = 0; i < 50_000; i++) expect(c(`d${i % 100}/s${i}/f.png`)).toBeNull();
-    expect(performance.now() - t).toBeLessThan(3000);
+  test("a folder clash first and a case collision later: the collision is reported", () => {
+    const { e, r } = firstOf(["embeded://a", "embeded://a/b.png", "embeded://c.png", "embeded://C.png"]);
+    expect(r.message).toContain("differ only in case");
+    expect(e.message).toContain("same file up to case");
+  });
+  test("a folder clash alone names the later path", () => {
+    const { e, r } = firstOf(["embeded://a", "embeded://a/b.png"]);
+    expect(r.message).toContain("used as a file and as a folder");
+    expect(e.message).toContain("a/b.png");
+    expect(e.message).toContain("file and as a folder");
+  });
+  test("an asset's bytes are read once for the check and the file: a getter that changes is written as first read", () => {
+    const uri = "embeded://a.png";
+    const reads = [new Uint8Array([1]), new Uint8Array([2])];
+    let n = 0;
+    const assets = { get [uri]() { return reads[Math.min(n++, 1)]!; } } as Record<string, Uint8Array>;
+    const written = writeV4(card([uri]), { assets }, "charx");
+    expect(unpack(written.bytes).binaries.assets[uri]).toEqual(reads[0]);
   });
 });
 
@@ -129,7 +166,10 @@ describe("writers and readers apply the clash and the new key", () => {
   });
   test.each([["embeded://a", "embeded://a/b.png"], ["embeded://card.json/x.png"]])("folder write refuses %j, naming the path", (...uris) => {
     const { doc, binaries } = withAssets(uris);
-    expect(() => unpackCard(doc, "card", binaries, { container: "json" })).toThrow(FolderError);
+    const thrown = catchError(() => unpackCard(doc, "card", binaries, { container: "json" }));
+    expect(thrown).toBeInstanceOf(FolderError);
+    const named = (thrown as FolderError).problems.map((p) => `${p.path} ${p.message}`).join("\n");
+    expect(named).toContain(uris[uris.length - 1]!);
   });
   test("folder write refuses ς/σ", () => {
     const { doc, binaries } = withAssets(["embeded://ς", "embeded://σ"]);

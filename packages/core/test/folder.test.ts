@@ -556,7 +556,7 @@ describe("unpackCard refuses what a folder can't hold exactly", () => {
     expect(refused(card(), "card", { assets: { "embeded://../x": new Uint8Array() } })).toEqual(["bad-marker"]);
     expect(refused(card(), "card", { assets: { "embeded://__asset/x": new Uint8Array() } })).toEqual(["bad-marker"]);
     expect(refused(card(), "card", { assets: { "other:x": new Uint8Array() } })).toEqual(["bad-marker"]);
-    expect(refused(card(), "card", { assets: { "embeded://a": new Uint8Array(), "embeded://a/b": new Uint8Array() } })).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: { "embeded://a": new Uint8Array(), "embeded://a/b": new Uint8Array() } })).toEqual(["bad-marker", "bad-marker"]); // the file that is a folder, and the clash named too
   });
   test("a book whose entries aren't a list stays whole in book.json", () => {
     const doc = { spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries: "none" } };

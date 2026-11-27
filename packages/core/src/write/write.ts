@@ -2,7 +2,7 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { WriteError } from "../errors.ts";
-import { assetPathKey, folderClash, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
+import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
@@ -152,7 +152,7 @@ function checkNumbers(doc: JsonObject): void {
   if (why === "bigint") throw new WriteError("bigint", BIGINT_WRITE);
 }
 
-function archivePath(uri: string, keys: Map<string, string>, clash: (path: string) => string | null): string {
+function archivePath(uri: string, keys: Map<string, string>): string {
   const path = uri.slice(EMBEDDED.length);
   const why = unsafeAssetPath(path);
   if (why !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${why}, so the CHARX can't hold it.`);
@@ -161,8 +161,6 @@ function archivePath(uri: string, keys: Map<string, string>, clash: (path: strin
   if (other !== undefined) {
     throw new WriteError("bad-path", `The assets ${JSON.stringify(other)} and ${JSON.stringify(uri)} are the same file up to case and form, so the CHARX can't hold both.`);
   }
-  const folder = clash(path);
-  if (folder !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${folder}, so the CHARX can't hold it.`);
   keys.set(key, uri);
   return path;
 }
@@ -227,17 +225,28 @@ function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, op
   // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
   const files = new Map<string, Uint8Array>();
   const keys = new Map<string, string>();
-  // The card files of the archive are files too: no asset may use one as a folder (`card.json/x.png`).
-  const clash = folderClash();
-  clash("card_v4.json");
-  clash("card.json");
+  // Each asset is read once and checked on its own first (an unsafe path, a path that is another's up to case and form);
+  // a path used as a file and as a folder is reported after those, as the reference's checkedAssets does. The card
+  // files of the archive are files too: no asset may use one as a folder (`card.json/x.png`).
+  const taken: [string, string, Uint8Array][] = [];
   for (const [uri, file] of Object.entries(binaries.assets)) {
     if (!uri.startsWith(EMBEDDED)) continue;
-    files.set(archivePath(uri, keys, clash), file);
+    taken.push([uri, archivePath(uri, keys), file]);
+  }
+  const cardFiles = ["card_v4.json", "card.json"];
+  const marks = folderClashes([...cardFiles, ...taken.map((t) => t[1])]);
+  const clashing = marks.findIndex(Boolean);
+  if (clashing >= 0) {
+    throw new WriteError("bad-path", `The asset ${JSON.stringify(taken[clashing - cardFiles.length]![0])} ${FOLDER_CLASH}, so the CHARX can't hold it.`);
+  }
+  const held = new Set<string>();
+  for (const [uri, path, file] of taken) {
+    files.set(path, file);
     carried.add(uri);
+    held.add(uri);
   }
   for (const { asset, index } of assetsOf(doc)) {
-    if (typeof asset.uri === "string" && asset.uri.startsWith(EMBEDDED) && !binaries.assets[asset.uri]) {
+    if (typeof asset.uri === "string" && asset.uri.startsWith(EMBEDDED) && !held.has(asset.uri)) {
       rec.add(missingFile(asset.name, asset.uri, `/data/assets/${index}/uri`));
     }
   }

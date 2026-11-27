@@ -1,5 +1,5 @@
 import { ReadError } from "../errors.ts";
-import { assetPathKey, folderClash, unsafeAssetPath } from "../asset-path.ts";
+import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readTextWithin, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
@@ -132,6 +132,18 @@ function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: reado
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** A note for each asset path used as a file and as a folder (the later of the pair), unless it has a note already; the
+ * archive's card files count as files. One sort for all the paths (folderClashes). */
+function noteClashes(checked: { path: string; noted: boolean }[], cardFiles: string[], notes: UnpackNote[]): void {
+  const marks = folderClashes([...cardFiles, ...checked.map((c) => c.path)]);
+  const done = new Set<string>();
+  checked.forEach((c, i) => {
+    if (!marks[cardFiles.length + i] || c.noted || done.has(c.path)) return;
+    done.add(c.path);
+    notes.push(unsafeNote(c.path, FOLDER_CLASH));
+  });
+}
+
 function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked {
   const { chunks, trailing, badEndCrc } = readPng(bytes);
   const found = new Map<string, string>();
@@ -139,7 +151,7 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
   const image: PngChunk[] = [];
   const notes: UnpackNote[] = [];
   const pathKeys = new Map<string, string>();
-  const clash = folderClash();
+  const checked: { path: string; noted: boolean }[] = [];
   if (badEndCrc) {
     notes.push({ kind: "info", message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." });
   }
@@ -184,14 +196,15 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
       assets[key] = data;
       const assetPath = key.slice("__asset:".length);
       const pathKey = assetPathKey(assetPath);
-      const folder = clash(assetPath); // always asked: it remembers the path
-      const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null) ?? folder;
+      const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null);
       if (why !== null) notes.push(unsafeNote(assetPath, why));
+      checked.push({ path: assetPath, noted: why !== null });
       if (!pathKeys.has(pathKey)) pathKeys.set(pathKey, assetPath);
       continue;
     }
     image.push(chunk);
   }
+  noteClashes(checked, [], notes);
   const payloads: Payload[] = CARD_KEYWORDS.filter((k) => found.has(k)).map((keyword) => ({
     location: { kind: "png-chunk", keyword },
     ...decodeChunkPayload(found.get(keyword)!),
@@ -293,17 +306,17 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
   const assets: Record<string, Uint8Array> = {};
   const pathKeys = new Map<string, string>();
-  const clash = folderClash();
-  for (const card of ["card_v4.json", "card.json"]) if (members.has(card)) clash(card);
+  const checked: { path: string; noted: boolean }[] = [];
   for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
     assets[`embeded://${path}`] = data;
     const key = assetPathKey(path);
-    const folder = clash(path); // always asked: it remembers the path
-    const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null) ?? folder;
+    const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null);
     if (why !== null) notes.push(unsafeNote(path, why));
+    checked.push({ path, noted: why !== null });
     if (!pathKeys.has(key)) pathKeys.set(key, path);
   }
+  noteClashes(checked, ["card_v4.json", "card.json"].filter((c) => members.has(c)), notes);
   const chosen = chosenWithNote(payloads, notes);
   return { container: "charx", payloads, chosen, binaries: { assets }, notes };
 }

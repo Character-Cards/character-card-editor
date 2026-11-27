@@ -9,21 +9,22 @@ import { WriteError } from "../src/errors.ts";
 
 const CASES = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/spec/write/charx-paths.json", import.meta.url)), "utf8")) as { path: string; refused: boolean }[];
 
-function refuses(path: string): boolean {
+/** "refused", "written", or the error a write threw other than a refusal: a throw shows as a plain mismatch with the case's
+ * expectation (a known-differences entry can't pass on it). */
+function outcome(path: string): string {
   const uri = `embeded://${path}`;
   const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N", assets: [{ type: "x", uri, name: "a", ext: "png" }] } }).doc;
   try {
     writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx");
-    return false;
+    return "written";
   } catch (e) {
-    if (e instanceof WriteError && e.code === "bad-path") return true;
-    throw e;
+    return e instanceof WriteError && e.code === "bad-path" ? "refused" : `threw ${String(e)}`;
   }
 }
 
 describe("CHARX, asset paths (fixtures/spec/write/charx-paths.json)", () => {
   test("the fixture has its 67 cases", () => expect(CASES).toHaveLength(67));
   for (const c of CASES) {
-    test(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(refuses(c.path)).toBe(c.refused));
+    test(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(outcome(c.path)).toBe(c.refused ? "refused" : "written"));
   }
 });

@@ -40,31 +40,49 @@ export function assetPathKey(path: string): string {
   return path.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
 }
 
-interface Node {
-  file: boolean;
-  kids: Map<string, Node>;
+/** What a writer says of a path that is used as a file and as a folder. */
+export const FOLDER_CLASH = "is used as a file and as a folder";
+
+interface Open {
+  prefix: string;
+  members: number[];
+  groupMin: number;
+  descMin: number;
+  ancMin: number;
 }
 
-/** A check, path by path, of whether a path uses an earlier one as a folder, or is a folder of an earlier one (`a` and
- * `a/b.png`, up to `assetPathKey`): extracted, one of the two can't be written. Returns why, or null. A trie of the
- * keys' segments, so a path costs its length. Seed it with the archive's card file names. */
-export function folderClash(): (path: string) => string | null {
-  const root: Node = { file: false, kids: new Map() };
-  return (path) => {
-    let n = root;
-    for (const seg of assetPathKey(path).split("/")) {
-      if (n.file) return "is used as a file and as a folder";
-      let next = n.kids.get(seg);
-      if (next === undefined) {
-        next = { file: false, kids: new Map() };
-        n.kids.set(seg, next);
-      }
-      n = next;
-    }
-    if (n.kids.size > 0) return "is used as a file and as a folder";
-    n.file = true;
-    return null;
+/** For each path, whether it clashes with an earlier one: one is a folder of the other (`a` and `a/b.png`, up to
+ * `assetPathKey`), so extracted, one of the two can't be written. The later path of each such pair is marked. The keys
+ * are sorted once with `/` lowest, so every path under a folder comes right after it, and one pass with a stack of
+ * open folders finds every pair (as the reference's folderClashes). Pass the archive's card file names first. */
+export function folderClashes(paths: readonly string[]): boolean[] {
+  const n = paths.length;
+  // `/` becomes "\u0000\u0001" and a NUL "\u0000\u0002": an injective form in which a folder's separator sorts lowest.
+  const keys = paths.map((p) => assetPathKey(p).replace(/\u0000/g, "\u0000\u0002").replace(/\//g, "\u0000\u0001"));
+  const order = keys.map((_, i) => i).sort((x, y) => (keys[x]! < keys[y]! ? -1 : keys[x]! > keys[y]! ? 1 : x - y));
+  const marks: boolean[] = new Array<boolean>(n).fill(false);
+  const stack: Open[] = [];
+  const close = (): void => {
+    const f = stack.pop()!;
+    for (const m of f.members) if (m > f.descMin) marks[m] = true; // a folder of an earlier path
+    const up = stack[stack.length - 1];
+    if (up !== undefined) up.descMin = Math.min(up.descMin, f.descMin, f.groupMin);
   };
+  for (let s = 0; s < n; ) {
+    const k = keys[order[s]!]!;
+    const members: number[] = [];
+    let groupMin = Infinity;
+    for (; s < n && keys[order[s]!] === k; s++) {
+      members.push(order[s]!);
+      groupMin = Math.min(groupMin, order[s]!);
+    }
+    while (stack.length > 0 && !k.startsWith(stack[stack.length - 1]!.prefix)) close();
+    const ancMin = stack.length > 0 ? stack[stack.length - 1]!.ancMin : Infinity;
+    for (const m of members) if (m > ancMin) marks[m] = true; // under an earlier path used as a file
+    stack.push({ prefix: `${k}\u0000\u0001`, groupMin, members, descMin: Infinity, ancMin: Math.min(ancMin, groupMin) });
+  }
+  while (stack.length > 0) close();
+  return marks;
 }
 
 /** Why an asset `uri` is refused, or null: `embeded:` in any letter case must be `//` and a path that is accepted,
