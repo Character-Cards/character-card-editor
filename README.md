@@ -211,7 +211,9 @@ converter version), unless you pass `--no-provenance`.
   8 MiB is not read. A lorebook with more than 50,000 entries, a CHARX with more than 1,000,000 entries, and a ZIP
   whose ZIP64 records are damaged are refused. Asset paths also refuse the Windows device names `CONIN$` and `CONOUT$`,
   the characters `<`, `>`, `"`, `|`, `?` and `*`, two names that differ only by case folding, and a path used both as a
-  file and as a folder.
+  file and as a folder. Text for non-finite numbers that would pass 1,000,000 characters in all is refused, validation
+  error text is capped at 1,000,000 characters (the rest is counted in a note), and writing an asset that isn't bytes
+  is refused ("an asset is {path, bytes}").
 - What ccedit does beyond the spec's conversion rules (the extras, `extensions.ccedit`, stricter parsing) is listed in
   `docs/BEYOND-SPEC.md`.
 

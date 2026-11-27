@@ -191,9 +191,24 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
   }
 }
 
+// A Uint8Array from another realm (a browser test environment, an iframe) is bytes too, so no `instanceof`.
+const isBytes = (x: unknown): x is Uint8Array => ArrayBuffer.isView(x) && Object.prototype.toString.call(x) === "[object Uint8Array]";
+
+/** Each asset's bytes read once, as the reference's checkedAssets reads them (a getter can't pass with one value and
+ * be written with another), and refused when they aren't bytes. Own keys only; `__proto__` is an ordinary key. */
+function readAssets(binaries: Binaries): Binaries {
+  const assets: Record<string, Uint8Array> = {};
+  for (const [uri, bytes] of Object.entries(binaries.assets)) {
+    if (!isBytes(bytes)) throw new WriteError("bad-path", "an asset is {path, bytes}");
+    Object.defineProperty(assets, uri, { value: bytes, enumerable: true, writable: true, configurable: true });
+  }
+  return { ...binaries, assets };
+}
+
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
-function layout(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
+function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
   checkNumbers(source);
+  const binaries = readAssets(given);
   const doc = clone(source);
   checkAssetUris(doc);
   if (options.provenance) withProvenance(doc, options.provenance);

@@ -643,6 +643,12 @@ design.*
     BigInt. The v4 validator parts are generated only for the parts the lift uses and a test compares them with
     Ajv at run time; with extras on a `creator_notes_multilingual` key such as `fr_FR` is repaired before step 4 drops it.
 
+17. **The fifth audit.** (Phase 17, `2026-11-27-ccedit-phase17-design.md`.) ccedit follows character-card-specs at
+    `dcf1632`: text for non-finite numbers and validation error text are capped at 1,000,000 characters, string
+    comparison costs the common prefix, a path used as a file and as a folder is checked in the CHARX, the PNG chunks and
+    the folder, and a writer refuses an asset that isn't bytes. No converter changes its input (a test with frozen
+    inputs).
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

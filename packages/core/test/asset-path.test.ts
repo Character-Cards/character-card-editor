@@ -138,13 +138,31 @@ describe("the first problem is the reference's (checkedAssets)", () => {
     expect(e.message).toContain("a/b.png");
     expect(e.message).toContain("file and as a folder");
   });
-  test("an asset's bytes are read once for the check and the file: a getter that changes is written as first read", () => {
+  test("an asset's bytes are read once: a getter that returns bytes then undefined is written with no missing-file loss", () => {
     const uri = "embeded://a.png";
-    const reads = [new Uint8Array([1]), new Uint8Array([2])];
+    const bytes = new Uint8Array([1]);
     let n = 0;
-    const assets = { get [uri]() { return reads[Math.min(n++, 1)]!; } } as Record<string, Uint8Array>;
+    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Record<string, Uint8Array>;
     const written = writeV4(card([uri]), { assets }, "charx");
-    expect(unpack(written.bytes).binaries.assets[uri]).toEqual(reads[0]);
+    expect(unpack(written.bytes).binaries.assets[uri]).toEqual(bytes);
+    expect(written.changes.filter((c) => c.kind === "loss")).toEqual([]);
+  });
+  test("the same getter, written as JSON with two assets at one URI, loses neither file", () => {
+    const uri = "embeded://a.png";
+    const bytes = new Uint8Array([1]);
+    let n = 0;
+    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Record<string, Uint8Array>;
+    const written = writeV4(card([uri, uri]), { assets }, "json");
+    expect(written.changes.filter((c) => c.kind === "loss")).toEqual([]);
+  });
+  test("an asset whose bytes are not a Uint8Array is refused: an asset is {path, bytes}", () => {
+    const uri = "embeded://a.png";
+    for (const bad of [undefined, "abc", [1, 2], null, { length: 1 }]) {
+      const assets = { [uri]: bad } as unknown as Record<string, Uint8Array>;
+      const thrown = catchError(() => writeV4(card([uri]), { assets }, "charx"));
+      expect(thrown).toBeInstanceOf(WriteError);
+      expect((thrown as Error).message).toContain("an asset is {path, bytes}");
+    }
   });
 });
 

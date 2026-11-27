@@ -98,6 +98,14 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   it is read as one that does not parse, so another keyword or card file is used. A CHARX card file declared over the
   cap is never inflated. Only the first tEXt chunk of a card keyword is read, and the second is reported. `validate`
   lists every schema error for a card of up to 20,000 values, and past that the first and a note.
+- **Fifth audit refusals** (phase 17, as the reference at `dcf1632`): the pointers to non-finite numbers are refused past
+  1,000,000 characters of text; validation error text (pointer and message) is capped at 1,000,000 characters; a writer
+  refuses an asset whose bytes aren't a `Uint8Array` ("an asset is {path, bytes}"); each asset's bytes are read once.
+- **Code-point order** (phase 17): ccedit's `compareCodePoints` orders strings with lone surrogates by code point, as
+  CHOICES says; the reference's `dcf1632` function returns 0 for some of them (reported upstream; a test pins its
+  current result).
+- **Root diagnostics use `/`** (phase 17): every diagnostic at the document root has the pointer `/`, including the
+  too-many-non-finite error, which phase 15 gave `""`.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.

@@ -53,3 +53,9 @@ item; this design gets §6 "Plan rulings".
 2. Length caps (non-finite paths, validation text, code-point compare).
 3. Asset checks and phase 16 follow-ups.
 4. Remaining differences, docs, release check.
+
+## 6. Plan rulings
+
+1. ccedit's compareCodePoints follows CHOICES' code-point order even where the reference's dcf1632 function disagrees (strings with lone surrogates only); a test pins the reference's current result; reported upstream.
+2. A folder clash may be reported from both ends (the generic check names the folder end, folderClashes the later path); both are actionable; "once" means once per path.
+3. Every root diagnostic uses `/`, including phase 15's too-many-non-finite error, which had used "".
