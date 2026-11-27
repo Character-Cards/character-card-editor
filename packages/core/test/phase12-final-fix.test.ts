@@ -40,5 +40,5 @@ test("3. a compressed asset chunk stripped from the picture is a loss", () => {
   const written = writeCard(lifted.doc as JsonObject, lifted.binaries, "png", { target: "v4" });
   const lost = written.changes.filter((c) => c.kind === "loss" && c.message.includes(keyword));
   expect(lost).toHaveLength(1);
-  expect(lost[0]!.message).toBe(`A compressed asset chunk ${keyword} in the picture was removed; V4 files never carry asset chunks.`);
+  expect(lost[0]!.message).toBe(`The iTXt asset chunk ${keyword} in the picture was removed: a PNG is written without its picture's asset chunks.`);
 });

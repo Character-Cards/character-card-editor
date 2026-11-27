@@ -70,6 +70,16 @@ describe("the ported decoder refuses what zlib refuses", () => {
     const zip = deflated(new Uint8Array([1, 5, 0, 0, 0, 1, 2, 3, 4, 5]), 5);
     expect(refusal(() => unzipMembers(zip, 1 << 20, () => new ReadError("damaged", "damaged")))).toBe("damaged");
   });
+  test("a directory entry is not inflated, so a damaged stream under one is not refused, as in the reference", () => {
+    const zip = deflated(new Uint8Array([1, 5, 0, 0, 0, 1, 2, 3, 4, 5]), 5, "foo/");
+    const ref = refReadCharx(zip);
+    expect(ref.ok && [...ref.files.keys()]).toEqual([]);
+    expect([...unzipMembers(zip, 1 << 20).keys()]).toEqual([]);
+    // The same stream under a file name is refused by both.
+    const file = deflated(new Uint8Array([1, 5, 0, 0, 0, 1, 2, 3, 4, 5]), 5, "foo");
+    expect(refReadCharx(file)).toEqual({ ok: false, error: "bad ZIP: invalid stored block lengths" });
+    expect(refusal(() => unzipMembers(file, 1 << 20))).toBe("bad ZIP: invalid stored block lengths");
+  });
   test("a file that inflates past its declared size is refused with the reference's message", () => {
     const zip = deflated(deflateRawSync(new Uint8Array(100)), 99);
     expect(theirs(zip)).toBe("bad ZIP: a.bin is larger than its declared size");

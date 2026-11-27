@@ -119,6 +119,25 @@ describe("PNG writing", () => {
     const removed = w.changes.filter((c) => c.step === "write.png").map((c) => c.before);
     expect(removed).toEqual(["CCV3", "Chara", "cCv4", "Chara-Ext-Asset_:a.png"]);
   });
+  test("every asset chunk that reaches the picture and is removed on write is reported, for every target", () => {
+    const lossesFor = (image: Uint8Array, keyword: string) => {
+      for (const target of ["v4", "v4+v31", "v31"] as const) {
+        const w = writeCard(doc, { image, assets: {} }, "png", { target });
+        expect(keywords(w.bytes).includes(keyword), target).toBe(false);
+        const lost = w.changes.filter((c) => c.step === "write.png" && c.kind === "loss" && c.before === keyword);
+        expect(lost.map((c) => c.message), target).toEqual([
+          `The tEXt asset chunk ${keyword} in the picture was removed: a PNG is written without its picture's asset chunks.`,
+        ]);
+      }
+    };
+    // An asset chunk longer than the text limit is not read as an asset; it stays in the picture (unpack's note).
+    const big = makePng([textChunk("ccv3", cardText), textChunk("chara-ext-asset_:big.png", "QUFB".repeat(cardText.length))]);
+    const lifted = liftFile(big, "big.png", { maxPngText: cardText.length + 10 });
+    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
+    lossesFor(lifted.binaries.image!, "chara-ext-asset_:big.png");
+    // An --image picture keeps a `chara-ext-asset_x` chunk (the CLI strips only `chara-ext-asset_:`).
+    lossesFor(makePng([textChunk("chara-ext-asset_x", "QQ==")]), "chara-ext-asset_x");
+  });
   test("a picture whose first chunk is not a 13-byte IHDR is refused with the reference's message", () => {
     const png = makePng();
     const chunks = readPng(png).chunks;

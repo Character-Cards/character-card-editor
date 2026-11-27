@@ -373,15 +373,14 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
     for (const c of pictureChunks(image)) {
       const keyword = textKeyword(c);
       const removed = keyword === null ? null : removedChunk(keyword);
-      // A card chunk (`ccv3`) is replaced by the card written, and the reader noted one in another text form; a tEXt
-      // asset chunk never reaches the stored picture. Any other removed chunk is reported.
-      if (keyword === null || removed === null || CARD_CHUNKS.has(keyword) || (c.type === "tEXt" && keyword.startsWith(ASSET_PREFIX))) continue;
+      // A card chunk (`ccv3`) is replaced by the card written, and the reader already noted one it skipped. Every
+      // removed asset chunk is reported: one in the picture was not read as an asset (compressed, longer than the text
+      // limit, or a `chara-ext-asset_x` an --image picture kept), so it is lost here.
+      if (keyword === null || removed === null || CARD_CHUNKS.has(keyword)) continue;
       rec.add({ step: "write.png", kind: "loss", path: "image", before: keyword, after: undefined, specRef: "§4.2",
         message: removed === "card"
           ? `The chunk ${keyword} in the picture was removed: a card chunk in any letter case is replaced by the card written, as SillyTavern matches keywords so.`
-          : c.type === "tEXt"
-            ? `The asset chunk ${keyword} in the picture was removed (an asset chunk in any letter case is); V4 files never carry asset chunks.`
-            : `A compressed asset chunk ${keyword} in the picture was removed; V4 files never carry asset chunks.` });
+          : `The ${c.type} asset chunk ${keyword} in the picture was removed: a PNG is written without its picture's asset chunks.` });
     }
   }
   // §4.2: "A V4 file never has them", so only a PNG that holds no ccv4 card (the target v31) gets asset chunks.
