@@ -17,8 +17,9 @@ export class ReadError extends Error {
 /** "not-v4" and "too-deep" are the V3 export's refusals (references/v3-export.md, Step 1); "not-finite" a number
  * that is not finite, which every writer refuses, or more than 1,000 of them, which the export refuses
  * (packages/CHOICES.md, "Writing, numbers", "Conversion, numbers"); "bigint" a BigInt, which no writer writes
- * ("Writing, numbers"); "not-object" a card that isn't a JSON object ("JSON"). */
-export type WriteErrorCode = "no-image" | "bad-format" | "bad-path" | "not-v4" | "too-deep" | "not-finite" | "bigint" | "not-object";
+ * ("Writing, numbers"); "not-object" a card that isn't a JSON object ("JSON"); "bad-png" a picture a writer refuses: its
+ * first chunk is not a 13-byte IHDR, or it has more than 1,000,000 chunks ("PNG chunks"). */
+export type WriteErrorCode = "no-image" | "bad-png" | "bad-format" | "bad-path" | "not-v4" | "too-deep" | "not-finite" | "bigint" | "not-object";
 
 export class WriteError extends Error {
   readonly code: WriteErrorCode;

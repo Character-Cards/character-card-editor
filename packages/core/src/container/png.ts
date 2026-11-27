@@ -67,31 +67,84 @@ export function isPng(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
 }
 
-export function readChunks(bytes: Uint8Array): PngChunk[] {
-  return readPng(bytes).chunks;
+export function readChunks(bytes: Uint8Array, limits: PngLimits = "reader"): PngChunk[] {
+  return readPng(bytes, limits).chunks;
+}
+
+/** The most card chunks (`chara`, `ccv3`, `ccv4`, in any text form) a reader keeps; a PNG with more is refused
+ * (packages/CHOICES.md, "PNG chunks"): each kept chunk costs an object and its strings. */
+export const MAX_CARD_CHUNKS = 1_000_000;
+/** The most asset chunks (`chara-ext-asset_…`, in any text form) a reader keeps, counted apart from the card chunks. */
+export const MAX_ASSET_CHUNKS = 100_000;
+/** The most chunks of any kind in a picture a writer takes. */
+export const MAX_PICTURE_CHUNKS = 1_000_000;
+
+/** "reader": the card and asset chunks are capped (MAX_CARD_CHUNKS, MAX_ASSET_CHUNKS), others not. "picture" (a
+ * writer's picture): the chunks of any kind are (MAX_PICTURE_CHUNKS). */
+export type PngLimits = "reader" | "picture";
+
+const TEXT = 0x74455874;
+const ZTXT = 0x7a545874;
+const ITXT = 0x69545874;
+const CCV = latin1("ccv");
+const CHARA = latin1("chara");
+const ASSET_PREFIX = latin1("chara-ext-asset_");
+const startsWith = (b: Uint8Array, at: number, end: number, word: Uint8Array): boolean => {
+  if (end - at < word.length) return false;
+  for (let i = 0; i < word.length; i++) if (b[at + i] !== word[i]) return false;
+  return true;
+};
+
+/**
+ * Whether the text chunk data `b[start..end)` is a card chunk's (keyword `chara`, `ccv3` or `ccv4`, then a NUL) or an
+ * asset chunk's (`chara-ext-asset_…`, then a NUL), else null. Told from the bytes, as the reference tells it, so
+ * nothing is built for a chunk before it is counted. An asset keyword longer than `maxKeyword` (the longest string, by
+ * default) is no keyword. `start` is where the chunk's data starts: its type is the 4 bytes before.
+ */
+export function chunkKind(b: Uint8Array, start: number, end: number, maxKeyword: number = MAX_PNG_TEXT): "card" | "asset" | null {
+  const code = ((b[start - 4]! << 24) | (b[start - 3]! << 16) | (b[start - 2]! << 8) | b[start - 1]!) >>> 0;
+  if (code !== TEXT && code !== ZTXT && code !== ITXT) return null;
+  if (startsWith(b, start, end, CCV)) {
+    return start + 4 < end && (b[start + 3] === 0x33 || b[start + 3] === 0x34) && b[start + 4] === 0 ? "card" : null;
+  }
+  if (!startsWith(b, start, end, CHARA)) return null;
+  if (start + 5 < end && b[start + 5] === 0) return "card";
+  if (!startsWith(b, start, end, ASSET_PREFIX)) return null;
+  for (let i = start + ASSET_PREFIX.length; i < end && i - start <= maxKeyword; i++) if (b[i] === 0) return "asset";
+  return null;
 }
 
 /** The chunks up to IEND, and how many bytes follow IEND (they belong to no chunk and are not carried). */
 /** `badEndCrc`: the IEND chunk is empty but its checksum is wrong. Some card exports end with an IEND whose CRC is
  * 00000000; an empty chunk guards nothing, so the file is still read, with a note (packages/CHOICES.md, "PNG, damage";
- * fixtures/spec/containers/png-iend-bad-crc). */
-export function readPng(bytes: Uint8Array): { chunks: PngChunk[]; trailing: number; badEndCrc: boolean } {
+ * fixtures/spec/containers/png-iend-bad-crc). The chunks are capped by `limits` (PngLimits), each counted before
+ * anything is built for it; a PNG past a cap is ReadError("bad-png") with the reference's message. */
+export function readPng(bytes: Uint8Array, limits: PngLimits = "reader"): { chunks: PngChunk[]; trailing: number; badEndCrc: boolean } {
   if (!isPng(bytes)) throw new ReadError("bad-png", "The file is not a PNG picture.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const chunks: PngChunk[] = [];
   let at = 8;
   let badEndCrc = false;
+  let cards = 0;
+  let assets = 0;
   while (at < bytes.length) {
     if (at + 12 > bytes.length) throw new ReadError("bad-png", "The PNG picture is cut short.");
     const length = view.getUint32(at);
     const end = at + 12 + length;
     if (end > bytes.length) throw new ReadError("bad-png", "The PNG picture is cut short.");
     const typeBytes = bytes.subarray(at + 4, at + 8);
-    const data = bytes.slice(at + 8, at + 8 + length);
-    if (crc32(typeBytes, data) !== view.getUint32(at + 8 + length)) {
+    if (crc32(typeBytes, bytes.subarray(at + 8, at + 8 + length)) !== view.getUint32(at + 8 + length)) {
       if (length === 0 && fromLatin1(typeBytes) === "IEND") badEndCrc = true;
       else throw new ReadError("bad-crc", `The PNG chunk at byte ${at} is damaged (bad checksum).`);
     }
+    if (limits === "picture") {
+      if (chunks.length >= MAX_PICTURE_CHUNKS) throw new ReadError("bad-png", `bad PNG: more than ${MAX_PICTURE_CHUNKS} chunks`);
+    } else {
+      const kind = chunkKind(bytes, at + 8, at + 8 + length);
+      if (kind === "asset" && assets++ >= MAX_ASSET_CHUNKS) throw new ReadError("bad-png", `bad PNG: more than ${MAX_ASSET_CHUNKS} asset chunks`);
+      if (kind === "card" && cards++ >= MAX_CARD_CHUNKS) throw new ReadError("bad-png", `bad PNG: more than ${MAX_CARD_CHUNKS} card chunks`);
+    }
+    const data = bytes.slice(at + 8, at + 8 + length);
     const type = fromLatin1(typeBytes);
     chunks.push({ type, data });
     at = end;
@@ -127,11 +180,13 @@ export function textChunk(keyword: string, text: string): PngChunk {
   return { type: "tEXt", data };
 }
 
-/** The keyword of a text chunk (tEXt, zTXt or iTXt: each starts with its keyword and a 0), else null. */
-export function textKeyword(chunk: PngChunk): string | null {
+/** The keyword of a text chunk (tEXt, zTXt or iTXt: each starts with its keyword and a 0), else null. A keyword
+ * longer than `maxKeyword` (the longest string, by default) is no keyword (packages/CHOICES.md, "PNG chunks"):
+ * building it would throw. */
+export function textKeyword(chunk: PngChunk, maxKeyword: number = MAX_PNG_TEXT): string | null {
   if (chunk.type !== "tEXt" && chunk.type !== "zTXt" && chunk.type !== "iTXt") return null;
   const zero = chunk.data.indexOf(0);
-  return zero < 0 ? null : fromLatin1(chunk.data.subarray(0, zero));
+  return zero < 0 || zero > maxKeyword ? null : fromLatin1(chunk.data.subarray(0, zero));
 }
 
 /** The longest string V8 can hold. A text chunk longer than this is skipped, not read: building its text would throw
@@ -143,11 +198,12 @@ export function readText(chunk: PngChunk): { keyword: string; text: string } | n
   return readTextWithin(chunk, MAX_PNG_TEXT);
 }
 
-/** readText with the length guard given, so it can be tested without a text of half a gigabyte. */
-export function readTextWithin(chunk: PngChunk, max: number): { keyword: string; text: string } | null {
+/** readText with the length guards given, so it can be tested without a text of half a gigabyte: `max` for the
+ * text, `maxKeyword` for the keyword (as textKeyword). */
+export function readTextWithin(chunk: PngChunk, max: number, maxKeyword: number = MAX_PNG_TEXT): { keyword: string; text: string } | null {
   if (chunk.type !== "tEXt") return null;
   const zero = chunk.data.indexOf(0);
-  if (zero < 0) return null;
+  if (zero < 0 || zero > maxKeyword) return null;
   if (chunk.data.length - zero - 1 > max) return null;
   return { keyword: fromLatin1(chunk.data.subarray(0, zero)), text: fromLatin1(chunk.data.subarray(zero + 1)) };
 }

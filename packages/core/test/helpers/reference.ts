@@ -13,3 +13,6 @@ export { CardError } from "../../../../vendor/character-card-specs/core/dist/ind
 // Phase 17 Task 1: the reference's length caps and code-point order, which its index does not export.
 export { MAX_NON_FINITE_CHARS as REF_MAX_NON_FINITE_CHARS, TOO_MANY_NON_FINITE as REF_TOO_MANY_NON_FINITE } from "../../../../vendor/character-card-specs/core/dist/json.js";
 export { compareCodePoints as refCompareCodePoints } from "../../../../vendor/character-card-specs/core/dist/losses.js";
+// Phase 18 Task 1: the reference's archive reader and PNG chunk reader and writer, which its index does not export.
+export { readCharx as refReadCharx } from "../../../../vendor/character-card-specs/core/dist/charx.js";
+export { readChunks as refReadChunks, writePngWithText as refWritePngWithText } from "../../../../vendor/character-card-specs/core/dist/png.js";

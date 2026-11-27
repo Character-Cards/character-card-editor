@@ -252,15 +252,6 @@ export const KNOWN: Known[] = [
   // T2 non-finite numbers, T3 schema drops on the extras-off path, T4 reading limits).
   // Phase 16 Task 0: recorded at character-card-specs 6db1481 (fourth audit, third-audit lows); Tasks 1 to 4 fix them.
   // Phase 18 Task 0: recorded at character-card-specs cbab27a (sixth audit); Tasks 1 to 5 fix them.
-  { input: "fixtures/spec/containers/charx-deflate-bad-nlen.charx", aspect: "read", row: "Containers",
-    reason: "[§ phase 18 T1] the reference's inflate refuses a stored block whose NLEN is not the complement of LEN; ccedit reads the card",
-    pointer: "/card" },
-  { input: "fixtures/spec/containers/charx-deflate-incomplete-code.charx", aspect: "read", row: "Containers",
-    reason: "[§ phase 18 T1] the reference's inflate refuses an incomplete Huffman code; ccedit reads the card",
-    pointer: "/card" },
-  { input: "fixtures/spec/containers/charx-deflate-length-286.charx", aspect: "read", row: "Containers",
-    reason: "[§ phase 18 T1] the reference's inflate refuses length symbol 286; ccedit reads the card",
-    pointer: "/card" },
   { input: "fixtures/spec/convert/assets-input-index/input.json", aspect: "losses", row: "Conversion",
     reason: "[§ phase 18 T2] the reference reports each asset loss at the asset's index in the input, which counts the null items (/data/assets/3); ccedit reports /data/assets/1",
     pointer: "/0/pointer" },

@@ -23,8 +23,8 @@ function check(c: ContainerCase): void {
  * `test.fails` keeps the list strict: an entry that starts to pass fails. */
 const KNOWN_FAILURES = new Set<string>([
   // None: phase 11 Task 2 removed the byte order mark cases (charx-bom-two, json-bom-two, png-bom-two).
-  // Phase 18 Task 0 (character-card-specs cbab27a): [§ phase 18 T1] the reference refuses these damaged DEFLATE streams.
-  "charx-deflate-bad-nlen", "charx-deflate-incomplete-code", "charx-deflate-length-286",
+  // None: phase 18 Task 1 removed the damaged DEFLATE streams (charx-deflate-bad-nlen, charx-deflate-incomplete-code,
+  // charx-deflate-length-286), which ccedit's ported decoder now refuses.
 ]);
 
 describe("spec container fixtures (fixtures/spec/containers)", () => {

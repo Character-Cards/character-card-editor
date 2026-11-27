@@ -316,7 +316,9 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
     checked.push({ path, noted: why !== null });
     if (!pathKeys.has(key)) pathKeys.set(key, path);
   }
-  noteClashes(checked, ["card_v4.json", "card.json"].filter((c) => members.has(c)), notes);
+  // A card file past MAX_CARD_BYTES is never inflated, but it is still a file of the archive: an asset under it is
+  // noted, as the reference marks it (packages/CHOICES.md, "Card size limit").
+  noteClashes(checked, ["card_v4.json", "card.json"].filter((c) => members.has(c) || over.has(c)), notes);
   const chosen = chosenWithNote(payloads, notes);
   return { container: "charx", payloads, chosen, binaries: { assets }, notes };
 }

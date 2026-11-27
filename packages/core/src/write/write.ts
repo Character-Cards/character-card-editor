@@ -1,7 +1,7 @@
 import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
-import { WriteError } from "../errors.ts";
+import { ReadError, WriteError } from "../errors.ts";
 import { assetPathKey, FOLDER_CLASH, isBytes, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
@@ -333,6 +333,31 @@ function companionAssetChunks(doc: JsonObject, down: JsonObject, inlined: readon
   return [...chunks.values()].map((c) => c.chunk);
 }
 
+/** Whether a writer removes a picture's text chunk of this keyword: a card chunk (`chara`, `ccv3`, `ccv4`) or an
+ * asset chunk (`chara-ext-asset_…`), in any letter case (A to Z; packages/CHOICES.md, "PNG chunks"). */
+function removedChunk(keyword: string): "card" | "asset" | null {
+  const k = keyword.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+  return CARD_CHUNKS.has(k) ? "card" : k.startsWith(ASSET_PREFIX) ? "asset" : null;
+}
+
+/** The picture's chunks, or WriteError("bad-png") with the reference's message: a picture of more than
+ * MAX_PICTURE_CHUNKS chunks, or whose first chunk is not a 13-byte IHDR, as in every PNG (without it, the file
+ * written would be no PNG, though readers read it). */
+function pictureChunks(image: Uint8Array): PngChunk[] {
+  let chunks: PngChunk[];
+  try {
+    chunks = readChunks(image, "picture");
+  } catch (e) {
+    if (e instanceof ReadError) throw new WriteError("bad-png", e.message);
+    throw e;
+  }
+  const first = chunks[0];
+  if (first === undefined || first.type !== "IHDR" || first.data.length !== 13) {
+    throw new WriteError("bad-png", "bad PNG: its first chunk is not a 13-byte IHDR");
+  }
+  return chunks;
+}
+
 /** writeCard without encoding: the laid-out document, the V3.1 document and every change it would record. The same
  * code path writeCard takes, so a preview built on it can't differ from the export. Throws what writeCard throws. */
 export function planCard(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteCardOptions): CardPlan {
@@ -342,16 +367,23 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
   const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
-  // The writer drops a compressed (zTXt, iTXt) asset chunk of the picture; a tEXt one never reaches the stored picture.
+  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
+  // The picture is checked after the card and its URIs, as the reference's writers check it.
   if (format === "png" && image) {
-    for (const c of readChunks(image)) {
+    for (const c of pictureChunks(image)) {
       const keyword = textKeyword(c);
-      if (keyword === null || c.type === "tEXt" || !keyword.startsWith(ASSET_PREFIX)) continue;
+      const removed = keyword === null ? null : removedChunk(keyword);
+      // A card chunk (`ccv3`) is replaced by the card written, and the reader noted one in another text form; a tEXt
+      // asset chunk never reaches the stored picture. Any other removed chunk is reported.
+      if (keyword === null || removed === null || CARD_CHUNKS.has(keyword) || (c.type === "tEXt" && keyword.startsWith(ASSET_PREFIX))) continue;
       rec.add({ step: "write.png", kind: "loss", path: "image", before: keyword, after: undefined, specRef: "§4.2",
-        message: `A compressed asset chunk ${keyword} in the picture was removed; V4 files never carry asset chunks.` });
+        message: removed === "card"
+          ? `The chunk ${keyword} in the picture was removed: a card chunk in any letter case is replaced by the card written, as SillyTavern matches keywords so.`
+          : c.type === "tEXt"
+            ? `The asset chunk ${keyword} in the picture was removed (an asset chunk in any letter case is); V4 files never carry asset chunks.`
+            : `A compressed asset chunk ${keyword} in the picture was removed; V4 files never carry asset chunks.` });
     }
   }
-  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
   // §4.2: "A V4 file never has them", so only a PNG that holds no ccv4 card (the target v31) gets asset chunks.
   const assetChunks = down && options.target === "v31" && inlined?.length ? companionAssetChunks(doc, down.doc, inlined, rec) : [];
   return {
@@ -376,9 +408,11 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
   if (format === "png") {
     // Card and asset chunks in any text form (tEXt, zTXt, iTXt) go: §4.2, a V4 writer adds no chara chunk, and the
     // assets travel as data: URIs (or the chunks companionAssetChunks writes), so an old chunk would be stale (R13).
-    const chunks = readChunks(image!).filter((c) => {
-      const keyword = textKeyword(c) ?? "";
-      return !CARD_CHUNKS.has(keyword) && !keyword.startsWith(ASSET_PREFIX);
+    // In any letter case (A to Z), as the reference removes them: SillyTavern matches keywords so, and takes the first
+    // `ccv3` it finds, so a picture's `CCV3` chunk kept ahead of the new one would be the card it reads.
+    const chunks = readChunks(image!, "picture").filter((c) => {
+      const keyword = textKeyword(c);
+      return keyword === null || removedChunk(keyword) === null;
     });
     const cards = [
       ...(v4 ? [textChunk("ccv4", encoder.encode(JSON.stringify(doc)).toBase64())] : []),

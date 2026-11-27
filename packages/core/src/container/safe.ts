@@ -1,5 +1,5 @@
-import { Inflate } from "fflate";
 import { ReadError } from "../errors.ts";
+import { inflateAtMost, InflateError } from "./inflate.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
 export const MAX_JSON_DEPTH = 1000;
@@ -73,8 +73,9 @@ const refuseRepeat: OnRepeat = (name) => {
  * are left out. A path given twice keeps its first place and the last bytes, and `onRepeat` hears of it (by default
  * the archive is refused). An archive whose members expand beyond `maxExpanded` (§4.4) is ReadError("too-large"),
  * checked against the declared sizes before anything is inflated. Inflating stops as soon as a member passes its
- * declared size, which makes the archive unreadable (`onError`), as do central records whose local entries overlap
- * (each entry is read at most once) and a ZIP64 size or offset read from past the end of the file.
+ * declared size, which makes the archive unreadable (`onError`), as do a deflate stream zlib refuses (inflate.ts),
+ * central records whose local entries overlap (each entry is read at most once) and a ZIP64 size or offset read from
+ * past the end of the file. A CHARX's refusal for these gives the reference's `bad ZIP: …` message.
  */
 export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat, cap?: MemberCap): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
@@ -99,10 +100,7 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     if (![count, cdSize, cdOffset].every(Number.isFinite)) throw onError();
     // Each entry costs an object, so the count is capped, before any record is read.
     // The caller's own error (a .risum is "damaged") is thrown as it is; the CHARX one gets the reference's message.
-    if (!(count <= MAX_ZIP_ENTRIES)) {
-      const err = onError();
-      throw err.code === "bad-zip" ? new ReadError("bad-zip", `bad ZIP: more than ${MAX_ZIP_ENTRIES} entries`) : err;
-    }
+    if (!(count <= MAX_ZIP_ENTRIES)) throw refusal(onError, `more than ${MAX_ZIP_ENTRIES} entries`);
     let expanded = 0;
     let p = prefix + cdOffset;
     const records: Member[] = [];
@@ -158,18 +156,28 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
         cap.over.set(name, size);
         continue;
       }
-      const data = bytes.subarray(start, end);
-      const content = method === 0 ? data.slice() : inflateBounded(data, size, onError);
+      // A directory entry is not inflated, as the reference inflates none.
       if (name.endsWith("/")) continue;
+      const data = bytes.subarray(start, end);
+      const content = method === 0 ? data.slice() : inflateAtMost(data, size);
+      if (content === null) throw refusal(onError, `${name} is larger than its declared size`);
       const had = files.get(name);
       if (had !== undefined) onRepeat(name, sameBytes(had, content));
       files.set(name, content);
     }
   } catch (err) {
     if (err instanceof ReadError) throw err;
+    // A damaged deflate stream (packages/CHOICES.md, "CHARX, damaged archives"): zlib's message, as the reference gives it.
+    if (err instanceof InflateError) throw refusal(onError, err.message);
     throw onError();
   }
   return files;
+}
+
+/** The caller's own error (a .risum is "damaged") as it is; the CHARX one with the reference's `bad ZIP: …` message. */
+function refusal(onError: () => ReadError, why: string): ReadError {
+  const err = onError();
+  return err.code === "bad-zip" ? new ReadError("bad-zip", `bad ZIP: ${why}`) : err;
 }
 
 /** A member cap for unzipMembers: each of `names` whose declared size passes `max` is not inflated and not returned;
@@ -179,25 +187,6 @@ export interface MemberCap { names: ReadonlySet<string>; max: number; over: Map<
 /** A central record, read before anything is inflated: `local` is where its local header starts, `start` and `end`
  * where its data does. */
 interface Member { name: string; method: number; size: number; local: number; start: number; end: number }
-
-/** Input fed to the inflater at a time. Deflate expands at most about 1,032 times, so one push gives at most about
- * 16 MB past the declared size before the stream is stopped. */
-const INFLATE_STEP = 16384;
-
-/** A deflate stream inflated into at most `size` bytes: one that expands past its declared size is refused (onError)
- * as soon as it does, without decoding the rest. One that ends short gives the bytes it holds. */
-function inflateBounded(data: Uint8Array, size: number, onError: () => ReadError): Uint8Array {
-  const out = new Uint8Array(size);
-  let written = 0;
-  const inflater = new Inflate((chunk) => {
-    if (written + chunk.length > size) throw onError();
-    out.set(chunk, written);
-    written += chunk.length;
-  });
-  if (data.length === 0) inflater.push(data, true);
-  for (let at = 0; at < data.length; at += INFLATE_STEP) inflater.push(data.subarray(at, at + INFLATE_STEP), at + INFLATE_STEP >= data.length);
-  return written === size ? out : out.slice(0, written);
-}
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 

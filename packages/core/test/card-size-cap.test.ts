@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { liftFile, liftJson, MAX_CARD_BYTES, ReadError, textChunk, unpack } from "../src/index.ts";
 import { makePng } from "./helpers/png.ts";
+import { read } from "./helpers/reference.ts";
 
 const huge = (): string => `[${"{},".repeat(Math.ceil(MAX_CARD_BYTES / 3))}{}]`;
 const card = (name: string) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name } });
@@ -36,6 +37,23 @@ describe("card size limit", () => {
     const small = textChunk("chara", btoa(JSON.stringify({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "Kept" } })));
     const png = makePng([big, small]);
     expect((liftFile(png, "x.png").doc.data as { name: string }).name).toBe("Kept");
+  });
+});
+
+describe("a card file past the limit is still a card file of the archive (phase 18 Task 1)", () => {
+  test("an asset under it is noted, as the reference marks it unsafe", () => {
+    // card_v4.json is over the limit, so it is never inflated; card.json is read. An asset uses card_v4.json as a folder.
+    const zip = zipSync({
+      "card_v4.json": strToU8(huge()),
+      "card.json": strToU8(JSON.stringify(card("Small"))),
+      "card_v4.json/x.png": new Uint8Array([1, 2, 3]),
+      "assets/y.png": new Uint8Array([4]),
+    }, { level: 9 });
+    const ref = read(zip);
+    expect(ref.assets.map((a) => [a.path, a.unsafe === true])).toEqual([["card_v4.json/x.png", true], ["assets/y.png", false]]);
+    const { notes } = unpack(zip);
+    expect(notes.filter((n) => n.message.includes('"card_v4.json/x.png" is used as a file and as a folder'))).toHaveLength(1);
+    expect(notes.some((n) => n.message.includes("assets/y.png"))).toBe(false);
   });
 });
 
