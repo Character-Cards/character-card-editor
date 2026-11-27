@@ -343,6 +343,15 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
       for (const [tag, loc] of Object.entries(lifted.locales)) {
         if (v4Valid("#/$defs/LanguageTag", tag)) continue;
         delete lifted.locales[tag];
+        // Extras on, a key a tag repair fixes (fr_FR) is renamed first (phase 16) unless the fixed tag is taken.
+        const fixed = repair ? normalizeTag(tag) : undefined;
+        if (fixed !== undefined && !Object.hasOwn(lifted.locales, fixed) && !Object.hasOwn(locales, fixed)) {
+          lifted.locales[fixed] = loc;
+          keep(data, `/creator_notes_multilingual${pointer(tag)}`, (loc as JsonObject).creator_notes!);
+          rec.add({ step: "notes-multilingual", kind: "mechanical", path: `/data/localizations${pointer(fixed)}`, before: tag, after: fixed,
+            specRef: "§13 phase 16", message: `creator_notes_multilingual's key ${JSON.stringify(tag)} was written as the language tag ${fixed}. The original is kept in extensions.ccedit.` });
+          continue;
+        }
         const text = (loc as JsonObject).creator_notes!;
         keep(data, `/creator_notes_multilingual${pointer(tag)}`, text);
         if (!repair) rec.specLoss(`${base}/creator_notes_multilingual${pointer(tag)}`, "dropped", "§13.2 step 4");

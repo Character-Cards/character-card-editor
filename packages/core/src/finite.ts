@@ -122,7 +122,10 @@ export function finiteCopy<T>(value: T, report: (pointer: string, original: numb
 /** Whether a value is an object with the internal slot that this `valueOf` reads (a boxed number or BigInt), told as
  * JSON.stringify tells it, so one from another realm is not missed. */
 function boxed(value: unknown, valueOf: () => unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  // Plain objects (the usual case) are not probed: a boxed value's prototype is never Object.prototype or null.
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null) return false;
   try {
     valueOf.call(value);
     return true;

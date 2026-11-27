@@ -17,6 +17,9 @@ export const IDS = {
 };
 /** The definitions whose fields the lift checks one by one (CHOICES "Step 3, schema"). */
 const FIELDS_OF = ["CardData", "Asset", "Lorebook", "LorebookEntry"];
+/** The other definitions the lift checks a value against whole (phase 16: only the parts the code uses are generated;
+ * the others, such as Rating or Script, are reached through their fields' parts and need none of their own). */
+const WHOLE = ["LanguageTag", "Localization"];
 const HELPERS = new Set(["ucs2length", "equal"]);
 
 /** Ajv's standalone output as a TS module body: its runtime helpers from core's ajv-runtime.ts, no require(). */
@@ -63,7 +66,8 @@ export function generateValidators(root, commit) {
   // The parts, each a yes or no that stops at the first error (no allErrors: collecting every error of a list costs
   // its length squared, character-card-specs RESULT.audit3 B2). Keyed by the pointer into the card schema.
   const card = parsed["card.schema.json"];
-  const pointers = ["#", ...Object.keys(card.$defs).map((d) => `#/$defs/${d}`)];
+  const pointers = ["#", ...[...WHOLE, ...FIELDS_OF].map((d) => `#/$defs/${d}`)];
+  for (const d of [...WHOLE, ...FIELDS_OF]) if (!card.$defs[d]) throw new Error(`the card schema has no definition ${d}`);
   for (const d of FIELDS_OF) for (const f of Object.keys(card.$defs[d].properties)) pointers.push(`#/$defs/${d}/properties/${f}`);
   const fast = new Ajv2020({ allErrors: false, strict: false, code: { source: true, esm: true } });
   fast.addSchema(parsed["card.schema.json"]);

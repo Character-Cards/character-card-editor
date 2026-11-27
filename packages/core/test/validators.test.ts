@@ -83,3 +83,41 @@ describe("ajv-runtime helpers", () => {
     expect(equal(null, {})).toBe(false);
   });
 });
+
+// Phase 16: the v4 parts must judge as Ajv compiling the vendored schema at run time does, so editing schemas/v4
+// without regenerating (tools/vendor-specs.mjs) fails here. They are also only the parts the lift uses.
+describe("v4-parts are not stale", async () => {
+  const { V4_PARTS, lorebookFile } = await import("../src/validate/v4-parts.generated.ts");
+  const dir = new URL("../../../schemas/v4/", import.meta.url);
+  const IDS = { card: "https://ccedit.invalid/schemas/v4/card.schema.json", lorebook: "https://ccedit.invalid/schemas/v4/lorebook.schema.json" };
+  const disk = (f: string, $id: string) => ({ $id, ...JSON.parse(readFileSync(new URL(f, dir), "utf8")) });
+  const rt = new Ajv2020({ allErrors: false, strict: false });
+  rt.addSchema(disk("card.schema.json", IDS.card));
+  rt.addSchema(disk("lorebook.schema.json", IDS.lorebook));
+  const samples: unknown[] = [
+    ...golden.flatMap((f) => [read(f), read(f).data, read(f).data.name, read(f).data.tags, read(f).data.assets?.[0]]),
+    null, 0, 1.5, "", "en-US", "en_US", "x".repeat(40), [], [""], [1], {}, { fr: { name: "x" } }, { "bad tag": {} }, { genders: ["male", "male"] },
+    { type: "icon", uri: "ccdefault:", name: "main", ext: "png" }, { type: "icon", uri: "x", name: "main", ext: ".png" }, entry, { ...entry, keys: [] },
+    { ...entry, use_regex: 1 }, { name: "b", entries: [entry], extensions: {} }, { name: 5 },
+  ];
+  const pointers = Object.keys(V4_PARTS);
+  test("every part gives Ajv's answer on the samples", () => {
+    expect(pointers.length).toBeGreaterThan(30);
+    for (const p of pointers) {
+      const ajvPart = rt.getSchema(IDS.card + p)!;
+      for (const s of samples) expect(V4_PARTS[p]!(s), `${p} on ${JSON.stringify(s)?.slice(0, 60)}`).toBe(ajvPart(s));
+    }
+    const file = rt.getSchema(IDS.lorebook)!;
+    for (const s of [...samples, book({ name: "b", entries: [entry] })]) expect(lorebookFile(s)).toBe(file(s));
+  });
+  test("parts judge both ways on the samples", () => {
+    for (const p of ["#/$defs/LanguageTag", "#/$defs/Asset", "#/$defs/LorebookEntry", "#/$defs/CardData/properties/name"]) {
+      const results = new Set(samples.map((s) => V4_PARTS[p]!(s)));
+      expect(results.size, p).toBe(2);
+    }
+  });
+  test("only the parts the lift uses: its definitions and their fields, no other definition", () => {
+    for (const unused of ["Fingerprint", "Rating", "License", "Extensions", "Voice", "Script"]) expect(pointers).not.toContain(`#/$defs/${unused}`);
+    for (const used of ["#", "#/$defs/LanguageTag", "#/$defs/Localization", "#/$defs/CardData", "#/$defs/Asset", "#/$defs/Lorebook", "#/$defs/LorebookEntry"]) expect(pointers).toContain(used);
+  });
+});

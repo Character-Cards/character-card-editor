@@ -635,6 +635,14 @@ design.*
     tEXt chunk of a card keyword is read, and `validate` stops listing errors past 20,000 values. The cross-check's
     known lists hold only phase 11 §1.2 exceptions.
 
+16. **The fourth audit and the third audit's lows.** (Phase 16, `2026-11-27-ccedit-phase16-design.md`.) ccedit follows
+    character-card-specs at `6db1481`: asset paths also refuse `CONIN$`/`CONOUT$`, `<>"|?*`, names that fold to one
+    case, and a path used as both file and folder; a lorebook of more than 50,000 entries and a CHARX of more than
+    1,000,000 entries are refused, and damaged ZIP64 and deflate data too; non-list assets are dropped, a V2 entry's
+    `use_regex` is coerced, V1 `data` gets its defaults, and the writers refuse a card that isn't an object and any
+    BigInt. The v4 validator parts are generated only for the parts the lift uses and a test compares them with
+    Ajv at run time; with extras on a `creator_notes_multilingual` key such as `fr_FR` is repaired before step 4 drops it.
+
 Each phase gets its own implementation plan.
 
 ## 14. Open questions

@@ -132,6 +132,11 @@ describe("Step 3, schema: locales, one at a time", () => {
     expect(originalOf(doc.data as Json)).toMatchObject({ "/data/creator_notes_multilingual/bad tag!": "x", "/data/creator_notes_multilingual/a~1b": "y" });
     expect(at(extrasOn(input), "data", "localizations")).toStrictEqual({ fr: { creator_notes: "F" } });
   });
+  test("creator_notes_multilingual: fr_FR is repaired to fr-FR before step 4 drops it (extras on); extras off equals the reference", () => {
+    const input = v3({ creator_notes_multilingual: { fr_FR: "x" } });
+    asReference(input, [dropped("/data/creator_notes_multilingual/fr_FR", "§13.2 step 4")]);
+    expect(at(extrasOn(input), "data", "localizations")).toStrictEqual({ "fr-FR": { creator_notes: "x" } });
+  });
   test("an entry's locales: a bad tag, a list that is no list, a locale that is no object", () => {
     const input = book(entry({ extensions: { localizations: { fr_FR: { content: "x" }, de: { keys: "k" }, it: { content: "ok" }, es: 5 } } }));
     const doc = asReference(input, [

@@ -207,7 +207,11 @@ converter version), unless you pass `--no-provenance`.
 - **What ccedit refuses.** Writing a card is refused when an asset path is unsafe (`..`, a backslash, an empty segment,
   a leading `/`, a drive letter, `card.json` at the root, or two paths that are one file); the asset is kept on
   reading, with a note, until you rename or remove it. A number that is not finite (NaN, infinity) is read as absent
-  and reported, and writing one is refused. Card JSON over 8 MiB is not read.
+  and reported, and writing one is refused, as is writing a card that isn't an object and any BigInt. Card JSON over
+  8 MiB is not read. A lorebook with more than 50,000 entries, a CHARX with more than 1,000,000 entries, and a ZIP
+  whose ZIP64 records are damaged are refused. Asset paths also refuse the Windows device names `CONIN$` and `CONOUT$`,
+  the characters `<`, `>`, `"`, `|`, `?` and `*`, two names that differ only by case folding, and a path used both as a
+  file and as a folder.
 - What ccedit does beyond the spec's conversion rules (the extras, `extensions.ccedit`, stricter parsing) is listed in
   `docs/BEYOND-SPEC.md`.
 

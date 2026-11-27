@@ -55,3 +55,10 @@ design gets a §6 "Plan rulings" at the end.
 3. Reading limits.
 4. Conversion and writers.
 5. Follow-ups, docs, release check.
+
+## 6. Plan rulings
+
+1. `;` is not refused in asset paths: the vendored code and CHOICES refuse only <>"|?*; the specs note's ";" was punctuation.
+2. Phase 16 stays at 6db1481; the reference's dcf1632 (fifth audit) goes to the next re-copy, since re-copying mid-phase would move every task's baseline.
+3. use_regex coercion is in Appendix D (V2→V3); V4→V3 export already matched exportV3's "V3X step 12".
+4. A boxed finite number is written as its number; only a boxed non-finite number is refused, as the reference does.

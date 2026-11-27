@@ -92,6 +92,8 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 - **Numbers that are not finite** (phase 15): NaN and the infinities in input are read as absent and reported, more than
   1,000 of them refuse the input, `validate` reports an error at each pointer, and the writers refuse with
   `WriteError` "not-finite".
+- **Writers' refusal text** (phase 16): every ccedit writer refuses a BigInt with "cannot write a BigInt" (the CHOICES
+  row's message); the reference's v3-export writers say "the card holds a value JSON cannot hold" for it.
 - **Reading limits** (phase 15): JSON text over 8 MiB is refused ("too-large"); a PNG card chunk or CHARX card file over
   it is read as one that does not parse, so another keyword or card file is used. A CHARX card file declared over the
   cap is never inflated. Only the first tEXt chunk of a card keyword is read, and the second is reported. `validate`
