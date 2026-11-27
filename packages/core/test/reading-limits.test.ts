@@ -2,7 +2,8 @@
 import { describe, expect, test } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { liftFile, MAX_CARD_BYTES, ReadError, textChunk, unpack, validate } from "../src/index.ts";
-import { makePng } from "./helpers/png.ts";
+import { cardChunk, makePng } from "./helpers/png.ts";
+import type { PngChunk } from "../src/container/png.ts";
 import { liftJson } from "../src/lift/lift.ts";
 import { readTextWithin, MAX_PNG_TEXT } from "../src/container/png.ts";
 import { MAX_ZIP_ENTRIES, unzipMembers } from "../src/container/safe.ts";
@@ -126,6 +127,37 @@ describe("CHARX directory entry limit", () => {
   test("1,000,000 declared entries pass the limit and fail later on the missing directory", () => {
     const err = refusal(() => unzipMembers(eocd64(1_000_000), 1 << 20));
     expect(err.message).not.toContain("more than");
+  });
+  test("the cap reports the caller's error code: a .risum is damaged, a CHARX bad-zip", () => {
+    const risum = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20, () => new ReadError("damaged", "damaged")));
+    expect(risum.code).toBe("damaged");
+    const charx = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20));
+    expect(charx.code).toBe("bad-zip");
+    expect(charx.message).toBe("bad ZIP: more than 1000000 entries");
+  });
+});
+
+describe("PNG over-long text chunks are named for their length", () => {
+  const long = (keyword: string): PngChunk => ({ type: "tEXt", data: new Uint8Array(Buffer.from(`${keyword}\0${"x".repeat(300)}`, "latin1")) });
+  const small = { maxPngText: 200 };
+  test("alone, an over-long card chunk is a no-card error that says it was skipped for its length", () => {
+    const err = refusal(() => unpack(makePng([long("chara")]), small));
+    expect(err.code).toBe("no-card");
+    expect(err.message).toContain("a tEXt chara chunk was skipped for its length");
+    expect(err.message).not.toContain("only from a tEXt chunk");
+  });
+  test("beside another card, a loss names the length", () => {
+    const notes = unpack(makePng([long("ccv4"), cardChunk("chara", card("T"))]), small).notes.filter((n) => n.message.includes("skipped"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.kind).toBe("loss");
+    expect(notes[0]!.message).toContain("for its length");
+    expect(notes[0]!.message).not.toContain("only from a tEXt chunk");
+  });
+  test("an over-long asset chunk stays in the picture and an info note says it was not read", () => {
+    const u = unpack(makePng([long("chara-ext-asset_:a.png"), cardChunk("chara", card("T"))]), small);
+    const note = u.notes.find((n) => n.message.includes("chara-ext-asset_:a.png"));
+    expect(note?.kind).toBe("info");
+    expect(note?.message).toContain("longer than");
   });
 });
 

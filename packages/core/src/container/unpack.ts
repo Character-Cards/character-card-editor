@@ -1,7 +1,7 @@
 import { ReadError } from "../errors.ts";
 import { assetPathKey, folderClash, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
-import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readText, textKeyword, writeChunks, type PngChunk } from "./png.ts";
+import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readTextWithin, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
 import { checkDepth, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
@@ -41,6 +41,8 @@ export interface Unpacked {
 export interface UnpackOptions {
   /** §4.4: refuse an archive that expands beyond this many bytes. Default 512 MiB. */
   maxExpanded?: number;
+  /** The longest PNG text chunk read; a longer one is skipped. Default MAX_PNG_TEXT; given so a test needs no huge chunk. */
+  maxPngText?: number;
 }
 
 const CARD_KEYWORDS = ["ccv4", "ccv3", "chara"] as const;
@@ -130,7 +132,7 @@ function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: reado
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-function unpackPng(bytes: Uint8Array): Unpacked {
+function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked {
   const { chunks, trailing, badEndCrc } = readPng(bytes);
   const found = new Map<string, string>();
   const assets: Record<string, Uint8Array> = {};
@@ -145,14 +147,17 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     notes.push({ kind: "loss", message: `The picture has ${trailing} bytes after its end chunk (IEND); they belong to no chunk and are not carried.` });
   }
   /** Card chunks in a text form other than tEXt: never read (packages/CHOICES.md, "PNG chunks"), but named. */
-  const skipped: { type: string; keyword: string }[] = [];
+  const skipped: { type: string; keyword: string; tooLong?: true }[] = [];
   for (const chunk of chunks) {
     const keyword = chunk.type === "tEXt" ? null : textKeyword(chunk);
     if (keyword !== null && (CARD_KEYWORDS as readonly string[]).includes(keyword)) skipped.push({ type: chunk.type, keyword });
-    const t = readText(chunk);
-    if (t === null && chunk.type === "tEXt" && chunk.data.length > MAX_PNG_TEXT) {
+    const t = readTextWithin(chunk, maxText);
+    if (t === null && chunk.type === "tEXt" && chunk.data.length > maxText) {
       const kw = textKeyword(chunk);
-      if (kw !== null && (CARD_KEYWORDS as readonly string[]).includes(kw)) skipped.push({ type: chunk.type, keyword: kw });
+      if (kw !== null && (CARD_KEYWORDS as readonly string[]).includes(kw)) skipped.push({ type: chunk.type, keyword: kw, tooLong: true });
+      else if (kw !== null && kw.startsWith(ASSET_PREFIX)) {
+        notes.push({ kind: "info", message: `The legacy asset chunk ${JSON.stringify(kw)} is longer than ${maxText} bytes, so it was not read as an asset; it stays in the picture.` });
+      }
     }
     if (t && (CARD_KEYWORDS as readonly string[]).includes(t.keyword)) {
       const first = found.get(t.keyword);
@@ -191,15 +196,17 @@ function unpackPng(bytes: Uint8Array): Unpacked {
     location: { kind: "png-chunk", keyword },
     ...decodeChunkPayload(found.get(keyword)!),
   }));
-  const named = skipped.map((s) => `${s.type === "iTXt" ? "an" : "a"} ${s.type} ${s.keyword} chunk was skipped`);
+  const named = skipped.map((s) => `${s.type === "iTXt" ? "an" : "a"} ${s.type} ${s.keyword} chunk was skipped${s.tooLong ? " for its length" : ""}`);
   if (!payloads.length) {
-    throw new ReadError("no-card", `The picture holds no card${named.length ? ` (${named.join("; ")}: a reader reads a card only from a tEXt chunk, §4.2)` : ""}.`,
+    const wrongForm = skipped.some((s) => !s.tooLong);
+    throw new ReadError("no-card", `The picture holds no card${named.length ? ` (${named.join("; ")}${wrongForm ? ": a reader reads a card only from a tEXt chunk, §4.2" : ""})` : ""}.`,
       { plainPicture: named.length === 0 });
   }
   const chosen = chosenWithNote(payloads, notes, named);
   // The chunk stays in the picture, but writing a PNG removes every card chunk (§4.2), so it is lost on export.
   for (const s of skipped) {
-    notes.push({ kind: "loss", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped: a reader reads a card only from a tEXt chunk (§4.2). It isn't kept when the card is written as PNG.` });
+    const why = s.tooLong ? `its text is longer than ${maxText} bytes` : "a reader reads a card only from a tEXt chunk (§4.2)";
+    notes.push({ kind: "loss", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped${s.tooLong ? " for its length" : ""}: ${why}. It isn't kept when the card is written as PNG.` });
   }
   return {
     container: chunks.some((c) => c.type === "acTL") ? "apng" : "png",
@@ -302,7 +309,7 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
 }
 
 export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
-  if (isPng(bytes)) return unpackPng(bytes);
+  if (isPng(bytes)) return unpackPng(bytes, options.maxPngText);
   if (isArchive(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {

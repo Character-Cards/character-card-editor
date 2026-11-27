@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { CARD_SCHEMA_ID, cardSchema, lorebookSchema } from "../src/validate/schemas.generated.ts";
 import { card, lorebook } from "../src/validate/validators.generated.ts";
@@ -85,7 +86,7 @@ describe("ajv-runtime helpers", () => {
 });
 
 // Phase 16: the v4 parts must judge as Ajv compiling the vendored schema at run time does, so editing schemas/v4
-// without regenerating (tools/vendor-specs.mjs) fails here. They are also only the parts the lift uses.
+// without regenerating (tools/gen-validators.mjs) fails here. They are also only the parts the lift uses.
 describe("v4-parts are not stale", async () => {
   const { V4_PARTS, lorebookFile } = await import("../src/validate/v4-parts.generated.ts");
   const dir = new URL("../../../schemas/v4/", import.meta.url);
@@ -109,6 +110,18 @@ describe("v4-parts are not stale", async () => {
     }
     const file = rt.getSchema(IDS.lorebook)!;
     for (const s of [...samples, book({ name: "b", entries: [entry] })]) expect(lorebookFile(s)).toBe(file(s));
+  });
+  test("the generated file is byte for byte what tools/gen-validators.mjs writes now", async () => {
+    // @ts-expect-error a plain .mjs tool, no types
+    const { generateValidators } = await import("../../../tools/gen-validators.mjs");
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const commit = /character-card-specs ([0-9a-f]+)\./.exec(readFileSync(new URL("../src/validate/v4-parts.generated.ts", import.meta.url), "utf8"))![1];
+    const out = new Map<string, string>();
+    generateValidators(root, commit, (path: string, text: string) => out.set(path, text));
+    for (const name of ["v4-parts", "validators", "schemas"]) {
+      const file = new URL(`../src/validate/${name}.generated.ts`, import.meta.url);
+      expect(out.get(fileURLToPath(file)), name).toBe(readFileSync(file, "utf8"));
+    }
   });
   test("parts judge both ways on the samples", () => {
     for (const p of ["#/$defs/LanguageTag", "#/$defs/Asset", "#/$defs/LorebookEntry", "#/$defs/CardData/properties/name"]) {

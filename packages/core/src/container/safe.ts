@@ -98,7 +98,11 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
     if (prefix < 0) throw onError();
     if (![count, cdSize, cdOffset].every(Number.isFinite)) throw onError();
     // Each entry costs an object, so the count is capped, before any record is read.
-    if (!(count <= MAX_ZIP_ENTRIES)) throw new ReadError("bad-zip", `bad ZIP: more than ${MAX_ZIP_ENTRIES} entries`);
+    // The caller's own error (a .risum is "damaged") is thrown as it is; the CHARX one gets the reference's message.
+    if (!(count <= MAX_ZIP_ENTRIES)) {
+      const err = onError();
+      throw err.code === "bad-zip" ? new ReadError("bad-zip", `bad ZIP: more than ${MAX_ZIP_ENTRIES} entries`) : err;
+    }
     let expanded = 0;
     let p = prefix + cdOffset;
     const records: Member[] = [];

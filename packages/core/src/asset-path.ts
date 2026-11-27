@@ -14,7 +14,7 @@ function unsafeForm(path: string): string | null {
   if (path.includes(":")) return "has a colon (a Windows drive or an NTFS stream)";
   if (/[<>"|?*]/.test(path)) return "has a character Windows can't put in a name (< > \" | ? *)";
   for (const seg of path.split("/")) {
-    if (seg === ""|| seg === "." || seg === "..") return "has an empty, . or .. segment";
+    if (seg === "" || seg === "." || seg === "..") return "has an empty, . or .. segment";
     if (seg.endsWith(".") || seg.endsWith(" ")) return "has a segment ending in a dot or a space";
     if (DEVICE.test(seg.split(".")[0]!.replace(/ +$/, ""))) return "has a Windows device name";
   }

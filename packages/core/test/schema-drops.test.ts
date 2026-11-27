@@ -137,6 +137,13 @@ describe("Step 3, schema: locales, one at a time", () => {
     asReference(input, [dropped("/data/creator_notes_multilingual/fr_FR", "§13.2 step 4")]);
     expect(at(extrasOn(input), "data", "localizations")).toStrictEqual({ "fr-FR": { creator_notes: "x" } });
   });
+  test("creator_notes_multilingual: fr_FR beside fr-FR (extras on) keeps fr-FR's text; fr_FR's goes to extensions.ccedit.original with a loss recorded", () => {
+    const input = v3({ creator_notes_multilingual: { fr_FR: "a", "fr-FR": "b" } });
+    const { doc, report } = liftJson(structuredClone(input));
+    expect(at(doc, "data", "localizations")).toStrictEqual({ "fr-FR": { creator_notes: "b" } });
+    expect(originalOf(at(doc, "data"))["/data/creator_notes_multilingual/fr_FR"]).toBe("a");
+    expect(report.changes.some((c) => c.kind === "loss" && c.path === "/data/localizations" && JSON.stringify(c.before) === JSON.stringify({ fr_FR: "a" }))).toBe(true);
+  });
   test("an entry's locales: a bad tag, a list that is no list, a locale that is no object", () => {
     const input = book(entry({ extensions: { localizations: { fr_FR: { content: "x" }, de: { keys: "k" }, it: { content: "ok" }, es: 5 } } }));
     const doc = asReference(input, [
