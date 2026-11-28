@@ -107,7 +107,9 @@ function comparable(doc: JsonObject): JsonObject {
       const old = pick.name;
       for (const a of icons) if (a.variant_of === "main") delete a.variant_of;
       pick.name = "main";
-      for (const a of icons) if (a !== pick && variant(a) && a.variant_of === old) a.variant_of = "main";
+      // Every icon's `variant_of` that was the old name follows, a variant's or not, the renamed icon's own too
+      // (RESULT.audit7 E5).
+      for (const a of icons) if (a.variant_of === old) a.variant_of = "main";
     };
     const oneMain = (group: JsonObject[]) => {
       const named = group.filter((a) => a.name === "main");
