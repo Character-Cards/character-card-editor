@@ -171,9 +171,11 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   from the same schemas, and their results must equal the reference's).
 - **Re-copied at `6fe9bcc`** (phase 20, after the seventh audit at `70658ea` in phase 19): the reference's toV4 now
   keeps a lorebook's own `assets` and `character_book` keys as they are (CHOICES "A lorebook's own keys",
-  `fixtures/convert/lorebook-own-keys` and `lorebook-own-keys-in-card`). ccedit already did, extras on and off: its
-  schema pass checks a book against V4's `Lorebook` only. The rest of the three commits are inflater speed-ups ccedit
-  already has, linters, property tests and Python-only changes.
+  `fixtures/convert/lorebook-own-keys` and `lorebook-own-keys-in-card`). ccedit's conversion already did, extras on
+  and off: its schema pass checks a book against V4's `Lorebook` only. The writers still check the URIs of a lorebook
+  file's own `assets` and refuse an unsafe one, as the reference's `writeJson` does (it checks `data.assets` of any
+  document), and the lift notes such a URI. The rest of the three commits are inflater speed-ups ccedit already has,
+  linters, property tests and Python-only changes.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.

@@ -665,9 +665,9 @@ design.*
     a map. `Binaries.assets` and `FolderFiles` are `ReadonlyMap`s, so long asset names cost their length (BEYOND-SPEC);
     the workspace writes backups and exports with its own zip writer, ZIP64 past 65,535 members, and refuses a backup it
     couldn't restore (over 100,000 files or 2 GiB).
-20. **Re-copy at `6fe9bcc`.** (Phase 20, no separate design or plan: nothing changed behaviour.) ccedit follows
+20. **Re-copy at `6fe9bcc`.** (Phase 20, no separate design or plan: no ccedit behaviour changed.) ccedit follows
     character-card-specs at `6fe9bcc`. Its one rule change, toV4 keeping a lorebook's own `assets` and
-    `character_book` keys, is what ccedit already did; the two new conversion fixtures (67 in all) pass with extras on
+    `character_book` keys, is what ccedit's conversion already did; the two new conversion fixtures (67 in all) pass with extras on
     and off, with no new known difference.
 
 Each phase gets its own implementation plan.
