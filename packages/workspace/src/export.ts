@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from "fflate";
+import { zipEntries, type ZipEntry } from "./zip.ts";
 import { STORED } from "./backup.ts";
 import { authoredProvenance, baseNameFor, isObject, itemFileName, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
 import { authoredForm, type CardId, type OriginalRecord } from "./types.ts";
@@ -101,6 +101,7 @@ export function exportCards(items: readonly ExportItem[], requested: number, opt
   }
   if (requested <= 1 || written.length === 0) return { files: written, failed };
   // PNG and CHARX files are compressed already: stored (level 0), JSON deflated.
-  const entries: Zippable = Object.fromEntries(written.map((f) => [f.name, f.name.endsWith(".json") ? f.bytes : [f.bytes, STORED]]));
-  return { files: [{ name: EXPORT_ZIP, bytes: zipSync(entries) }], failed };
+  // Written from a list (zipEntries): fflate's zipSync truncates the end record's 16-bit counts past 65,535 files.
+  const entries = written.map((f): ZipEntry => [f.name, f.bytes, f.name.endsWith(".json") ? undefined : STORED.level]);
+  return { files: [{ name: EXPORT_ZIP, bytes: zipEntries(entries) }], failed };
 }

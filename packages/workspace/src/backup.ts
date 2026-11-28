@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, type ZipOptions } from "fflate";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { isObject, NameMap, NameSet, ReadError, unzipMembers } from "@ccedit/core";
+import { isObject, MAX_ZIP_ENTRIES, NameMap, NameSet, ReadError, unzipMembers } from "@ccedit/core";
 import { zipEntries, type ZipEntry } from "./zip.ts";
 import { binariesFrom, binaryEntries } from "./store.ts";
 import { summarize } from "./summary.ts";
@@ -84,6 +84,11 @@ export function backupZip(cards: readonly StoredCard[], created: string): Uint8A
     }
     if (upgrade) files.set(`${dir}sidecar.json`, json(upgrade));
     for (const [key, data] of binaryEntries(binaries)) files.set(`${dir}binaries/${encodeKey(key)}`, [data, STORED]);
+  }
+  // A reader takes at most MAX_ZIP_ENTRIES members (core's unzipMembers, as readBackup reads it): a larger backup is
+  // refused here, where it is made, rather than written and found unreadable at restore.
+  if (files.size > MAX_ZIP_ENTRIES) {
+    throw new BackupError(`The backup would hold ${files.size} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`);
   }
   return zipEntries([...files].map(([path, v]): ZipEntry => (Array.isArray(v) ? [path, v[0], v[1].level] : [path, v])));
 }

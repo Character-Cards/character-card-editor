@@ -128,6 +128,12 @@ describe("Binaries.assets as a map", () => {
     expect([...unpackCard(doc, "card", { assets: old }, { container: "charx" }).keys()].filter((p) => p.startsWith("assets/")))
       .toEqual(["assets/assets/other/a.png", "assets/z.bin"]);
   });
+  it("a CHARX of more than 65,535 files is refused, not written with a truncated count (storedZip writes no ZIP64)", () => {
+    const many = new NameMap<Uint8Array>(Array.from({ length: 65_536 }, (_, i): [string, Uint8Array] => [`embeded://f/${i}.bin`, bytesOf(i)]));
+    expect(() => writeCard(doc, { assets: many }, "charx", { target: "v4" })).toThrow("too large for a ZIP archive without ZIP64");
+    const fewer = new NameMap([...many].slice(0, 65_534));
+    expect(unpack(writeCard(doc, { assets: fewer }, "charx", { target: "v4" }).bytes).binaries.assets.size).toBe(65_534);
+  }, 120_000);
   it("a key that is no string is refused, by the writers and the folder writer", () => {
     const bad = new Map<unknown, Uint8Array>([[uri, bytesOf(1)], [7, bytesOf(2)]]) as unknown as ReadonlyMap<string, Uint8Array>;
     for (const format of ["json", "charx"] as const) {

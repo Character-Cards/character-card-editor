@@ -38,13 +38,14 @@ async function best(f: () => Promise<unknown>): Promise<number> {
 
 describe("ccedit diff of long asset names", () => {
   it("compares two CHARX of 3,000 names of 16,400 characters in linear time (was 10.5 s), and finds the changed file", async () => {
-    const [s1, s2] = [charx("s1.charx", 750), charx("s2.charx", 750)];
+    const [s1, s2] = [charx("s1.charx", 375), charx("s2.charx", 375)];
     const [b1, b2] = [charx("b1.charx", 3000), charx("b2.charx", 3000, 1234)];
     const tSmall = await best(() => run(s1, s2));
     const tBig = await best(() => run(b1, b2));
-    // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
+    // A guard against a collapse only; the ratio is the check (8 times the names: quadratic is 64 times the small run,
+    // linear 8; the old plain Map measured 8.4 times at 4 times the names, so 16 here catches it with room).
     expect(tBig).toBeLessThan(15_000);
-    expect(tBig).toBeLessThan(8 * tSmall + 200);
+    expect(tBig).toBeLessThan(16 * tSmall + 200);
     const { code, out } = await run(b1, b2);
     expect(code).toBe(1);
     expect((JSON.parse(out) as { files: unknown }).files).toEqual([{ path: `assets/${longPaths(3000)[1234]!}`, change: "changed" }]);

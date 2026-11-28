@@ -5,7 +5,7 @@ import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, MAX_PNG_TEXT, pictureWithout, readCardChunks, readTextWithin, textKeyword, type PlacedChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkParsed, endRecordOffset, MAX_JSON_DEPTH, parseWithinDepth, TOO_DEEP_TEXT, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
+import { checkParsed, endRecordOffset, MAX_JSON_DEPTH, MAX_ZIP_ENTRIES, parseWithinDepth, TOO_DEEP_TEXT, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
 import { NameMap, NameSet } from "../name-map.ts";
 
 export type PayloadLocation =
@@ -275,7 +275,7 @@ function isArchive(bytes: Uint8Array): boolean {
 
 const DEFAULT_MAX_EXPANDED = 512 * 1024 * 1024;
 
-export { unzipMembers };
+export { MAX_ZIP_ENTRIES, unzipMembers };
 
 /** A CHARX's members, a path given twice keeping its first place and the last bytes (packages/CHOICES.md, "CHARX,
  * entries"); each repeat is reported in `notes`. */

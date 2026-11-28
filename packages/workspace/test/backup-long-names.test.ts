@@ -4,10 +4,10 @@
 // characters took 15.9 s.
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync, type Zippable } from "fflate";
-import { NameMap } from "@ccedit/core";
+import { MAX_ZIP_ENTRIES, NameMap, unzipMembers } from "@ccedit/core";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { backupZip, encodeKey, readBackup } from "../src/backup.ts";
+import { BackupError, backupZip, encodeKey, readBackup } from "../src/backup.ts";
 import { assetKey, referenced, releasedFiles, withAssetFiles } from "../src/asset-files.ts";
 import { zipEntries } from "../src/zip.ts";
 import { storedCard } from "./fixtures.ts";
@@ -83,5 +83,41 @@ describe("long asset URIs in the workspace", () => {
     expect(tBig).toBeLessThan(10_000);
     expect(tBig).toBeLessThan(8 * tSmall + 100);
     expect(run(3000)).toEqual({ used: 3000, all: 3000, released: 0, key: `embeded://assets/other/images/${"k".repeat(LENGTH - 35)}.png` });
+  }, 120_000);
+});
+
+// Fix round 2 (re-review R1): past 65,535 members the end record's 16-bit counts can't hold the count; zipSync wrote
+// it mod 65,536, so a backup of 70,000 binaries restored "ok" with 4,464 of them.
+describe("more members than a 16-bit count holds", () => {
+  const many = (n: number): NameMap<Uint8Array> =>
+    new NameMap(Array.from({ length: n }, (_, i): [string, Uint8Array] => [`embeded://assets/other/f${i}.bin`, Uint8Array.of(i & 255)]));
+  it("zipEntries writes 65,536 members with ZIP64's end record, and core's reader finds every one", () => {
+    const entries = Array.from({ length: 65_536 }, (_, i): [string, Uint8Array, 0] => [`m${i}`, Uint8Array.of(i & 255), 0]);
+    const zip = zipEntries(entries);
+    const members = unzipMembers(zip, 1e9);
+    expect(members.size).toBe(65_536);
+    expect(members.get("m65535")).toEqual(Uint8Array.of(255));
+    // The classic end record says 0xFFFF, and the ZIP64 one (with its locator before the end record) the true count.
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    expect(view.getUint16(zip.length - 22 + 10, true)).toBe(0xffff);
+    expect(view.getUint32(zip.length - 22 - 20, true)).toBe(0x07064b50);
+    expect(view.getBigUint64(zip.length - 22 - 20 - 56 + 32, true)).toBe(65_536n);
+    // 65,535 members stay a classic archive, as zipSync writes it.
+    const classic = zipEntries(entries.slice(0, 65_535));
+    expect(new DataView(classic.buffer).getUint16(classic.length - 22 + 10, true)).toBe(65_535);
+    expect(unzipMembers(classic, 1e9).size).toBe(65_535);
+  }, 120_000);
+  it("a backup of a card with 70,000 binaries restores every one", () => {
+    const back = readBackup(backupZip([storedCard("c1", { sha256: SHA, assets: many(70_000) })], "2026-11-28T00:00:00.000Z"));
+    const card = back.cards[0]!;
+    expect(card.ok ? card.card.binaries.assets.size : card.reason).toBe(70_000);
+  }, 120_000);
+  it("a backup past the reader's 100,000 members is refused when made, not written unreadable", () => {
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets: many(MAX_ZIP_ENTRIES) })], "2026-11-28T00:00:00.000Z"))
+      .toThrow(new BackupError(`The backup would hold ${MAX_ZIP_ENTRIES + 3} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`));
+  }, 120_000);
+  it("an export zip of more than 65,535 files is read back whole", () => {
+    const zip = zipEntries(Array.from({ length: 70_000 }, (_, i): [string, Uint8Array] => [`c${i}.json`, strToU8("{}")]));
+    expect(unzipMembers(zip, 1e9).size).toBe(70_000);
   }, 120_000);
 });
