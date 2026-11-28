@@ -4,7 +4,7 @@ import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, MAX_PNG_TEXT, pictureWithout, readCardChunks, readTextWithin, textKeyword, type PlacedChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkParsed, endRecordOffset, parseWithinDepth, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
+import { checkParsed, endRecordOffset, MAX_JSON_DEPTH, parseWithinDepth, TOO_DEEP_TEXT, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
 import { NameMap, NameSet } from "../name-map.ts";
 
 export type PayloadLocation =
@@ -63,13 +63,18 @@ function decodeUtf8(bytes: Uint8Array): { text: string; replaced: boolean } {
   }
 }
 
-/** JSON text → value, after exactly one byte order mark is removed; a value nested past the depth limit is
- * ReadError("bad-json"), and one past an item limit ReadError("too-large"), which callers pass on. */
+/** JSON text → value, after exactly one byte order mark is removed; text nested past the depth limit, measured on the
+ * text as the reference measures it (json.ts textTooDeep), is ReadError("bad-json", TOO_DEEP_TEXT). The item limits
+ * and the depth of the value are checked only on the payload that is read (chosenWithNote), as the reference's read
+ * runs them only on the card it chose. */
 function parseJsonText(text: string): unknown {
-  // The depth on the text first, as the reference measures it (json.ts textTooDeep); then the item limits and the
-  // depth of the value, in the reference's order for the form (safe.ts, checkParsed).
-  return checkParsed(parseWithinDepth(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
+  return parseWithinDepth(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 }
+
+/** A payload's `error` when its text nests too deeply: such a payload is read as one that doesn't parse, so another
+ * can be used, as the reference's detect reads it; when none can, the file is refused as too deep. */
+const TOO_DEEP_PAYLOAD = `nested deeper than ${MAX_JSON_DEPTH} levels`;
+const isTooDeep = (e: unknown): boolean => e instanceof ReadError && e.code === "bad-json" && e.message === TOO_DEEP_TEXT;
 
 /** The most bytes one card's JSON text may hold; a larger one is not parsed (character-card-specs CHOICES "Card size
  * limit"): JSON.parse of 16 MiB of `{},` took 1.2 GB. A JSON input and a CHARX card file count their UTF-8 bytes, a
@@ -99,11 +104,13 @@ function decodeChunkPayload(text: string): { json: unknown; error?: string; repl
   try {
     if (bytes) return parseJsonBytes(bytes);
   } catch (e) {
+    if (isTooDeep(e)) return { json: undefined, error: `the chunk is ${TOO_DEEP_PAYLOAD}` };
     if (e instanceof ReadError) throw e;
   }
   try {
     if (text.trimStart().startsWith("{")) return { json: parseJsonText(text) };
   } catch (e2) {
+    if (isTooDeep(e2)) return { json: undefined, error: `the chunk is ${TOO_DEEP_PAYLOAD}` };
     if (e2 instanceof ReadError) throw e2;
   }
   return { json: undefined, error: "not base64 JSON" };
@@ -112,11 +119,18 @@ function decodeChunkPayload(text: string): { json: unknown; error?: string; repl
 function choose(payloads: Payload[], skipped: readonly string[] = []): Payload {
   const chosen = payloads.find((p) => p.json !== undefined);
   if (!chosen) {
+    // None parses, and one is too deep: the file is refused as too deep, as a lone JSON file is.
+    if (payloads.some((p) => p.error?.endsWith(TOO_DEEP_PAYLOAD) === true)) throw new ReadError("bad-json", TOO_DEEP_TEXT);
     const why = [...(payloads.length ? payloads.map((p) => p.error) : ["no card data found"]), ...skipped].join("; ");
     throw new ReadError(payloads.length ? "bad-json" : "no-card", `The file holds no readable card (${why}).`);
   }
   return chosen;
 }
+
+const checkChosen = (chosen: Payload): Payload => {
+  checkParsed(chosen.json);
+  return chosen;
+};
 
 /** The chosen payload's location as the reference names its source. */
 const sourceName = (location: PayloadLocation): string =>
@@ -126,9 +140,11 @@ const sourceName = (location: PayloadLocation): string =>
 const unsafeNote = (path: string, why: string): UnpackNote => ({ kind: "info",
   message: `The asset ${JSON.stringify(path)} ${why}; it is kept, but writing the card as a CHARX will refuse it until the asset is renamed or removed.` });
 
-/** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). */
+/** The chosen payload, and the note when its text had invalid UTF-8 replaced (only the chunk or file used counts). The
+ * chosen payload alone is held to the item limits and the depth of its value (safe.ts checkParsed), in the reference's
+ * order for its form; a companion that isn't read is never counted. */
 function chosenWithNote(payloads: Payload[], notes: UnpackNote[], skipped: readonly string[] = []): Payload {
-  const chosen = choose(payloads, skipped);
+  const chosen = checkChosen(choose(payloads, skipped));
   if (chosen.replaced) notes.push(replacedNote(sourceName(chosen.location)));
   return chosen;
 }
@@ -294,6 +310,10 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
     try {
       payloads.push({ location: { kind: "charx-file", path }, ...parseJsonBytes(data) });
     } catch (e) {
+      if (isTooDeep(e)) {
+        payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is ${TOO_DEEP_PAYLOAD}` });
+        continue;
+      }
       if (e instanceof ReadError) throw e;
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
     }

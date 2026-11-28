@@ -10,6 +10,7 @@ import { refuseVoxtaName } from "../container/voxpkg.ts";
 import { assetFolder, safePath } from "../assets.ts";
 import { liftJson, type LiftOptions, type LiftResult } from "./lift.ts";
 import { embedDataAvatar } from "./agnai.ts";
+import { NameMap } from "../name-map.ts";
 
 export interface PayloadSummary {
   location: string;
@@ -72,16 +73,22 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
     extra.add({ step: "container", kind: note.kind, path: "", before: undefined, after: undefined, specRef: "§4.2", message: note.message });
   }
   const binaries: Binaries = { ...unpacked.binaries, assets: { ...unpacked.binaries.assets } };
+  /** The last number tried for each wanted URI, so that each search resumes where the one before stopped: without it,
+   * k assets whose names sanitise to one tried 2, 3, … each time, k²/2 tries (the final review's I3). Keyed on the URI's
+   * text, which the file supplies, so a NameMap (no hash of a long name by its length alone). */
+  const lastTried = new NameMap<number>();
   /** A URI no earlier asset holds: `name-2.ext`, `name-3.ext`, … when two raw names sanitise to one. */
   const unused = (uri: string): string => {
     if (!Object.hasOwn(binaries.assets, uri)) return uri;
     const slash = uri.lastIndexOf("/");
     const dot = uri.lastIndexOf(".");
     const cut = dot > slash + 1 ? dot : uri.length;
-    for (let n = 2; ; n++) {
-      const candidate = `${uri.slice(0, cut)}-${n}${uri.slice(cut)}`;
-      if (!Object.hasOwn(binaries.assets, candidate)) return candidate;
-    }
+    let n = lastTried.get(uri) ?? 1;
+    let candidate: string;
+    do candidate = `${uri.slice(0, cut)}-${++n}${uri.slice(cut)}`;
+    while (Object.hasOwn(binaries.assets, candidate));
+    lastTried.set(uri, n);
+    return candidate;
   };
   let doc = lifted.doc;
   const data = doc.data;

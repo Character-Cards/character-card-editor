@@ -6,6 +6,7 @@ import { isPng, readPng } from "./png.ts";
 import type { ItemRef } from "./unpack.ts";
 import { checkDepth, parseWithinDepth } from "./safe.ts";
 import { NameMap, NameSet } from "../name-map.ts";
+import { setVoxtaContext, voxtaContext } from "./voxta-context.ts";
 
 /** Voxta's packages (phase 7 §2.2, §5): a zip of Characters/<id>/character.json, Books/<id>/book.json (or
  * MemoryBooks/<id>/book.json), Scenarios/<id>/scenario.json, Collections/<id>/collection.json and an optional root
@@ -95,22 +96,8 @@ class Uris {
   }
 }
 
-/** What the container hands the Voxta lift steps beside an item's JSON (phase 7 §5): the package, the linked books
- * (with their ids), the scenarios and collections, the card's asset list and the asset names that had to change.
- * It is kept in a WeakMap keyed by the JSON object, never in the JSON, so no file can supply it. A caller that lifts
- * a package member's JSON with `liftJson` directly (not through `voxtaItems`, or on a copy of what it returned) gets
- * no context: the member is then read as a bare character.json or book.json. */
-const contexts = new WeakMap<JsonObject, JsonObject>();
-
-/** The container's data for an item's JSON (empty for a bare character.json or book.json). */
-export function voxtaContext(json: JsonObject): JsonObject {
-  return contexts.get(json) ?? {};
-}
-
-/** Attaches container data to a JSON object (what `voxtaItems` does for its items; for tests and tools). */
-export function setVoxtaContext(json: JsonObject, context: JsonObject): void {
-  contexts.set(json, context);
-}
+// The context an item's JSON carries beside it (voxta-context.ts).
+export { setVoxtaContext, voxtaContext };
 
 interface Holder {
   extra: JsonObject;
@@ -259,7 +246,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
     if (holder.uris.renamed.length) holder.extra.renamed = holder.uris.renamed;
     const copy: JsonObject = {};
     for (const [k, v] of Object.entries(json)) own(copy, k, v);
-    contexts.set(copy, holder.extra);
+    setVoxtaContext(copy, holder.extra);
     return { ...rest, json: copy };
   });
 }

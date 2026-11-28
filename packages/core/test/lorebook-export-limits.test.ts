@@ -33,8 +33,9 @@ describe("the standalone lorebook export's entry limit", () => {
 });
 
 describe("the standalone lorebook export counts its changes", () => {
-  // Each translation's fingerprint is one change at a pointer of its tag: 1,000 tags of 20,000 characters are 20 million
-  // characters of change paths, past the 16 million the budget allows.
+  // Each translation's fingerprint is one change at a pointer of its tag: 1,700 tags of 20,000 characters are 34 million
+  // characters of change paths, past the 32 million the change counter allows (twice the spec budget's 16 million);
+  // 1,500 of them, 30 million, are within it.
   const translations = (n: number, length: number): JsonObject => {
     const out: JsonObject = {};
     for (let i = 0; i < n; i++) out[`${String(i).padStart(6, "0")}${"x".repeat(length - 6)}`] = { content: "t", base_hash: "h" };
@@ -43,7 +44,8 @@ describe("the standalone lorebook export counts its changes", () => {
   const withTranslations = (n: number, length: number): JsonObject => book([{ ...entry(0), localizations: translations(n, length) }]);
   test("past the budget it is refused with the reference's text, extras on and off", () => {
     for (const extras of [true, false]) {
-      expect(refusal(() => v4AsV3(withTranslations(1000, 20_000), "lorebook", { extras }))).toBe(`too-large: The lorebook can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+      expect(refusal(() => v4AsV3(withTranslations(1700, 20_000), "lorebook", { extras }))).toBe(`too-large: The lorebook can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+      expect(refusal(() => v4AsV3(withTranslations(1500, 20_000), "lorebook", { extras }))).toBe("none");
     }
   });
   test("within it, extras on and off give the same changes", () => {

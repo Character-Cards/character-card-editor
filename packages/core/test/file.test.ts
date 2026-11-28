@@ -106,6 +106,36 @@ describe("liftFile", () => {
       ["/data/assets/2/uri", "embeded://assets/emotion/images/a_b-3.png"],
     ]);
   });
+  test("a suffix resumes past the names an asset holds literally", () => {
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: ["x y.png", "x_y-2.png", "x?y.png", "x!y.png"].map((n, i) => ({ type: "emotion", uri: `__asset:${n}`, name: `${i}`, ext: "png" })) })),
+      ...["x y.png", "x_y-2.png", "x?y.png", "x!y.png"].map((n) => textChunk(`chara-ext-asset_:${n}`, btoa(n))),
+    ]);
+    const lifted = liftFile(png, "c.png");
+    const uris = ((lifted.doc.data as JsonObject).assets as JsonObject[]).map((a) => a.uri);
+    expect(uris).toEqual(["x_y.png", "x_y-2.png", "x_y-3.png", "x_y-4.png"].map((n) => `embeded://assets/emotion/images/${n}`));
+  });
+  test("20,000 PNG assets whose names sanitise to one get their suffixes in under 2 s (linear, final review I3)", { timeout: 60_000 }, () => {
+    const unsafe = `!@$^&*()+=,;~[]{}<>|'?%#"`;
+    const names: string[] = [];
+    for (let i = 0; names.length < 20_000; i++) {
+      let s = "";
+      for (let n = i, k = 0; k < 4; k++, n = Math.floor(n / unsafe.length)) s += unsafe[n % unsafe.length];
+      names.push(`a${s}.png`);
+    }
+    const png = makePng([
+      cardChunk("ccv3", v3({ assets: names.map((n, i) => ({ type: "emotion", uri: `__asset:${n}`, name: `n${i}`, ext: "png" })) })),
+      ...names.map((n) => textChunk(`chara-ext-asset_:${n}`, "UA==")),
+    ]);
+    const start = performance.now();
+    const lifted = liftFile(png, "c.png", { extras: false });
+    const ms = performance.now() - start;
+    const uris = ((lifted.doc.data as JsonObject).assets as JsonObject[]).map((a) => a.uri);
+    expect(new Set(uris).size).toBe(20_000);
+    expect(uris[0]).toBe("embeded://assets/emotion/images/a____.png");
+    expect(uris[19_999]).toBe("embeded://assets/emotion/images/a____-20000.png");
+    expect(ms).toBeLessThan(2000);
+  });
   test("what the picture holds but the lift can't carry is recorded", () => {
     const card = cardChunk("ccv3", v3({}));
     const png = makePng([

@@ -118,7 +118,8 @@ class Down {
     this.mode = mode;
     this.extras = extras;
     // A standalone lorebook has no spec losses to pair its changes with, and a translation may give each entry any
-    // number: there the changes are counted, under the same limits. Its path is the same extras on or off.
+    // number: there the changes are counted, under the change counter's limits (recorder.ts MAX_CHANGES). Its path is
+    // the same extras on or off.
     this.rec = new Recorder({ budget: true, countChanges: kind === "lorebook" });
   }
 

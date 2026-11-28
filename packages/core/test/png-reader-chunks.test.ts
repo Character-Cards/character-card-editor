@@ -34,6 +34,51 @@ describe("readCardChunks keeps the card and asset chunks only", () => {
   });
 });
 
+/** A PNG of makePng()'s picture with each chunk repeated `count` times before IEND, built by copying the chunk's
+ * encoded bytes (its checksum computed once), so a million chunks cost one pass. */
+function repeated(...runs: [PngChunk, number][]): Uint8Array {
+  const base = makePng();
+  const head = base.subarray(0, base.length - 12);
+  const end = base.subarray(base.length - 12);
+  const encoded = runs.map(([c, n]) => [writeChunks([c]).subarray(8), n] as const);
+  const size = head.length + encoded.reduce((s, [b, n]) => s + b.length * n, 0) + end.length;
+  const out = new Uint8Array(size);
+  out.set(head, 0);
+  let at = head.length;
+  for (const [b, n] of encoded) {
+    for (let i = 0; i < n; i++, at += b.length) out.set(b, at);
+  }
+  out.set(end, at);
+  return out;
+}
+const cardRun = (type = "zTXt"): PngChunk => chunk(type, [...kw("ccv4"), 0, 0]);
+const assetRun = (): PngChunk => textChunk("chara-ext-asset_:a", "");
+const count = (png: Uint8Array) => {
+  const read = readCardChunks(png);
+  const kinds = { card: 0, asset: 0 };
+  for (const c of read.chunks) {
+    const k = readText(c)?.keyword ?? "ccv4";
+    if (k.startsWith("chara-ext-asset_")) kinds.asset++;
+    else kinds.card++;
+  }
+  return kinds;
+};
+
+describe("readCardChunks's caps, counted apart (final fix wave, review-t5 4)", () => {
+  test("1,000,000 card chunks and 100,000 asset chunks are read", { timeout: 120_000 }, () => {
+    expect(count(repeated([cardRun(), 1_000_000], [assetRun(), 100_000]))).toEqual({ card: 1_000_000, asset: 100_000 });
+  });
+  test("1,000,001 card chunks are refused with the reference's text", { timeout: 120_000 }, () => {
+    expect(() => readCardChunks(repeated([cardRun(), 1_000_001]))).toThrow("bad PNG: more than 1000000 card chunks");
+  });
+  test("100,001 asset chunks are refused with the reference's text, though the card chunks are far fewer than theirs", { timeout: 60_000 }, () => {
+    expect(() => readCardChunks(repeated([cardRun("tEXt"), 10], [assetRun(), 100_001]))).toThrow("bad PNG: more than 100000 asset chunks");
+  });
+  test("card chunks don't count toward the asset cap: 100,001 card chunks with 100,000 asset chunks are read", { timeout: 60_000 }, () => {
+    expect(count(repeated([cardRun(), 100_001], [assetRun(), 100_000]))).toEqual({ card: 100_001, asset: 100_000 });
+  });
+});
+
 describe("unpack gives the same picture as before", () => {
   const cases: [string, Uint8Array][] = [];
   const mixed = makePng([

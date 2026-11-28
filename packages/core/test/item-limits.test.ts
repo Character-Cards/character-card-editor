@@ -6,7 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { appendixD, liftFile, liftJson, ReadError, Recorder, type Json, type JsonObject } from "../src/index.ts";
 import { MAX_ASSETS, MAX_LOREBOOK_ENTRIES, TOO_MANY_ASSETS, TOO_MANY_ENTRIES } from "../src/container/safe.ts";
-import { MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES } from "../src/recorder.ts";
+import { MAX_CHANGES, MAX_CHANGE_PATH_CHARS, MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES } from "../src/recorder.ts";
 import { apps, read, toV3, toV4 } from "./helpers/reference.ts";
 import { fnv1a, fnvCollisions } from "./helpers/fnv-collisions.ts";
 
@@ -147,7 +147,22 @@ describe("Loss reports: the budget", () => {
   test("World Info past the budget is refused with the reference's text", () => {
     const wi = { entries: {}, ["k".repeat(MAX_LOSS_POINTER_CHARS)]: 1 };
     expect(apps.readWorldInfo(wi).error).toBe(REF_LOSSES);
-    expect(refusal(() => liftJson(wi)).message).toBe(REF_LOSSES);
+    // The reference's losses are counted under the spec budget, extras on or off; the change counter's limits are
+    // twice that, so it was the change counter that refused this before (the final fix wave).
+    for (const extras of [false, true]) expect(refusal(() => liftJson(wi, { extras })).message).toBe(REF_LOSSES);
+  });
+  test("an Agnai character past the budget is refused with the reference's text, extras on or off", () => {
+    const agnai = { kind: "character", name: "n", persona: {}, greeting: "", scenario: "", sampleChat: "", ["k".repeat(MAX_LOSS_POINTER_CHARS)]: 1 };
+    expect(apps.readAgnai(agnai).error).toBe(REF_LOSSES);
+    for (const extras of [false, true]) expect(refusal(() => liftJson(agnai, { extras })).message).toBe(REF_LOSSES);
+    // Inside its book, at the reference's pointer (/characterBook/entries/0/<key>): 16,000,000 characters with it.
+    const key = "k".repeat(MAX_LOSS_POINTER_CHARS - "/characterBook/entries/0/".length + 1);
+    const booked = { kind: "character", name: "n", persona: {}, greeting: "", scenario: "", sampleChat: "", characterBook: { kind: "memory", name: "b", entries: [{ [key]: 1 }] } };
+    expect(apps.readAgnai(booked).error).toBe(REF_LOSSES);
+    for (const extras of [false, true]) expect(refusal(() => liftJson(booked, { extras })).message).toBe(REF_LOSSES);
+    const fits = { ...booked, characterBook: { kind: "memory", name: "b", entries: [{ [key.slice(1)]: 1 }] } };
+    expect(apps.readAgnai(fits).error).toBeUndefined();
+    for (const extras of [false, true]) expect(() => liftJson(fits, { extras })).not.toThrow();
   });
   test("the recorder refuses on the add that passes the budget, counting each loss once", () => {
     const rec = new Recorder({ budget: true });
@@ -158,16 +173,24 @@ describe("Loss reports: the budget", () => {
     big.specLoss("/0", "dropped", "§2.3");
     expect(() => big.specLoss("/x", "dropped", "§2.3")).toThrow(REF_LOSSES);
   });
-  test("with extras on, the repair notes have a count of their own, under the same limits", { timeout: 30_000 }, () => {
+  test("with extras on, the repair notes have a count of their own, under twice the spec budget's limits", { timeout: 60_000 }, () => {
+    expect([MAX_CHANGES, MAX_CHANGE_PATH_CHARS]).toStrictEqual([2_000_000, 32_000_000]);
     const note = (i: number) => ({ step: "lossless", kind: "mechanical" as const, path: `/${i}`, before: 0, after: 1, specRef: "§2.3", message: "m" });
     const on = new Recorder({ budget: true, countChanges: true });
-    // A value reported both ways counts once in each: 1,000,000 of each is within the budget.
+    // A value reported both ways counts once in each: 1,000,000 losses and 2,000,000 changes are within the budget.
     for (let i = 0; i < MAX_LOSSES; i++) {
       on.specLoss(`/${i}`, "dropped", "§2.3");
       on.add(note(i));
     }
-    expect(() => on.add(note(-1))).toThrow(REF_LOSSES);
     expect(() => on.specLoss("/x", "dropped", "§2.3")).toThrow(REF_LOSSES);
+    for (let i = MAX_LOSSES; i < MAX_CHANGES; i++) on.add(note(i));
+    expect(() => on.add(note(-1))).toThrow(REF_LOSSES);
+    // The characters: 32,000,000 of change paths are within it, one more is not.
+    const chars = new Recorder({ budget: true, countChanges: true });
+    const long = "/" + "x".repeat(MAX_LOSS_POINTER_CHARS - 1);
+    chars.add({ ...note(0), path: long });
+    chars.add({ ...note(0), path: long });
+    expect(() => chars.add({ ...note(0), path: "/" })).toThrow(REF_LOSSES);
     // Extras off, only the spec losses count, as the reference's report.
     const off = new Recorder({ budget: true });
     for (let i = 0; i <= MAX_LOSSES; i++) off.add(note(i));
@@ -182,6 +205,17 @@ describe("Loss reports: the budget", () => {
     const on = liftJson(input);
     expect(on.report.specLosses).toHaveLength(600_000);
     expect(on.report.changes.length).toBeGreaterThan(600_000);
+  });
+  test("at the budget's edge: a V2 card with 999,999 extra keys is accepted with extras on and off", { timeout: 180_000 }, () => {
+    // Each key is a spec loss and a change; the label and the "V2 read as V3" note pair with none, so the changes pass
+    // 1,000,000 (the final review's I1 probe).
+    const input: JsonObject = v2({});
+    for (let i = 0; i < 999_999; i++) input[`k${i.toString(36)}`] = 0;
+    expect(toV4(input).error).toBeUndefined();
+    expect(liftJson(input, { extras: false }).report.specLosses).toHaveLength(999_999);
+    const on = liftJson(input);
+    expect(on.report.specLosses).toHaveLength(999_999);
+    expect(on.report.changes.length).toBeGreaterThan(MAX_LOSSES);
   });
   test("pointers of one long length cost no more than their characters: nothing is keyed on their text", () => {
     // V8 hashes a string past 16,383 characters by its length alone, so a Map or Set keyed on such pointers of one

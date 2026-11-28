@@ -51,13 +51,18 @@ export const isWorldInfo = (json: JsonObject): boolean => (json.spec === undefin
 const STEP = "world-info";
 const REF = (n: number) => `references/app-readers.md, ST-WI step ${n}`;
 
-/** One World Info entry (ST-WI steps 5–16). `at` is the entry's V4 pointer. */
-function entry(e: JsonObject, at: string, rec: Recorder): JsonObject {
+/** One of the reference's losses, at its pointer into the World Info file, counted under the loss budget as the
+ * reference's app reader counts it (the report of an app's file lists no spec losses, so it only counts). */
+const refLoss = (rec: Recorder, at: string, n: number) => rec.specLoss(at, "dropped", `ST-WI step ${n}`);
+
+/** One World Info entry (ST-WI steps 5–16). `at` is the entry's V4 pointer, `src` its pointer in the file. */
+function entry(e: JsonObject, at: string, src: string, rec: Recorder): JsonObject {
   // The entry's own extensions come first (step 15), with a foreign extensions.ccedit tidied before any value is kept.
   const ownExt = isObject(e.extensions) ? clone(e.extensions) : {};
   const out: JsonObject = tidyHolder({ extensions: ownExt }, at, "", rec, false, false);
   /** A dropped value: kept under its pointer in the entry, and reported. */
   const drop = (n: number, sub: string, v: Json, what: string) => {
+    refLoss(rec, `${src}${sub}`, n);
     keepOriginal(out, sub, clone(v));
     rec.add({ step: STEP, kind: "loss", path: `${at}${pointer("extensions", "ccedit", "original", sub)}`, before: v, after: undefined, specRef: REF(n),
       message: `This World Info entry's ${what} is left out of the lorebook, as SillyTavern's conversion does; it is kept in extensions.ccedit.original.` });
@@ -138,6 +143,7 @@ export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string
     if (k === "entries" || !present(v)) continue;
     keepOriginal(book, pointer(k), clone(v));
     if (k === "originalData") continue;
+    refLoss(rec, pointer(k), 2);
     rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer(k)), before: v, after: undefined, specRef: REF(2),
       message: `The World Info file's ${k} is not part of a SillyTavern lorebook; it is kept in extensions.ccedit.original.` });
   }
@@ -146,12 +152,13 @@ export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string
   for (const [key, e] of Object.entries(json.entries as JsonObject)) {
     if (e === null) continue;
     if (!isObject(e)) {
+      refLoss(rec, pointer("entries", key), 4);
       keepOriginal(book, pointer("entries", key), clone(e));
       rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer("entries", key)), before: e, after: undefined, specRef: REF(4),
         message: `World Info entry ${JSON.stringify(key)} isn't an object and is left out; it is kept in extensions.ccedit.original.` });
       continue;
     }
-    entries.push(entry(e, `/data/entries/${entries.length}`, rec));
+    entries.push(entry(e, `/data/entries/${entries.length}`, pointer("entries", key), rec));
   }
   book.entries = entries;
   return { spec: "lorebook_v3", data: book };

@@ -43,10 +43,13 @@ const DATA_URI = /^data:([^;,]*)((?:;[^;,]*)*);base64,(.*)$/is;
 const present = (v: Json | undefined): v is Json => v !== undefined && v !== null;
 const REF = (n: number) => `references/app-readers.md, AGNAI step ${n}`;
 
-/** Drops values from one holder (the card's data, a book or an entry, at V4 pointer `at`): each kept in its
- * extensions.ccedit.original under `key`, and reported there. */
-function dropper(holder: JsonObject, at: string, rec: Recorder, step: string, what: string) {
+/** Drops values from one holder (the card's data, a book or an entry, at V4 pointer `at` and at `src` in the Agnai
+ * file): each kept in its extensions.ccedit.original under `key`, and reported there. Each is also one of the
+ * reference's losses, at its pointer into the file, counted under the loss budget as the reference's app reader counts
+ * it (the report of an app's file lists no spec losses, so it only counts). */
+function dropper(holder: JsonObject, at: string, src: string, rec: Recorder, step: string, what: string) {
   return (n: number, key: string, v: Json, why: string) => {
+    rec.specLoss(`${src}${key}`, "dropped", `AGNAI step ${n}`);
     keepOriginal(holder, key, clone(v));
     rec.add({ step, kind: "loss", path: `${at}${pointer("extensions", "ccedit", "original", key)}`, before: v, after: undefined, specRef: REF(n),
       message: `${what} ${why} is left out, as Agnai's export does; it is kept in extensions.ccedit.original.` });
@@ -80,7 +83,8 @@ export function personaText(name: string, persona: Json | undefined): string {
 /** AGNAI step 7: a memory book as nativeToCharacterBook writes it. `at` is the book's V4 pointer. */
 function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string, extras: boolean): JsonObject {
   const holder: JsonObject = tidyHolder({ extensions: isObject(m.extensions) ? clone(m.extensions) : {} }, at, "", rec, false, false);
-  const drop = dropper(holder, at, rec, step, "The memory book's");
+  const src = "/characterBook";
+  const drop = dropper(holder, at, src, rec, step, "The memory book's");
   const book: JsonObject = {};
   const typed = (field: string, type: "string" | "number" | "boolean", to: string) => {
     const v = m[field];
@@ -94,7 +98,7 @@ function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string, extr
     m.entries.forEach((e, i) => {
       if (e === null) return;
       if (!isObject(e)) drop(8, pointer("entries", i), e, `entry ${i} (not an object)`);
-      else entries.push(memoryEntry(e, rec, `${at}/entries/${entries.length}`, step, extras));
+      else entries.push(memoryEntry(e, rec, `${at}/entries/${entries.length}`, `${src}/entries/${i}`, step, extras));
     });
     book.entries = entries;
   } else {
@@ -115,9 +119,9 @@ function memoryBook(m: JsonObject, rec: Recorder, at: string, step: string, extr
 }
 
 /** AGNAI step 8: one memory entry as nativeToMemoryEntry writes it. `at` is the entry's V4 pointer. */
-function memoryEntry(I: JsonObject, rec: Recorder, at: string, step: string, extras: boolean): JsonObject {
+function memoryEntry(I: JsonObject, rec: Recorder, at: string, src: string, step: string, extras: boolean): JsonObject {
   const e: JsonObject = { extensions: {} };
-  const drop = dropper(e, at, rec, step, "This memory entry's");
+  const drop = dropper(e, at, src, rec, step, "This memory entry's");
   const strings = (field: string): string[] | undefined => {
     const v = I[field];
     if (!Array.isArray(v)) {
@@ -207,7 +211,7 @@ export function agnaiCharacterAsV3(c: JsonObject, rec: Recorder, extras = true):
   const data: JsonObject = tidyHolder({ extensions: isObject(c.extensions) ? clone(c.extensions) : {} }, "/data", "", rec, false, false);
   const ext = data.extensions as JsonObject;
   // The card's original map is keyed by pointers into the Agnai file.
-  const drop = dropper(data, "/data", rec, step, "The character's");
+  const drop = dropper(data, "/data", "", rec, step, "The character's");
   const str = (field: string, n: number): string => {
     const v = c[field];
     if (typeof v === "string") return v;

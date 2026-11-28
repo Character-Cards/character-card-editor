@@ -4,6 +4,8 @@ import type { SourceForm } from "../model.ts";
 import { inflateAtMost, InflateError } from "./inflate.ts";
 import { MAX_DEPTH, textTooDeep, tooDeep } from "../json.ts";
 import { NameMap, type NameSet } from "../name-map.ts";
+import type { JsonObject } from "../json.ts";
+import { voxtaContext } from "./voxta-context.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
 export const MAX_JSON_DEPTH = MAX_DEPTH;
@@ -48,6 +50,7 @@ export function checkEntryCount(count: number): void {
 }
 
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const listOf = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 const longer = (v: unknown, max: number): boolean => Array.isArray(v) && v.length > max;
 
 /** The item-limit error of a card's data (its lorebook, then its assets), or null. */
@@ -89,8 +92,36 @@ function itemsOf(json: Record<string, unknown>, form: SourceForm | undefined): s
       const book = json.characterBook;
       return isPlain(book) && longer(book.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
     }
+    // Beyond the reference, which reads none of these: each other import is held to the entry limit wherever it carries
+    // entries, as World Info is, before the first step builds anything for an entry.
+    case "risu-lorebook":
+      return longer(json.data, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    case "risu-module": {
+      const module = isPlain(json.module) ? json.module : json;
+      return longer(module.lorebook, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    }
+    case "voxta-book":
+      return longer(json.Items, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    case "voxta-character": {
+      // The books the package links are merged into the character's one book (lift/voxta.ts linkedBook).
+      let total = 0;
+      for (const book of listOf(voxtaContext(json as JsonObject).books)) if (isPlain(book) && Array.isArray(book.Items)) total += book.Items.length;
+      return total > MAX_LOREBOOK_ENTRIES ? TOO_MANY_ENTRIES : null;
+    }
+    case "aicc-card": {
+      // An embedded V2 or V3 original is lifted as itself (lift/aicc.ts); AICC's own worldbook is read beside it.
+      const from = json.imported_from;
+      const original = isPlain(from) ? from.original : undefined;
+      if (isPlain(original)) {
+        const own = formOf(original);
+        const many = own === "v2" || own === "v2-labelled+3.1" || own === "v3" || own === "v3+3.1" ? cardItems(original.data) : null;
+        if (many !== null) return many;
+      }
+      const world = isPlain(data) ? data.world : undefined;
+      return isPlain(world) && longer(world.worldbook_entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    }
     // A V1 card without data has no list to count (toV4 reads its other keys as dropped); a V4 card or lorebook is read
-    // as it is, as toV4 returns one.
+    // as it is, as toV4 returns one. An Agnai text-generation card carries no entries.
     default:
       return null;
   }

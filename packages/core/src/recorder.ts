@@ -9,13 +9,18 @@ export const MAX_LOSSES = 1_000_000;
 export const MAX_LOSS_POINTER_CHARS = 16_000_000;
 /** The reference's refusal text. */
 export const TOO_MANY_LOSSES = `more than ${MAX_LOSSES} losses, or more than ${MAX_LOSS_POINTER_CHARS} characters of loss pointers`;
+/** The change counter's limits (ccedit's extras: the repair notes), twice the spec budget's: every change pairs with a
+ * spec loss or is one of a bounded few, so a card extras off accepts is accepted with extras on, and only an input with
+ * more than 2,000,000 repair-only changes is refused. Past them the refusal has the reference's text, TOO_MANY_LOSSES. */
+export const MAX_CHANGES = 2 * MAX_LOSSES;
+export const MAX_CHANGE_PATH_CHARS = 2 * MAX_LOSS_POINTER_CHARS;
 
 export interface RecorderOptions {
   /** Hold the record to the loss budget: past it, `specLoss` (and with `countChanges`, `add`) throws
    * ReadError("too-large", TOO_MANY_LOSSES). Each spec loss counts once, and its pointer's length. */
   budget?: boolean;
   /** With the budget, each change counts too, and its path's length (ccedit's extras: the repair notes), against a
-   * count of its own under the same limits. */
+   * count of its own under MAX_CHANGES and MAX_CHANGE_PATH_CHARS. */
   countChanges?: boolean;
 }
 
@@ -89,8 +94,9 @@ export class Recorder {
   readonly #runs: SpecLoss[][] = [];
   readonly #budget: boolean;
   readonly #countChanges: boolean;
-  // The spec losses and the changes (the repair notes) each have their own count, under the same two limits: a value
-  // reported as both counts once in each, so extras on never refuses what extras off accepts for that reason.
+  // The spec losses and the changes (the repair notes) each have their own count, the changes under twice the losses'
+  // limits: a value reported as both counts once in each, and each change pairs with a loss or is one of a bounded
+  // few, so extras on never refuses what extras off accepts.
   #count = 0;
   #chars = 0;
   #changeCount = 0;
@@ -111,7 +117,7 @@ export class Recorder {
 
   /** Counts one change of `chars` path characters against the changes' own budget; throws past it. */
   #spendChange(chars: number): void {
-    if (this.#changeCount + 1 > MAX_LOSSES || this.#changeChars + chars > MAX_LOSS_POINTER_CHARS) throw new ReadError("too-large", TOO_MANY_LOSSES);
+    if (this.#changeCount + 1 > MAX_CHANGES || this.#changeChars + chars > MAX_CHANGE_PATH_CHARS) throw new ReadError("too-large", TOO_MANY_LOSSES);
     this.#changeCount++;
     this.#changeChars += chars;
   }
