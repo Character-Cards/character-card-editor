@@ -214,8 +214,10 @@ converter version), unless you pass `--no-provenance`.
   file and as a folder. Text for non-finite numbers that would pass 1,000,000 characters in all is refused, validation
   error text is capped at 1,000,000 characters (the rest is counted in a note), and writing an asset that isn't bytes
   is refused ("an asset is {path, bytes}"). Converting, importing and exporting refuse a card or lorebook with more
-  than 50,000 lorebook entries or more than 50,000 assets, and an input whose report would pass the loss budget
-  (1,000,000 losses, or 16,000,000 characters of loss pointers). A CHARX whose deflate data is damaged is refused as
+  than 50,000 lorebook entries or more than 50,000 assets (a V4 card or lorebook that is read is read as it is, as
+  the reference reads it; the V3 export counts it), and an input whose report would pass the loss budget (1,000,000
+  losses, or 16,000,000 characters of loss pointers; with extras on, 2,000,000 changes or 32,000,000 characters of
+  change paths). A CHARX whose deflate data is damaged is refused as
   zlib refuses it. A PNG with more than 1,000,000 card chunks or more than 100,000 asset chunks is refused, and a
   picture given to the PNG writer must start with a 13-byte IHDR chunk and hold at most 1,000,000 chunks. Asset paths
   also refuse the 8.3 names of the card files (`card~1.jso` and the like), and an `embeded://` path refuses `#`. A

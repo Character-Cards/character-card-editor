@@ -654,7 +654,8 @@ design.*
     converters, imports and the V3 export refuse more than 50,000 lorebook entries or assets and hold losses to a
     budget; the V3 export writes one `main` icon; the 8.3 card file names and `#` in `embeded://` paths are refused;
     JSON depth is measured on the text; the depth, clone and equality walks keep one frame per level, and names from a
-    file are kept in name maps, so nothing is quadratic in a name's length. fflate is only the core's tests'.
+    file are kept in name maps, so a name costs its length, except in `Binaries.assets`, a known limit (BEYOND-SPEC).
+    The core uses fflate only in its tests; the workspace, and so the web app, still uses it to write zips.
 
 Each phase gets its own implementation plan.
 

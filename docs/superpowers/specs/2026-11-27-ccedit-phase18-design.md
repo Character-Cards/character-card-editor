@@ -40,7 +40,7 @@ size, in time or memory.
      non-finite checks and before anything is built per item.
    - Loss budget: more than 1,000,000 losses or 16,000,000 characters of loss pointers refuses the input, with the
      reference's message, everywhere ccedit converts or imports (World Info, Agnai included). With extras on, repair
-     notes count toward the same budget.
+     notes are counted under their own limits, twice the spec budget's (§6 ruling 2).
 3. **V3 export (CHOICES "V3 export, main names").** Exactly one `main` icon; extra backgrounds named `main` become
    `main2`, `main3`, … reported changed, skipping names a `variant_of` uses; a `variant_of: "main"` that named no asset
    is dropped (also in toV3). The export checks the card before its URIs, and the CHARX writer the asset paths before
@@ -77,21 +77,50 @@ updated; main spec §13 phase 18 item; this design gets §6 "Plan rulings".
 
 ## 6. Plan rulings
 
-1. A `variant_of: "main"` that names no asset is dropped by Task 2 in the lift (toV3) and by Task 3 in the V3 export; §2.2 and §2.3 name both.
-2. With extras on, repair notes have their own count under the loss budget's two limits, apart from the spec losses, so extras on never refuses what extras off accepts.
-3. World Info and Agnai characters are checked for depth before the item limits, as the reference's app readers check them; the converters count the items first.
-4. A bare V2 lorebook (and an Agnai memory book) is held to 50,000 entries, as a World Info import is; the reference converts neither.
+1. A `variant_of: "main"` that names no asset is dropped by Task 2 in the lift (toV3) and by Task 3 in the V3 export;
+   §2.2 and §2.3 name both.
+2. With extras on, the changes (the repair notes) have their own count, apart from the spec losses, under twice the spec
+   budget's limits: 2,000,000 changes and 32,000,000 characters of change paths. The spec losses keep the reference's
+   limits and message, and the change counter uses the same message. Every change pairs with a spec loss or is one of a
+   bounded few, so a card extras off accepts is accepted with extras on; only an input with more than 2,000,000
+   repair-only changes is refused. The same limits hold wherever changes are counted (the standalone lorebook export). A
+   World Info file's and an Agnai character's dropped values count as the reference's losses, at their pointers into the
+   file, extras on or off (final fix wave; it replaces the earlier "under the same two limits").
+3. World Info and Agnai characters are checked for depth before the item limits, as the reference's app readers check
+   them; the converters count the items first.
+4. A bare V2 lorebook (and an Agnai memory book) is held to 50,000 entries, as a World Info import is; the reference
+   converts neither.
 5. The remaining maps keyed on file-supplied text (`original`, `placeAssetInfo`, the V3 assets used) moved to Task 4.
 6. The V3 export's item limits and loss budget moved to Task 3, which throws `WriteError` for them.
-7. The card export does not count its changes toward the budget, since each change pairs with a counted spec loss or is bounded by the item limits; the standalone lorebook export, where nothing pairs them, counts its changes (Task 5).
-8. The folder writer holds only the binaries a card URI names to the `embeded://` rule; orphan binaries keep the asset-path rule, so the folder never refuses what the CHARX writer writes.
+7. The card export does not count its changes toward the budget, since each change pairs with a counted spec loss or is
+   bounded by the item limits; the standalone lorebook export, where nothing pairs them, counts its changes (Task 5).
+8. The folder writer holds only the binaries a card URI names to the `embeded://` rule; orphan binaries keep the
+   asset-path rule, so the folder never refuses what the CHARX writer writes.
 9. JSON depth measured on the text (§2.4) moved from Task 3 to Task 5.
-10. For JSON text, the depth is measured on the text before anything else, as the reference's read does (it finds no card), so a too-deep card past an item limit is refused as too deep; the items-first order holds for a value given in code (Task 5; a Task 2 test updated).
-11. A PNG reader keeps no object for a chunk that is no card or asset chunk (`readCardChunks`, the picture copied from the file's bytes); `readPng` and `readChunks` still return every chunk for the CLI's picture and the writers.
+10. For JSON text, the depth is measured on the text before anything else, as the reference's read does (it finds no
+    card), so a too-deep card past an item limit is refused as too deep; the items-first order holds for a value given
+    in code (Task 5; a Task 2 test updated).
+11. A PNG reader keeps no object for a chunk that is no card or asset chunk (`readCardChunks`, the picture copied from
+    the file's bytes); `readPng` and `readChunks` still return every chunk for the CLI's picture and the writers.
 12. A directory entry's declared size doesn't count toward the archive's expansion limit, as in the reference.
-13. fflate is a dev dependency of the core: the CLI bundle holds only @noble/hashes and the ported decoder, and its notice names only them.
-14. `Binaries.assets` stays a plain object keyed on URIs, slow on very long names (3,000 of 16,400 characters read in 6.5 s); changing it changes a public type, so it is a phase 19 candidate.
-15. The CHARX/PNG writer's `bad-png` refusal wraps a damaged picture's `bad-crc`; consumers read the message only, so it stays.
-16. User decision, "once per path is fine": a folder clash may be reported from both ends, once per path, confirming phase 17 ruling 2; it holds for later folder writer changes.
-17. User decision: the seventh audit (character-card-specs `70658ea`) goes to phase 19, after phase 18 merges.
-18. User decision, "merge on green": after a clean final review and a passing release check, phase 18 is fast-forwarded without asking.
+13. fflate is a dev dependency of the core: the CLI bundle holds only @noble/hashes and the ported decoder, and its
+    notice names only them.
+14. `Binaries.assets` stays a plain object keyed on URIs, slow on very long names (3,000 of 16,400 characters read in
+    6.5 s); changing it changes a public type, so it is a phase 19 candidate.
+15. The PNG writer's `bad-png` refusal wraps a damaged picture's `bad-crc`; consumers read the message only, so it
+    stays.
+16. User decision, "once per path is fine": a folder clash may be reported from both ends, once per path, confirming
+    phase 17 ruling 2; it holds for later folder writer changes.
+17. User decision: the seventh audit (character-card-specs `70658ea`) goes to phase 19, after phase 18 merges; the specs
+    session was told not to hold main.
+18. User decision, "merge on green": after a clean final review and a passing release check, phase 18 is fast-forwarded
+    without asking, then the specs session is messaged for phase 19.
+19. The item limits and the depth of the value hold only the payload that is read (final fix wave): a too-deep payload
+    in a PNG or CHARX is read as one that doesn't parse, as the reference reads it, so a V4 file is read as V4 whatever
+    its ignored V3 companion holds; when none parses and one is too deep, the file is refused as too deep.
+20. Every import that carries lorebook entries is held to 50,000 with the reference's text, before anything is built for
+    an entry (final fix wave): RisuAI lorebooks and modules, Voxta books and a character's linked books together, an
+    AICC card's worldbook and embedded original. An Agnai text-generation card carries none.
+21. A workspace backup is restored with the core's zip reader and its limits, at most 1,000,000 entries and 2 GiB
+    declared in all (a backup holds every card's files, and one asset may be 512 MiB); the workspace keeps fflate to
+    write zips (final fix wave).
