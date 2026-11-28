@@ -106,6 +106,21 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   current result).
 - **Root diagnostics use `/`** (phase 17): every diagnostic at the document root has the pointer `/`, including the
   too-many-non-finite error, which phase 15 gave `""`.
+- **Removed picture chunks are reported** (phase 18): writing a PNG removes the picture's asset chunks and its card
+  chunks in any letter case, as the reference does; ccedit records each removed asset chunk, and each card chunk whose
+  keyword is in another letter case (`CCV3`), as a `write.png` loss.
+- **Repair notes have their own budget** (phase 18): the loss budget (1,000,000 losses, 16,000,000 characters of
+  pointers) counts the spec losses; with extras on, the repair notes are counted apart under the same two limits, so a
+  value reported as both counts once in each and extras on never refuses what extras off accepts.
+- **A bare V2 lorebook is held to 50,000 entries** (phase 18), as a World Info file is; so is an Agnai memory book. The
+  reference converts neither.
+- **The standalone lorebook export** (phase 18), which the reference export doesn't cover, refuses more than 50,000
+  entries with the reference's text and counts its changes under the loss budget's limits, extras on or off alike.
+- **Folder orphan keys** (phase 18): the folder writer holds a binary that a card URI names to the URI's rule (which
+  refuses `%` and `#` too, as every writer refuses that card); a binary no URI names keeps the asset-path rule, as the
+  CHARX writer holds it, so the folder never refuses what the CHARX writer writes.
+- **`CardPlan.files` is a `ReadonlyMap`** (phase 18) of archive path to bytes, in the order written, where it was a
+  `Map`: the writer keeps the names in a name map (the reference's `NameMap`), which a caller reads but doesn't change.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.
@@ -115,3 +130,13 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   One round-trip difference outside export remains: `extensions.localizations` of `{"locales": {}}` is read as none.
 - **Invalid UTF-8** in JSON, PNG chunk text or a CHARX `card.json` opens with U+FFFD, as in the reference, and ccedit
   adds an `info` note that the bytes were not valid UTF-8 and were replaced.
+
+## Known limits
+
+- **Very long asset names are slow in `Binaries.assets`** (phase 18). `Binaries.assets` is a plain object keyed on the
+  asset URIs, and V8 hashes a long key by its length alone: a CHARX of 3,000 asset names of 16,400 characters each
+  takes about 6.5 s to read. The archive, the writers and the folder keep names in name maps that cost a name's length;
+  moving `Binaries.assets` to one needs a change to a public type and is deferred.
+- **The depth walk doesn't see an array's non-index keys** (phase 18), as the reference's doesn't: in a value built in
+  code, an object hung on an array under a non-index key is not counted toward the 1,000-level limit. A value parsed
+  from JSON has no such keys, and JSON text is measured on the text.

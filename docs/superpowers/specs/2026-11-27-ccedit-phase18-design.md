@@ -74,3 +74,24 @@ updated; main spec §13 phase 18 item; this design gets §6 "Plan rulings".
 4. V3 export, paths and validation.
 5. Walks and name maps.
 6. Remaining differences, docs, release check.
+
+## 6. Plan rulings
+
+1. A `variant_of: "main"` that names no asset is dropped by Task 2 in the lift (toV3) and by Task 3 in the V3 export; §2.2 and §2.3 name both.
+2. With extras on, repair notes have their own count under the loss budget's two limits, apart from the spec losses, so extras on never refuses what extras off accepts.
+3. World Info and Agnai characters are checked for depth before the item limits, as the reference's app readers check them; the converters count the items first.
+4. A bare V2 lorebook (and an Agnai memory book) is held to 50,000 entries, as a World Info import is; the reference converts neither.
+5. The remaining maps keyed on file-supplied text (`original`, `placeAssetInfo`, the V3 assets used) moved to Task 4.
+6. The V3 export's item limits and loss budget moved to Task 3, which throws `WriteError` for them.
+7. The card export does not count its changes toward the budget, since each change pairs with a counted spec loss or is bounded by the item limits; the standalone lorebook export, where nothing pairs them, counts its changes (Task 5).
+8. The folder writer holds only the binaries a card URI names to the `embeded://` rule; orphan binaries keep the asset-path rule, so the folder never refuses what the CHARX writer writes.
+9. JSON depth measured on the text (§2.4) moved from Task 3 to Task 5.
+10. For JSON text, the depth is measured on the text before anything else, as the reference's read does (it finds no card), so a too-deep card past an item limit is refused as too deep; the items-first order holds for a value given in code (Task 5; a Task 2 test updated).
+11. A PNG reader keeps no object for a chunk that is no card or asset chunk (`readCardChunks`, the picture copied from the file's bytes); `readPng` and `readChunks` still return every chunk for the CLI's picture and the writers.
+12. A directory entry's declared size doesn't count toward the archive's expansion limit, as in the reference.
+13. fflate is a dev dependency of the core: the CLI bundle holds only @noble/hashes and the ported decoder, and its notice names only them.
+14. `Binaries.assets` stays a plain object keyed on URIs, slow on very long names (3,000 of 16,400 characters read in 6.5 s); changing it changes a public type, so it is a phase 19 candidate.
+15. The CHARX/PNG writer's `bad-png` refusal wraps a damaged picture's `bad-crc`; consumers read the message only, so it stays.
+16. User decision, "once per path is fine": a folder clash may be reported from both ends, once per path, confirming phase 17 ruling 2; it holds for later folder writer changes.
+17. User decision: the seventh audit (character-card-specs `70658ea`) goes to phase 19, after phase 18 merges.
+18. User decision, "merge on green": after a clean final review and a passing release check, phase 18 is fast-forwarded without asking.

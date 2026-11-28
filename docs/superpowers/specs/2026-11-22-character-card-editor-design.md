@@ -648,6 +648,13 @@ design.*
     comparison costs the common prefix, a path used as a file and as a folder is checked in the CHARX, the PNG chunks and
     the folder, and a writer refuses an asset that isn't bytes. No converter changes its input (a test with frozen
     inputs).
+18. **The fifth audit's lows and the sixth audit.** (Phase 18, `2026-11-27-ccedit-phase18-design.md`.) ccedit follows
+    character-card-specs at `cbab27a`: CHARX entries are inflated by a port of the reference's decoder, which refuses
+    damaged deflate data as zlib does; PNG readers cap card and asset chunks and the PNG writer checks the picture;
+    converters, imports and the V3 export refuse more than 50,000 lorebook entries or assets and hold losses to a
+    budget; the V3 export writes one `main` icon; the 8.3 card file names and `#` in `embeded://` paths are refused;
+    JSON depth is measured on the text; the depth, clone and equality walks keep one frame per level, and names from a
+    file are kept in name maps, so nothing is quadratic in a name's length. fflate is only the core's tests'.
 
 Each phase gets its own implementation plan.
 
