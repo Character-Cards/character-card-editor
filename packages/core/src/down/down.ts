@@ -2,7 +2,7 @@ import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { Recorder, keepOriginal, ownNamespace, TOO_MANY_LOSSES } from "../recorder.ts";
+import { Recorder, keepOriginal, ownNamespace, TOO_MANY_CHANGES, TOO_MANY_LOSSES } from "../recorder.ts";
 import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
 import { ReadError, WriteError } from "../errors.ts";
 import { exportItems, MAX_JSON_DEPTH, MAX_LOREBOOK_ENTRIES, nestedTooDeep, TOO_MANY_ENTRIES } from "../container/safe.ts";
@@ -972,8 +972,11 @@ export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: Down
   try {
     out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
   } catch (e) {
-    // The record past its budget refuses the card with the reference's text, as the export's other refusals.
-    if (e instanceof ReadError && e.message === TOO_MANY_LOSSES) throw new WriteError("too-large", `The ${kind === "lorebook" ? "lorebook" : "card"} can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+    // The record past its budget refuses the card with the reference's text, as the export's other refusals; past the
+    // change counter (the standalone lorebook), with ccedit's own.
+    if (e instanceof ReadError && (e.message === TOO_MANY_LOSSES || e.message === TOO_MANY_CHANGES)) {
+      throw new WriteError("too-large", `The ${kind === "lorebook" ? "lorebook" : "card"} can't be exported to V3: ${e.message}.`);
+    }
     throw e;
   }
   return { doc: out, changes: down.rec.changes, specLosses: kind === "card" ? down.rec.sortedSpecLosses() : [] };

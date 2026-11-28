@@ -256,7 +256,16 @@ export function readBackup(bytes: Uint8Array, maxExpanded: number = BACKUP_MAX_E
   if (manifest.format > BACKUP_FORMAT) {
     throw new BackupError(`This backup was made by a newer version of the editor (format ${manifest.format}); this one reads format ${BACKUP_FORMAT}.`);
   }
-  const ids = manifest.cards as string[];
+  // Each distinct id is read once and a later repeat is ignored (permissive reading of ccedit's own format): restore
+  // can hold one card for an id, and reading a listed card again for each repeat made restore cost the listings times
+  // the card's size. Only plain ids (at most 128 characters) are kept in the set; any other fails on its own.
+  const seen = new Set<string>();
+  const ids = (manifest.cards as string[]).filter((id) => {
+    if (!ID.test(id)) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
   const cards = ids.map((id): BackupCard => {
     try {
       return { ok: true, card: readCard(files, id, manifest.format as number) };

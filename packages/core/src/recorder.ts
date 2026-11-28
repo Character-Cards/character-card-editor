@@ -9,15 +9,26 @@ export const MAX_LOSSES = 1_000_000;
 export const MAX_LOSS_POINTER_CHARS = 16_000_000;
 /** The reference's refusal text. */
 export const TOO_MANY_LOSSES = `more than ${MAX_LOSSES} losses, or more than ${MAX_LOSS_POINTER_CHARS} characters of loss pointers`;
-/** The change counter's limits (ccedit's extras: the repair notes), twice the spec budget's: every change pairs with a
- * spec loss or is one of a bounded few, so a card extras off accepts is accepted with extras on, and only an input with
- * more than 2,000,000 repair-only changes is refused. Past them the refusal has the reference's text, TOO_MANY_LOSSES. */
+/** The change counter's limits (ccedit's extras: the repair notes), twice the spec budget's. A change that records the
+ * original of a value already counted as a spec loss (`add`'s `paired`) is not counted again, so the counter holds only
+ * the repairs the extras steps add on their own; past it the refusal is ccedit's own, TOO_MANY_CHANGES. Through a file
+ * (8 MiB at most) it can't be reached; a value given in code with more than 2,000,000 repair-only changes can. */
 export const MAX_CHANGES = 2 * MAX_LOSSES;
 export const MAX_CHANGE_PATH_CHARS = 2 * MAX_LOSS_POINTER_CHARS;
+/** ccedit's refusal past the change counter: it names the repair notes, not losses. */
+export const TOO_MANY_CHANGES = `more than ${MAX_CHANGES} repair notes, or more than ${MAX_CHANGE_PATH_CHARS} characters of their pointers`;
+
+export interface AddOptions {
+  /** The change records the original of a value already counted as a spec loss (a World Info or Agnai drop, a number
+   * that isn't finite): it isn't counted again. Its path is the loss pointer under a fixed prefix, so its memory is
+   * bounded by the spec budget's. */
+  paired?: boolean;
+}
 
 export interface RecorderOptions {
-  /** Hold the record to the loss budget: past it, `specLoss` (and with `countChanges`, `add`) throws
-   * ReadError("too-large", TOO_MANY_LOSSES). Each spec loss counts once, and its pointer's length. */
+  /** Hold the record to the loss budget: past it, `specLoss` throws ReadError("too-large", TOO_MANY_LOSSES), and with
+   * `countChanges`, `add` throws ReadError("too-large", TOO_MANY_CHANGES). Each spec loss counts once, and its
+   * pointer's length. */
   budget?: boolean;
   /** With the budget, each change counts too, and its path's length (ccedit's extras: the repair notes), against a
    * count of its own under MAX_CHANGES and MAX_CHANGE_PATH_CHARS. */
@@ -117,7 +128,7 @@ export class Recorder {
 
   /** Counts one change of `chars` path characters against the changes' own budget; throws past it. */
   #spendChange(chars: number): void {
-    if (this.#changeCount + 1 > MAX_CHANGES || this.#changeChars + chars > MAX_CHANGE_PATH_CHARS) throw new ReadError("too-large", TOO_MANY_LOSSES);
+    if (this.#changeCount + 1 > MAX_CHANGES || this.#changeChars + chars > MAX_CHANGE_PATH_CHARS) throw new ReadError("too-large", TOO_MANY_CHANGES);
     this.#changeCount++;
     this.#changeChars += chars;
   }
@@ -137,8 +148,8 @@ export class Recorder {
     return ++slot.n;
   }
 
-  add(change: Omit<Change, "id">): Change {
-    if (this.#countChanges) this.#spendChange(change.path.length);
+  add(change: Omit<Change, "id">, options: AddOptions = {}): Change {
+    if (this.#countChanges && options.paired !== true) this.#spendChange(change.path.length);
     const base = `${change.step}:${change.path}`;
     const n = this.#next(base);
     const full: Change = { id: n === 1 ? base : `${base}#${n}`, ...change };

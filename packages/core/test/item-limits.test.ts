@@ -13,6 +13,8 @@ import { fnv1a, fnvCollisions } from "./helpers/fnv-collisions.ts";
 const REF_ENTRIES = "more than 50000 lorebook entries";
 const REF_ASSETS = "more than 50000 assets";
 const REF_LOSSES = "more than 1000000 losses, or more than 16000000 characters of loss pointers";
+/** ccedit's own text past the change counter (it names repair notes, not losses). */
+const REF_CHANGES = "more than 2000000 repair notes, or more than 32000000 characters of their pointers";
 
 /** The ReadError `run` throws (fails when it throws none). */
 function refusal(run: () => unknown): ReadError {
@@ -184,18 +186,45 @@ describe("Loss reports: the budget", () => {
     }
     expect(() => on.specLoss("/x", "dropped", "§2.3")).toThrow(REF_LOSSES);
     for (let i = MAX_LOSSES; i < MAX_CHANGES; i++) on.add(note(i));
-    expect(() => on.add(note(-1))).toThrow(REF_LOSSES);
+    expect(() => on.add(note(-1))).toThrow(REF_CHANGES);
     // The characters: 32,000,000 of change paths are within it, one more is not.
     const chars = new Recorder({ budget: true, countChanges: true });
     const long = "/" + "x".repeat(MAX_LOSS_POINTER_CHARS - 1);
     chars.add({ ...note(0), path: long });
     chars.add({ ...note(0), path: long });
-    expect(() => chars.add({ ...note(0), path: "/" })).toThrow(REF_LOSSES);
+    expect(() => chars.add({ ...note(0), path: "/" })).toThrow(REF_CHANGES);
     // Extras off, only the spec losses count, as the reference's report.
     const off = new Recorder({ budget: true });
     for (let i = 0; i <= MAX_LOSSES; i++) off.add(note(i));
     expect(() => off.specLoss("/x", "dropped", "§2.3")).not.toThrow();
+    // A change paired with a counted spec loss isn't counted again, whatever its path's length.
+    const paired = new Recorder({ budget: true, countChanges: true });
+    paired.add({ ...note(0), path: long }, { paired: true });
+    paired.add({ ...note(0), path: long }, { paired: true });
+    paired.add({ ...note(0), path: long }, { paired: true });
+    expect(() => paired.add({ ...note(0), path: long })).not.toThrow();
   });
+  // The re-review's R1 probe: short keys near the 8 MiB card cap, each a dropped value (one spec loss at its short
+  // pointer) whose kept-original change has a path about 35 characters longer.
+  const nearCap = (kind: "wi" | "agnai"): Uint8Array => {
+    const json: JsonObject = kind === "wi"
+      ? { entries: { 0: { uid: 0, key: ["k"], content: "c" } } }
+      : { kind: "character", name: "a", persona: { kind: "text", attributes: { text: ["p"] } }, greeting: "", scenario: "", sampleChat: "", description: "" };
+    for (let i = 0; i < 900_000; i++) json[i.toString(36)] = 1;
+    return new TextEncoder().encode(JSON.stringify(json));
+  };
+  for (const kind of ["wi", "agnai"] as const) {
+    test(`${kind === "wi" ? "World Info" : "an Agnai character"} of 900,000 dropped keys near 8 MiB: accepted by the reference, extras off and extras on`, { timeout: 180_000 }, () => {
+      const bytes = nearCap(kind);
+      expect(bytes.length).toBeLessThan(8 * 1024 * 1024);
+      const ref = kind === "wi" ? apps.readWorldInfo(bytes) : apps.readAgnai(bytes);
+      expect(ref.error).toBeUndefined();
+      for (const extras of [false, true]) {
+        const lifted = liftFile(bytes, "x.json", { extras });
+        expect(lifted.report.changes.reduce((n, c) => n + c.path.length, 0)).toBeGreaterThan(MAX_CHANGE_PATH_CHARS);
+      }
+    });
+  }
   test("extras on accepts a card extras off accepts, though each loss is also a repair note", { timeout: 60_000 }, () => {
     // 600,000 top-level keys: each a spec loss (§13.2 step 1) and a change. Counted together they passed 1,000,000.
     const input: JsonObject = v3({});

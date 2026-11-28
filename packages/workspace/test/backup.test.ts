@@ -206,6 +206,26 @@ describe("restore's zip limits", () => {
     expect(readBackup(bytes).cards.every((c) => c.ok)).toBe(true);
   });
 
+  test("a backup listing one 1 MB card 10,000 times restores in under 2 s, reading it once (re-review R2)", async () => {
+    const one = await fresh("one");
+    await one.importFiles([jsonFile("river.json", v3Card({ name: "River" }))]);
+    const files = unzipSync((await one.backup()).bytes);
+    const manifest = JSON.parse(new TextDecoder().decode(files[MANIFEST])) as { cards: string[] };
+    const id = manifest.cards[0]!;
+    const cardPath = `cards/${id}/card.json`;
+    const cardFile = JSON.parse(new TextDecoder().decode(files[cardPath])) as Record<string, unknown>;
+    files[cardPath] = strToU8(JSON.stringify({ ...cardFile, pad: "x".repeat(1024 * 1024) }));
+    files[MANIFEST] = strToU8(JSON.stringify({ ...manifest, cards: new Array<string>(10_000).fill(id) }));
+    const bytes = zipSync(files);
+    const target = await fresh("target");
+    const start = performance.now();
+    const result = await target.restore(bytes, async () => "keep-both");
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(result.imported).toEqual([id]);
+    expect(result.failed).toEqual([]);
+    expect(readBackup(bytes).manifest.cards).toEqual([id]);
+  });
+
   test("a member that inflates past its declared size is damage, not read whole", () => {
     // 1 MiB of zeros, deflated, declared as 10 bytes in both headers: a zip bomb's shape.
     const zip = zipSync({ [MANIFEST]: strToU8(JSON.stringify({ format: 2, created: "", cards: [] })), "pad.bin": new Uint8Array(1024 * 1024) }, { level: 9 });

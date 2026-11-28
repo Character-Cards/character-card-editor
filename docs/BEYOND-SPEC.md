@@ -110,12 +110,14 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   chunks in any letter case, as the reference does; ccedit records each removed asset chunk, and each card chunk whose
   keyword is in another letter case (`CCV3`), as a `write.png` loss.
 - **Repair notes have their own budget** (phase 18): the loss budget (1,000,000 losses, 16,000,000 characters of
-  pointers) counts the spec losses, with the reference's limits and message. With extras on, the changes (the repair
-  notes) are counted apart, under twice those limits: 2,000,000 changes and 32,000,000 characters of change paths, past
-  which the refusal has the same message. Every change pairs with a spec loss or is one of a bounded few, so a card
-  extras off accepts is accepted with extras on; only an input with more than 2,000,000 repair-only changes is
-  refused. A World Info file's and an Agnai character's dropped values are counted as the reference's losses, at their
-  pointers into the file, extras on or off, though the report of an app's file lists no spec losses.
+  pointers) counts the spec losses, with the reference's limits and message. With extras on, the repair notes are
+  counted apart, under twice those limits: a change that records the original of a value already counted as a loss
+  is not counted again, so only the repairs the extras steps add on their own count. Extras on accepts every file
+  extras off accepts. The one exception is a value given in code, past the 8 MiB card cap, with more than 2,000,000
+  repair-only changes; it is refused with ccedit's own message, "more than 2000000 repair notes, or more than 32000000
+  characters of their pointers". A World Info file's and an Agnai character's dropped values are counted as the
+  reference's losses, at their pointers into the file, extras on or off, though the report of an app's file lists no
+  spec losses.
 - **A bare V2 lorebook is held to 50,000 entries** (phase 18), as a World Info file is; so are an Agnai memory book, a
   RisuAI lorebook or module, a Voxta memory book, a Voxta character's linked books together, and an AICC card's
   worldbook and embedded original, each counted before anything is built for an entry. The reference reads none of
@@ -126,10 +128,11 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   as too deep, where the reference finds no card.
 - **A backup is restored with the zip limits** (phase 18): the workspace reads a backup with the core's zip reader (at
   most 1,000,000 entries, declared sizes up to 2 GiB in all, checked before anything is inflated, and a member that
-  inflates past its declared size refused as damage).
+  inflates past its declared size refused as damage). An id the manifest lists more than once is read once; the later
+  listings are ignored.
 - **The standalone lorebook export** (phase 18), which the reference export doesn't cover, refuses more than 50,000
   entries with the reference's text and counts its changes under the change counter's limits (2,000,000 changes and
-  32,000,000 characters of change paths), extras on or off alike.
+  32,000,000 characters of change paths, with ccedit's repair-notes message), extras on or off alike.
 - **Folder orphan keys** (phase 18): the folder writer holds a binary that a card URI names to the URI's rule (which
   refuses `%` and `#` too, as every writer refuses that card); a binary no URI names keeps the asset-path rule, as the
   CHARX writer holds it, so the folder never refuses what the CHARX writer writes.

@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { v4AsV3 } from "../src/down/down.ts";
 import { WriteError } from "../src/errors.ts";
 import { MAX_LOREBOOK_ENTRIES, TOO_MANY_ENTRIES } from "../src/container/safe.ts";
-import { TOO_MANY_LOSSES } from "../src/recorder.ts";
+import { TOO_MANY_CHANGES } from "../src/recorder.ts";
 import type { JsonObject } from "../src/json.ts";
 
 const entry = (i: number): JsonObject => ({ keys: [`k${i}`], content: "c", enabled: true, insertion_order: i, use_regex: false, extensions: {} });
@@ -44,7 +44,7 @@ describe("the standalone lorebook export counts its changes", () => {
   const withTranslations = (n: number, length: number): JsonObject => book([{ ...entry(0), localizations: translations(n, length) }]);
   test("past the budget it is refused with the reference's text, extras on and off", () => {
     for (const extras of [true, false]) {
-      expect(refusal(() => v4AsV3(withTranslations(1700, 20_000), "lorebook", { extras }))).toBe(`too-large: The lorebook can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+      expect(refusal(() => v4AsV3(withTranslations(1700, 20_000), "lorebook", { extras }))).toBe(`too-large: The lorebook can't be exported to V3: ${TOO_MANY_CHANGES}.`);
       expect(refusal(() => v4AsV3(withTranslations(1500, 20_000), "lorebook", { extras }))).toBe("none");
     }
   });

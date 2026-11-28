@@ -79,13 +79,15 @@ updated; main spec §13 phase 18 item; this design gets §6 "Plan rulings".
 
 1. A `variant_of: "main"` that names no asset is dropped by Task 2 in the lift (toV3) and by Task 3 in the V3 export;
    §2.2 and §2.3 name both.
-2. With extras on, the changes (the repair notes) have their own count, apart from the spec losses, under twice the spec
-   budget's limits: 2,000,000 changes and 32,000,000 characters of change paths. The spec losses keep the reference's
-   limits and message, and the change counter uses the same message. Every change pairs with a spec loss or is one of a
-   bounded few, so a card extras off accepts is accepted with extras on; only an input with more than 2,000,000
-   repair-only changes is refused. The same limits hold wherever changes are counted (the standalone lorebook export). A
-   World Info file's and an Agnai character's dropped values count as the reference's losses, at their pointers into the
-   file, extras on or off (final fix wave; it replaces the earlier "under the same two limits").
+2. With extras on, the repair notes have their own count, apart from the spec losses, under twice the spec budget's
+   limits: 2,000,000 changes and 32,000,000 characters of change paths. A change that records the original of a value
+   already counted as a spec loss does not count again, so the counter holds only the repairs the extras steps add on
+   their own (re-review R1). The spec losses keep the reference's limits and message; the change counter has ccedit's
+   own, "more than 2000000 repair notes, or more than 32000000 characters of their pointers". Extras on accepts every
+   file extras off accepts; the exception, reachable only with a value given in code past the 8 MiB card cap, is more
+   than 2,000,000 repair-only changes (R3). The same limits hold wherever changes are counted (the standalone lorebook
+   export). A World Info file's and an Agnai character's dropped values count as the reference's losses, at their
+   pointers into the file, extras on or off.
 3. World Info and Agnai characters are checked for depth before the item limits, as the reference's app readers check
    them; the converters count the items first.
 4. A bare V2 lorebook (and an Agnai memory book) is held to 50,000 entries, as a World Info import is; the reference
@@ -124,3 +126,5 @@ updated; main spec §13 phase 18 item; this design gets §6 "Plan rulings".
 21. A workspace backup is restored with the core's zip reader and its limits, at most 1,000,000 entries and 2 GiB
     declared in all (a backup holds every card's files, and one asset may be 512 MiB); the workspace keeps fflate to
     write zips (final fix wave).
+22. Backup restore reads each distinct manifest id once and ignores later repeats, a permissive reading of ccedit's own
+    format; restore has no notes channel, so the repeats go unreported (re-review R2).

@@ -65,7 +65,7 @@ function entry(e: JsonObject, at: string, src: string, rec: Recorder): JsonObjec
     refLoss(rec, `${src}${sub}`, n);
     keepOriginal(out, sub, clone(v));
     rec.add({ step: STEP, kind: "loss", path: `${at}${pointer("extensions", "ccedit", "original", sub)}`, before: v, after: undefined, specRef: REF(n),
-      message: `This World Info entry's ${what} is left out of the lorebook, as SillyTavern's conversion does; it is kept in extensions.ccedit.original.` });
+      message: `This World Info entry's ${what} is left out of the lorebook, as SillyTavern's conversion does; it is kept in extensions.ccedit.original.` }, { paired: true });
   };
   /** A list of strings: the strings, every other non-null item dropped. */
   const strings = (n: number, field: string, list: Json[]) => list.flatMap((x, i) => {
@@ -145,7 +145,7 @@ export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string
     if (k === "originalData") continue;
     refLoss(rec, pointer(k), 2);
     rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer(k)), before: v, after: undefined, specRef: REF(2),
-      message: `The World Info file's ${k} is not part of a SillyTavern lorebook; it is kept in extensions.ccedit.original.` });
+      message: `The World Info file's ${k} is not part of a SillyTavern lorebook; it is kept in extensions.ccedit.original.` }, { paired: true });
   }
   // Steps 3 and 4: the entries in JavaScript's key order; null values skipped, other non-objects dropped.
   const entries: JsonObject[] = [];
@@ -155,7 +155,7 @@ export function worldInfoAsV3(json: JsonObject, rec: Recorder, fileName?: string
       refLoss(rec, pointer("entries", key), 4);
       keepOriginal(book, pointer("entries", key), clone(e));
       rec.add({ step: STEP, kind: "loss", path: pointer("data", "extensions", "ccedit", "original", pointer("entries", key)), before: e, after: undefined, specRef: REF(4),
-        message: `World Info entry ${JSON.stringify(key)} isn't an object and is left out; it is kept in extensions.ccedit.original.` });
+        message: `World Info entry ${JSON.stringify(key)} isn't an object and is left out; it is kept in extensions.ccedit.original.` }, { paired: true });
       continue;
     }
     entries.push(entry(e, `/data/entries/${entries.length}`, pointer("entries", key), rec));

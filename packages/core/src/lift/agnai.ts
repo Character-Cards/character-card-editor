@@ -52,7 +52,7 @@ function dropper(holder: JsonObject, at: string, src: string, rec: Recorder, ste
     rec.specLoss(`${src}${key}`, "dropped", `AGNAI step ${n}`);
     keepOriginal(holder, key, clone(v));
     rec.add({ step, kind: "loss", path: `${at}${pointer("extensions", "ccedit", "original", key)}`, before: v, after: undefined, specRef: REF(n),
-      message: `${what} ${why} is left out, as Agnai's export does; it is kept in extensions.ccedit.original.` });
+      message: `${what} ${why} is left out, as Agnai's export does; it is kept in extensions.ccedit.original.` }, { paired: true });
   };
 }
 

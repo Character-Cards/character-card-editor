@@ -102,7 +102,7 @@ function readFinite(json: unknown, rec: Recorder): { json: unknown; found: [stri
   for (const [at, n] of found) {
     rec.specLoss(at, "dropped", "§2.3");
     rec.add({ step: "lift.not-finite", kind: "loss", path: at, before: keptText(n), after: null, specRef: "§2.3",
-      message: `A number that is not finite (${keptText(n)}) has no JSON form and was read as absent; it is kept in extensions.ccedit.original as the text ${JSON.stringify(keptText(n))}.` });
+      message: `A number that is not finite (${keptText(n)}) has no JSON form and was read as absent; it is kept in extensions.ccedit.original as the text ${JSON.stringify(keptText(n))}.` }, { paired: true });
   }
   return { json: read, found };
 }
