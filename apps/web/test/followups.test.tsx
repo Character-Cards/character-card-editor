@@ -12,7 +12,7 @@ import { OriginalTab } from "../src/editor/OriginalTab.tsx";
 import { RawJsonTab } from "../src/editor/RawJsonTab.tsx";
 import { ExportDialog } from "../src/export/ExportDialog.tsx";
 import { WorkspaceProvider, broadcastLockChannel, useCard, useSelection } from "../src/state/WorkspaceContext.tsx";
-import { codeView, encode, importCard, openWorkspace, renderWithWorkspace, testLock, trackChannel, typeCode } from "./helpers.tsx";
+import { codeView, encode, importCard, openWorkspace, renderWithWorkspace, testLock, testNow, trackChannel, typeCode } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
 
@@ -236,7 +236,7 @@ describe("pagehide saves before the lock's goodbye", () => {
       },
       close: () => real.close(),
     };
-    const lock = new EditorLock(channel, { heartbeatMs: 20, timeoutMs: 500 });
+    const lock = new EditorLock(channel, { heartbeatMs: 20, timeoutMs: 500, now: testNow });
     render(<WorkspaceProvider workspace={ws} lock={lock}><CharacterTab id={id} /></WorkspaceProvider>);
     await waitFor(() => expect(lock.state).toBe("editor"));
     await screen.findByRole("textbox", { name: "Description" });

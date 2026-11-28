@@ -113,3 +113,8 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
 18. Parked (final re-review R2, R3): the lint ratio tests don't assert that their large input is under the 200,000
     character cap; the one-card 2 GiB check counts the whole backup's manifest, so a card within about 30 KB of the
     limit can be refused when it would fit alone.
+19. Resolved after phase 20 (items 17 and 18): the test locks read one clock that counts a pause of the test worker as
+    at most 100 ms (`apps/web/test/helpers.tsx`, `testNow`; `test-lock-clock.test.tsx` shows a real-time lock reading a
+    700 ms pause as a stall and a test lock not), so no stub lock was needed; the lint cost tests check each input
+    against the 200,000-character scan cap (`scanned`), and the greeting test gives each pattern its own input within
+    it; and a card's own backup limit counts a manifest of its own id.

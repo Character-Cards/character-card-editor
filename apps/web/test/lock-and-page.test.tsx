@@ -19,7 +19,7 @@ import {
   useWorkspace,
 } from "../src/state/WorkspaceContext.tsx";
 import { RawJsonTab } from "../src/editor/RawJsonTab.tsx";
-import { encode, importCard, openWorkspace, renderWithWorkspace, testLock, trackChannel, typeCode, v2Card } from "./helpers.tsx";
+import { encode, importCard, openWorkspace, renderWithWorkspace, testLock, testNow, trackChannel, typeCode, v2Card } from "./helpers.tsx";
 
 vi.mock(import("../src/download.ts"), async (importOriginal) => ({ ...(await importOriginal()), download: vi.fn() }));
 
@@ -416,7 +416,7 @@ describe("hand-over blocks input first (M1)", () => {
     const id = await importCard(ws, MINIMAL, "minimal.json");
     const name = `ccedit-lock-ho-${Math.random()}`;
     const flushRef: { current: (() => Promise<void>) | null } = { current: null };
-    const mine = pageLock(ws, flushRef, trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500 });
+    const mine = pageLock(ws, flushRef, trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500, now: testNow });
     const seen: (string | null)[] = [];
     function Spy() {
       const { register } = useFlushRegistry();

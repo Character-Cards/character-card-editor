@@ -8,7 +8,7 @@ import { NEWER_BANNER } from "../src/banners/StorageBanner.tsx";
 import { ErrorBoundary } from "../src/ErrorBoundary.tsx";
 import { Columns } from "../src/layout/Columns.tsx";
 import { WorkspaceProvider, broadcastLockChannel, pageLock, useFlushRegistry } from "../src/state/WorkspaceContext.tsx";
-import { importCard, openWorkspace, testLock, trackChannel, v2Card } from "./helpers.tsx";
+import { importCard, openWorkspace, testLock, testNow, trackChannel, v2Card } from "./helpers.tsx";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -197,7 +197,7 @@ describe("losing the lock", () => {
     const flushRef: { current: (() => Promise<void>) | null } = { current: null };
     const name = `ccedit-lock-handover-${Math.random()}`;
     const channel = trackChannel(broadcastLockChannel(name));
-    const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 500 });
+    const mine = pageLock(workspace, flushRef, channel, { heartbeatMs: 20, timeoutMs: 500, now: testNow });
     const { commit, discard } = register(workspace, id);
     function Probe() {
       const { register: reg } = useFlushRegistry();

@@ -29,9 +29,27 @@ export function trackChannel(channel: LockChannel): LockChannel {
   return channel;
 }
 
+/** The most a test lock's clock moves between two readings, in ms. */
+const STALL_CAP_MS = 100;
+let realLast = Date.now();
+let virtual = realLast;
+/**
+ * The test locks' clock, one for all of them: real time, except that a jump between two readings counts as at most
+ * STALL_CAP_MS. A test lock beats every 20 ms and has 500 ms to notice a stall; under load a test worker can pause
+ * that long, and the editing tab then went "checking" and read-only for a moment, so typed keys were dropped (phase
+ * 19 final re-review R1). A pause of the machine is no stall of the tab under test. Shared, so tabs that compare
+ * claims (`since`) read one clock. Tests of a real stall drive a lock with a clock of their own (followups.test.tsx).
+ */
+export function testNow(): number {
+  const real = Date.now();
+  virtual += Math.min(Math.max(real - realLast, 0), STALL_CAP_MS);
+  realLast = real;
+  return virtual;
+}
+
 /** A real EditorLock over a real BroadcastChannel; a fresh channel name per call unless one is given. */
 export function testLock(name = `ccedit-lock-test-${++n}-${Math.random()}`): EditorLock {
-  const lock = new EditorLock(trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500 });
+  const lock = new EditorLock(trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500, now: testNow });
   locks.push(lock);
   return lock;
 }

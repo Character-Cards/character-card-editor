@@ -5,7 +5,7 @@ import { CodeField } from "../src/code/CodeField.tsx";
 import { BufferedCodeField } from "../src/code/BufferedCodeField.tsx";
 import { estimateTokens, findMacros } from "../src/code/macros.ts";
 import { WorkspaceProvider, broadcastLockChannel, pageLock } from "../src/state/WorkspaceContext.tsx";
-import { codeView, openWorkspace, renderWithWorkspace, testLock, trackChannel, typeCode } from "./helpers.tsx";
+import { codeView, openWorkspace, renderWithWorkspace, testLock, testNow, trackChannel, typeCode } from "./helpers.tsx";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -121,7 +121,7 @@ describe("BufferedCodeField and the lock", () => {
     const workspace = await openWorkspace();
     const flushRef: { current: (() => Promise<void>) | null } = { current: null };
     const name = `ccedit-lock-cf-hand-${Math.random()}`;
-    const mine = pageLock(workspace, flushRef, trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500 });
+    const mine = pageLock(workspace, flushRef, trackChannel(broadcastLockChannel(name)), { heartbeatMs: 20, timeoutMs: 500, now: testNow });
     render(<WorkspaceProvider workspace={workspace} lock={mine} flushRef={flushRef}><BufferedCodeField label="Scenario" value="orig" onCommit={onCommit} /></WorkspaceProvider>);
     await waitFor(() => expect(mine.state).toBe("editor"));
     typeCode("Scenario", "draft");
