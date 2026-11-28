@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clone, deepEqual, isObject, MAX_DEPTH, tooDeep, tooDeepShared, TREE_WALK_VISITS } from "../src/json.ts";
 import { finiteCopy, MAX_NON_FINITE, MAX_NON_FINITE_CHARS, TOO_MANY_NON_FINITE, unwritable } from "../src/finite.ts";
 import { checkDepth, MAX_JSON_DEPTH, nestedTooDeep } from "../src/container/safe.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 type Obj = Record<string, unknown>;
 type Container = Obj | unknown[];
@@ -597,26 +598,36 @@ describe("the walks keep nothing for each array or object", () => {
     expect((out as Obj).y).toEqual({ z: [null, [null]] });
     expect((out as Obj).x).toBe(v.x);
   });
-  it("20,000 places of one 20,000-key object (or array) are walked in under 2 s each", () => {
-    const list: unknown[] = new Array(20_000).fill(0);
-    const keyed = Object.fromEntries(list.map((_, i) => ["k" + i, 0]));
-    for (const held of [list, keyed]) {
-      const v: unknown[] = new Array(20_000).fill(held);
+  // n places of one n-key object (or array): a walk that read the held value once for each place would cost n
+  // squared, 16 times as much at 4 times n. Past TREE_WALK_VISITS a tree walk starts again as the walk that remembers,
+  // so the cost is at most that many visits and then linear: the ratio of 20,000 to 5,000 is the check (it was a bare
+  // 2 s bound each, which failed in full runs at a load of 5 to 12; phase 19 final fix wave).
+  it("n places of one n-key object (or array) are walked in linear time, at 5,000 and 20,000", () => {
+    const valueOf = (n: number, keyed: boolean) => {
+      const list: unknown[] = new Array(n).fill(0);
+      const held = keyed ? Object.fromEntries(list.map((_, i) => ["k" + i, 0])) : list;
+      const v: unknown[] = new Array(n).fill(held);
       v.push([NaN]);
-      const w = { a: v, b: v };
+      return { a: v, b: v };
+    };
+    for (const keyed of [false, true]) {
+      const values = new Map([5_000, 20_000].map((n) => [n, valueOf(n, keyed)]));
+      const at = (n: number) => values.get(n)!;
+      const label = keyed ? "an object" : "an array";
+      expectCostGrowth(`tooDeep, ${label}`, (n) => expect(tooDeep(at(n))).toBe(false), 5_000);
+      expectCostGrowth(`nestedTooDeep, ${label}`, (n) => expect(nestedTooDeep(at(n))).toBe(false), 5_000);
       let reports: string[] = [];
-      expect(best(5, () => expect(tooDeep(w)).toBe(false))).toBeLessThan(2000);
-      expect(best(5, () => expect(nestedTooDeep(w)).toBe(false))).toBeLessThan(2000);
-      expect(tooDeep(w, 2)).toBe(true);
-      expect(best(3, () => {
+      expectCostGrowth(`finiteCopy, ${label}`, (n) => {
         reports = [];
-        finiteCopy(w, (p) => reports.push(p));
-      })).toBeLessThan(2000);
+        finiteCopy(at(n), (p) => reports.push(p));
+      }, 5_000);
       expect(reports).toEqual(["/a/20000/0"]);
-      expect(best(3, () => expect(unwritable(w)).toBe("not-finite"))).toBeLessThan(2000);
+      expectCostGrowth(`unwritable, ${label}`, (n) => expect(unwritable(at(n))).toBe("not-finite"), 5_000);
       let c: unknown;
-      expect(best(3, () => { c = clone(w); })).toBeLessThan(2000);
+      expectCostGrowth(`clone, ${label}`, (n) => { c = clone(at(n)); }, 5_000);
+      const w = at(20_000);
+      expect(tooDeep(w, 2)).toBe(true);
       expect(shape(c)).toBe(shape(oldClone(w)));
     }
-  }, 60_000);
+  }, 300_000);
 });

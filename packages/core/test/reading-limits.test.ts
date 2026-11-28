@@ -9,6 +9,7 @@ import { readTextWithin, MAX_PNG_TEXT } from "../src/container/png.ts";
 import { MAX_ZIP_ENTRIES, unzipMembers } from "../src/container/safe.ts";
 import type { JsonObject } from "../src/json.ts";
 import { refReadCharx } from "./helpers/reference.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000;
 const put32 = (b: Uint8Array, i: number, n: number): void => { for (let k = 0; k < 4; k++) b[i + k] = (n >>> (8 * k)) & 0xff; };
@@ -177,11 +178,13 @@ describe("CHARX directory entry limit", () => {
     const err = refusal(() => unzipMembers(eocd64(100_000), 1 << 20));
     expect(err.message).not.toContain("more than");
   });
-  test("an archive of 100,000 files is read in under 1 s, as the reference reads it; one of 100,001 is refused, as it refuses it", () => {
+  test("an archive of 100,000 files is read in linear time, as the reference reads it; one of 100,001 is refused, as it refuses it", () => {
     const most = emptyFiles(100_000);
-    const t = performance.now();
-    const files = unzipMembers(most, 1 << 20);
-    expect(performance.now() - t).toBeLessThan(1000);
+    const quarter = emptyFiles(25_000);
+    let files: ReadonlyMap<string, Uint8Array> = new Map();
+    // 25,000 against 100,000 files is the check (phase 19 final fix wave: a bare 1 s bound came within 2 times of
+    // failing at a load of 5 to 12).
+    expectCostGrowth("unzipMembers", (n) => { files = unzipMembers(n === 25_000 ? quarter : most, 1 << 20); }, 25_000);
     expect(files.size).toBe(100_000);
     const ref = refReadCharx(most);
     expect(ref.ok ? ref.files.size : ref.error).toBe(100_000);

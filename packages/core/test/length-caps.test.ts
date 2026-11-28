@@ -3,6 +3,7 @@
 // capped by their total length, the listed validation errors by the length of their text, and strings are compared
 // by code point without copying them. No vendored fixture reaches these caps, so each is tested here, against the
 // vendored functions on the same inputs.
+import { expectCostGrowth } from "./helpers/cost.ts";
 import { describe, expect, test } from "vitest";
 import { finiteCopy, MAX_NON_FINITE_CHARS, NOT_FINITE_WRITE, TOO_MANY_NON_FINITE } from "../src/finite.ts";
 import { ReadError, WriteError } from "../src/errors.ts";
@@ -215,11 +216,18 @@ describe("code point order, without copying", () => {
   });
 
   test("a comparison costs the common prefix, not copies of the strings", () => {
-    const tail = "x".repeat(5_000_000);
-    const a = "a" + tail;
-    const b = "b" + tail;
-    const t = performance.now();
-    for (let i = 0; i < 1000; i++) expect(compareCodePoints(a, b)).toBeLessThan(0);
-    expect(performance.now() - t).toBeLessThan(1000);
+    const pairs = new Map([1_250_000, 5_000_000].map((n) => {
+      const tail = "x".repeat(n);
+      return [n, ["a" + tail, "b" + tail] as const];
+    }));
+    let below = 0;
+    // The same cost at 4 times the length, where a copy costs 4 times as much (phase 19 final fix wave: a bare 1 s
+    // bound came within 2 times of failing at a load of 5 to 12).
+    expectCostGrowth("compareCodePoints", (n) => {
+      const [a, b] = pairs.get(n)!;
+      below = 0;
+      for (let i = 0; i < 1000; i++) if (compareCodePoints(a, b) < 0) below++;
+    }, 1_250_000, { growth: "constant" });
+    expect(below).toBe(1000);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { quickFix, RULES } from "../src/validate/index.ts";
 import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 const rule = (id: string) => RULES.find((r) => r.id === id)!;
 /** Eight words, a sentence of its own. */
@@ -135,11 +136,13 @@ describe("remote-image-link (warning)", () => {
     expect(rule(ID).fix).toBeUndefined();
     expect(quickFix(doc, "card", found(doc, ID)[0]!)).toBeUndefined();
   });
-  test("adversarial 200 KB inputs finish quickly", { retry: 2 }, () => {
-    for (const text of ["![".repeat(100_000), "<img ".repeat(40_000), "<img src=".repeat(22_000)]) {
-      const t = Date.now();
-      found(card({ description: text }), ID);
-      expect(Date.now() - t, text.slice(0, 12)).toBeLessThan(1500);
+  test("adversarial 200 KB inputs cost their length", { timeout: 60_000 }, () => {
+    // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
+    // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
+    // The rule skips a text over 200,000 characters: each input is the most repeats it still checks.
+    for (const unit of ["![", "<img ", "<img src="]) {
+      const most = Math.floor(200_000 / unit.length / 4) * 4;
+      expectCostGrowth(unit, (n) => found(card({ description: unit.repeat(n) }), ID), most / 4);
     }
   });
   test("a text over 200,000 characters is not checked", () => {

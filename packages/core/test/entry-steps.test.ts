@@ -3,6 +3,7 @@ import { liftJson } from "../src/index.ts";
 import { entryIds } from "../src/lift/entry.ts";
 import type { JsonObject } from "../src/json.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 /** A V3 card holding `entries`, lifted on the spec's base path; its converted entries and spec losses. */
 function lift(...entries: JsonObject[]) {
@@ -255,19 +256,20 @@ describe("entryIds (§13.4 step 2 for a whole book)", () => {
     expect(entryIds(ids.map((id, place) => ({ id, place }))))
       .toEqual([3, undefined, undefined, 4, 6, undefined, 8, undefined, 9, 10, undefined, 11, 12, 13, undefined]);
   });
-  test("16,000 id-less entries before 16,000 with ids 0…15999 lift in linear time", () => {
+  test("16,000 id-less entries before 16,000 with ids 0…15999 lift in linear time", { timeout: 60_000 }, () => {
+    const bookOf = (n: number) => {
+      const entries = Array.from({ length: 2 * n }, (_, i) => (i < n ? { keys: ["k"], content: "x" } : { id: i - n, keys: ["k"], content: "x" }));
+      return { spec: "lorebook_v3", spec_version: "3.0", data: { entries } };
+    };
+    const books = new Map([4000, 16000].map((n) => [n, bookOf(n)]));
+    let doc: JsonObject = {};
+    // The search from each place is quadratic: about 6–7 s at 16,000; linear, about 0.15–0.3 s. 4,000 against 16,000
+    // is the check (phase 19 final fix wave: a bare 3 s bound came within 2 times of failing at a load of 5 to 12).
+    expectCostGrowth("liftJson", (n) => { doc = liftJson(books.get(n)!, { extras: false }).doc; }, 4000);
     const n = 16000;
-    const entries = Array.from({ length: 2 * n }, (_, i) => (i < n ? { keys: ["k"], content: "x" } : { id: i - n, keys: ["k"], content: "x" }));
-    const book = { spec: "lorebook_v3", spec_version: "3.0", data: { entries } };
-    const started = performance.now();
-    const { doc } = liftJson(book, { extras: false });
-    const took = performance.now() - started;
     const out = (doc.data as JsonObject).entries as JsonObject[];
     expect(out.slice(0, 3).map((e) => e.id)).toEqual([16000, 16001, 16002]);
     expect(out[n - 1]!.id).toBe(31999);
     expect(out[n]!.id).toBe(0);
-    // The search from each place is quadratic: about 6–7 s at this size; linear, about 0.15–0.3 s. 3,000 ms keeps a
-    // wide margin both ways on a loaded machine.
-    expect(took).toBeLessThan(3000);
   });
 });

@@ -41,8 +41,9 @@ describe("Binaries.assets of long names is linear", () => {
     const big = charx(3000);
     const tSmall = best(() => liftFile(small, "c.charx"));
     const tBig = best(() => liftFile(big, "c.charx"));
-    // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
-    expect(tBig).toBeLessThan(5000);
+    // A guard against a collapse only (it was 5 s, and came within 2 times of it at a load of 5 to 12); the ratio is
+    // the check (quadratic: 16 times the small run, linear: 4).
+    expect(tBig).toBeLessThan(20_000);
     expect(tBig).toBeLessThan(8 * tSmall + 100);
     const paths = longPaths(3000, "assets/other/");
     const { binaries } = liftFile(big, "c.charx");
@@ -65,7 +66,7 @@ describe("Binaries.assets of long names is linear", () => {
     const big = folder(3000);
     const tSmall = best(() => packFolder(small));
     const tBig = best(() => packFolder(big));
-    expect(tBig).toBeLessThan(5000);
+    expect(tBig).toBeLessThan(20_000);
     expect(tBig).toBeLessThan(8 * tSmall + 100);
     const paths = longPaths(3000, "assets/other/");
     const packed = packFolder(big);
@@ -76,7 +77,7 @@ describe("Binaries.assets of long names is linear", () => {
     const unpackSmall = packFolder(small);
     const tUnSmall = best(() => unpackCard(unpackSmall.doc, unpackSmall.kind, unpackSmall.binaries, unpackSmall.meta));
     const tUnBig = best(() => unpackCard(packed.doc, packed.kind, packed.binaries, packed.meta));
-    expect(tUnBig).toBeLessThan(5000);
+    expect(tUnBig).toBeLessThan(20_000);
     expect(tUnBig).toBeLessThan(8 * tUnSmall + 100);
     const files = unpackCard(packed.doc, packed.kind, packed.binaries, packed.meta);
     expect(files.size).toBe(3002);

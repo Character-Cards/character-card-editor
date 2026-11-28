@@ -38,7 +38,7 @@ describe("Review actions", () => {
     await user.click(within(judgement()).getByRole("button", { name: "Accept" }));
     await within(judgement()).findByText("✓ Accepted");
     expect(await at(workspace, id, "/data/description")).toBe("Typed before accepting");
-  });
+  }, 20_000);
 
   test("Edit commits pending typing at once, before its draft is filled", async () => {
     const { workspace, id, user } = await setup("review");

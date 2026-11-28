@@ -10,6 +10,11 @@ import { FOLDER_META, FolderError, packFolder, unpackCard, type FolderFiles, typ
 import type { NameMap } from "../src/name-map.ts";
 import { makePng } from "./helpers/png.ts";
 import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
+
+/** The most repeats of `unit` (a multiple of 4) the rule still checks: it skips a text over 200,000 characters, so a
+ * longer input timed nothing (several did before the phase 19 final fix wave). */
+const checkedRepeats = (unit: string): number => Math.floor(200_000 / unit.length / 4) * 4;
 
 // Phase 8 §4.1, the core backlog.
 
@@ -182,25 +187,25 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
   ])("a quote opens a value only right after =: %s", (html) => {
     expect(found(card({ first_mes: html }), ID).map((d) => d.path)).toEqual(["/data/first_mes"]);
   });
-  test("an adversarial 200 KB input of apostrophes and equals signs stays fast", { retry: 2 }, () => {
-    for (const text of [`<img a=' `.repeat(25_000), `<img a= "`.repeat(22_000), `<img ='=`.repeat(25_000)]) {
-      const t = Date.now();
-      found(card({ description: text }), ID);
-      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(2000);
+  test("an adversarial 200 KB input of apostrophes and equals signs costs its length", { timeout: 60_000 }, () => {
+    // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
+    // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
+    for (const unit of [`<img a=' `, `<img a= "`, `<img ='=`]) {
+      expectCostGrowth(unit, (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
     }
   });
-  test("adversarial 200 KB inputs with stray quotes and nested tags finish quickly", { retry: 2 }, () => {
-    const inputs = [
-      `<img a="${"<img ".repeat(199)}" `.repeat(300),
-      `<img =${" ".repeat(300)}"${"<img ".repeat(100)}"`.repeat(300),
-      `<img a='${`<img "`.repeat(30)}' `.repeat(2000),
-      "<img ".repeat(40_000),
-      `<img src="//h.example/${"a".repeat(2000)}`.repeat(90),
+  test("adversarial 200 KB inputs with stray quotes and nested tags cost their length", { timeout: 60_000 }, () => {
+    // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
+    // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
+    const units = [
+      `<img a="${"<img ".repeat(199)}" `,
+      `<img =${" ".repeat(300)}"${"<img ".repeat(100)}"`,
+      `<img a='${`<img "`.repeat(30)}' `,
+      "<img ",
+      `<img src="//h.example/${"a".repeat(2000)}`,
     ];
-    for (const text of inputs) {
-      const t = Date.now();
-      found(card({ description: text }), ID);
-      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(1000);
+    for (const unit of units) {
+      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
     }
   });
   test("an <img> inside a quoted value is not a tag of its own; a later tag is still read", () => {
@@ -212,11 +217,11 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
     expect(found(card({ first_mes: `<img alt="src=https://h.example/x.png">` }), ID)).toEqual([]);
     expect(found(card({ first_mes: `<img alt=x> src="https://h.example/x.png"` }), ID)).toEqual([]);
   });
-  test("adversarial quoted 200 KB inputs finish quickly", { retry: 2 }, () => {
-    for (const text of [`<img alt="${"a".repeat(990)}" `.repeat(200), "<img '".repeat(30_000), `<img a="b" `.repeat(18_000)]) {
-      const t = Date.now();
-      found(card({ description: text }), ID);
-      expect(Date.now() - t, text.slice(0, 20)).toBeLessThan(1000);
+  test("adversarial quoted 200 KB inputs cost their length", { timeout: 60_000 }, () => {
+    // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
+    // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
+    for (const unit of [`<img alt="${"a".repeat(990)}" `, "<img '", `<img a="b" `]) {
+      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
     }
   });
 });

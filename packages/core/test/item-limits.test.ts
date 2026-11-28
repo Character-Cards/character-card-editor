@@ -9,6 +9,7 @@ import { MAX_ASSETS, MAX_LOREBOOK_ENTRIES, TOO_MANY_ASSETS, TOO_MANY_ENTRIES } f
 import { MAX_CHANGES, MAX_CHANGE_PATH_CHARS, MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES } from "../src/recorder.ts";
 import { apps, read, toV3, toV4 } from "./helpers/reference.ts";
 import { fnv1a, fnvCollisions } from "./helpers/fnv-collisions.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 const REF_ENTRIES = "more than 50000 lorebook entries";
 const REF_ASSETS = "more than 50000 assets";
@@ -122,7 +123,7 @@ describe("Loss reports: the budget", () => {
   test("the numbers and the text are the reference's", () => {
     expect([MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES]).toStrictEqual([1_000_000, 16_000_000, REF_LOSSES]);
   });
-  test("more than 1,000,000 losses refuse the conversion, extras on or off, as toV4", { timeout: 60_000 }, () => {
+  test("more than 1,000,000 losses refuse the conversion, extras on or off, as toV4", { timeout: 300_000 }, () => {
     // Top-level keys of a V3 card, each dropped by §13.2 step 1: pointers of 3 to 6 characters, so the count is
     // what passes the budget.
     const input: JsonObject = v3({});
@@ -135,7 +136,20 @@ describe("Loss reports: the budget", () => {
       expect(e.code).toBe("too-large");
     }
   });
-  test("within the budget the conversion goes through, as toV4", { timeout: 60_000 }, () => {
+  // The refusal above runs at the budget's size, 1,000,000 losses, so it can't be timed against a smaller run that is
+  // refused too. The cost of recording losses is checked here instead, within the budget: 62,500 dropped keys against
+  // 250,000 (phase 19 final fix wave: the refusal timed out at 60 s in full runs at a load of 5 to 12).
+  test("recording losses toward the budget costs their number", { timeout: 300_000 }, () => {
+    const inputs = new Map([62_500, 250_000].map((n) => {
+      const input: JsonObject = v3({});
+      for (let i = 0; i < n; i++) input[`k${i.toString(36)}`] = 0;
+      return [n, input];
+    }));
+    let losses = 0;
+    expectCostGrowth("liftJson", (n) => { losses = liftJson(inputs.get(n)!, { extras: false }).report.specLosses.length; }, 62_500);
+    expect(losses).toBe(250_000);
+  });
+  test("within the budget the conversion goes through, as toV4", { timeout: 300_000 }, () => {
     // 900,000 pointers of about 17 characters: within both numbers.
     const input = v3({ tags: list(900_000, 0) });
     expect(toV4(input).error).toBeUndefined();
@@ -175,7 +189,7 @@ describe("Loss reports: the budget", () => {
     big.specLoss("/0", "dropped", "§2.3");
     expect(() => big.specLoss("/x", "dropped", "§2.3")).toThrow(REF_LOSSES);
   });
-  test("with extras on, the repair notes have a count of their own, under twice the spec budget's limits", { timeout: 60_000 }, () => {
+  test("with extras on, the repair notes have a count of their own, under twice the spec budget's limits", { timeout: 300_000 }, () => {
     expect([MAX_CHANGES, MAX_CHANGE_PATH_CHARS]).toStrictEqual([2_000_000, 32_000_000]);
     const note = (i: number) => ({ step: "lossless", kind: "mechanical" as const, path: `/${i}`, before: 0, after: 1, specRef: "§2.3", message: "m" });
     const on = new Recorder({ budget: true, countChanges: true });
@@ -214,7 +228,7 @@ describe("Loss reports: the budget", () => {
     return new TextEncoder().encode(JSON.stringify(json));
   };
   for (const kind of ["wi", "agnai"] as const) {
-    test(`${kind === "wi" ? "World Info" : "an Agnai character"} of 900,000 dropped keys near 8 MiB: accepted by the reference, extras off and extras on`, { timeout: 180_000 }, () => {
+    test(`${kind === "wi" ? "World Info" : "an Agnai character"} of 900,000 dropped keys near 8 MiB: accepted by the reference, extras off and extras on`, { timeout: 300_000 }, () => {
       const bytes = nearCap(kind);
       expect(bytes.length).toBeLessThan(8 * 1024 * 1024);
       const ref = kind === "wi" ? apps.readWorldInfo(bytes) : apps.readAgnai(bytes);
@@ -225,7 +239,7 @@ describe("Loss reports: the budget", () => {
       }
     });
   }
-  test("extras on accepts a card extras off accepts, though each loss is also a repair note", { timeout: 60_000 }, () => {
+  test("extras on accepts a card extras off accepts, though each loss is also a repair note", { timeout: 300_000 }, () => {
     // 600,000 top-level keys: each a spec loss (§13.2 step 1) and a change. Counted together they passed 1,000,000.
     const input: JsonObject = v3({});
     for (let i = 0; i < 600_000; i++) input[`k${i.toString(36)}`] = 0;
@@ -235,7 +249,7 @@ describe("Loss reports: the budget", () => {
     expect(on.report.specLosses).toHaveLength(600_000);
     expect(on.report.changes.length).toBeGreaterThan(600_000);
   });
-  test("at the budget's edge: a V2 card with 999,999 extra keys is accepted with extras on and off", { timeout: 180_000 }, () => {
+  test("at the budget's edge: a V2 card with 999,999 extra keys is accepted with extras on and off", { timeout: 300_000 }, () => {
     // Each key is a spec loss and a change; the label and the "V2 read as V3" note pair with none, so the changes pass
     // 1,000,000 (the final review's I1 probe).
     const input: JsonObject = v2({});
@@ -283,7 +297,7 @@ describe("change ids on paths that share a hash (fix round 1)", () => {
     for (const k of keys) input[k] = 0;
     return input;
   };
-  test("65,536 short paths with one FNV-1a hash: liftJson extras off and on, each under 2 s", { timeout: 60_000 }, () => {
+  test("65,536 short paths with one FNV-1a hash: liftJson extras off and on, each under 2 s", { timeout: 300_000 }, () => {
     const keys = fnvCollisions(PREFIX, 16);
     expect(keys).toHaveLength(65_536);
     expect(new Set(keys.slice(0, 64).map((k) => fnv1a(PREFIX + k))).size).toBe(1);
@@ -295,7 +309,7 @@ describe("change ids on paths that share a hash (fix round 1)", () => {
       expect(ms).toBeLessThan(2000);
     }
   });
-  test("512 long paths (past 16,383 characters) with one FNV-1a hash: liftJson extras off and on, each under 2 s", { timeout: 60_000 }, () => {
+  test("512 long paths (past 16,383 characters) with one FNV-1a hash: liftJson extras off and on, each under 2 s", { timeout: 300_000 }, () => {
     const long = "x".repeat(16_400);
     const keys = fnvCollisions(PREFIX + long, 9).map((k) => long + k);
     expect(new Set(keys.slice(0, 8).map((k) => fnv1a(PREFIX + k))).size).toBe(1);
