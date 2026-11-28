@@ -9,12 +9,12 @@ import type { Json, JsonObject } from "../src/json.ts";
 import { FOLDER_META, FolderError, packFolder, unpackCard, type FolderFiles, type FolderProblem } from "../src/folder/index.ts";
 import type { NameMap } from "../src/name-map.ts";
 import { makePng } from "./helpers/png.ts";
-import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
+import { book, card, entry, found, scanned, TEXT_CAP, withEntries } from "./helpers/lint.ts";
 import { expectCostGrowth } from "./helpers/cost.ts";
 
 /** The most repeats of `unit` (a multiple of 4) the rule still checks: it skips a text over 200,000 characters, so a
  * longer input timed nothing (several did before the phase 19 final fix wave). */
-const checkedRepeats = (unit: string): number => Math.floor(200_000 / unit.length / 4) * 4;
+const checkedRepeats = (unit: string): number => Math.floor(TEXT_CAP / unit.length / 4) * 4;
 
 // Phase 8 §4.1, the core backlog.
 
@@ -191,7 +191,7 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
     // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
     // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
     for (const unit of [`<img a=' `, `<img a= "`, `<img ='=`]) {
-      expectCostGrowth(unit, (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
+      expectCostGrowth(unit, (n) => found(card({ description: scanned(unit.repeat(n)) }), ID), checkedRepeats(unit) / 4);
     }
   });
   test("adversarial 200 KB inputs with stray quotes and nested tags cost their length", { timeout: 60_000 }, () => {
@@ -205,7 +205,7 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
       `<img src="//h.example/${"a".repeat(2000)}`,
     ];
     for (const unit of units) {
-      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
+      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: scanned(unit.repeat(n)) }), ID), checkedRepeats(unit) / 4);
     }
   });
   test("an <img> inside a quoted value is not a tag of its own; a later tag is still read", () => {
@@ -221,7 +221,7 @@ describe("5. remote-image-link: a > inside a quoted attribute does not end the t
     // Linear: the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16 (phase 19
     // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
     for (const unit of [`<img alt="${"a".repeat(990)}" `, "<img '", `<img a="b" `]) {
-      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: unit.repeat(n) }), ID), checkedRepeats(unit) / 4);
+      expectCostGrowth(unit.slice(0, 20), (n) => found(card({ description: scanned(unit.repeat(n)) }), ID), checkedRepeats(unit) / 4);
     }
   });
 });

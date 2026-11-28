@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { RULES } from "../src/validate/index.ts";
-import { book, card, found } from "./helpers/lint.ts";
+import { book, card, found, scanned, TEXT_CAP } from "./helpers/lint.ts";
+import { expectCostGrowth } from "./helpers/cost.ts";
 
 const ID = "greeting-holds-definitions";
 const SUGGEST_ALL = "Definitions usually belong in description, personality or appearance, and world facts in a lorebook entry.";
@@ -84,10 +85,13 @@ describe("greeting-holds-definitions (info)", () => {
     expect(found(book(), ID, "lorebook")).toEqual([]);
   });
 
-  test("a 200,000-character adversarial greeting is checked quickly", () => {
-    const nasty = "[a: b".repeat(40_000) + "(\"".repeat(20_000) + "## x\n".repeat(10_000);
-    const start = performance.now();
-    found(card({ first_mes: nasty }), ID);
-    expect(performance.now() - start).toBeLessThan(1500);
+  test("adversarial greetings up to the 200,000-character scan cap cost their length", { timeout: 60_000 }, () => {
+    // Each pattern on its own, within the cap: the rule scans only the first 200,000 characters, so a pattern after
+    // them was never read (the old single input put two of the three past it; phase 19 final re-review R2). Linear:
+    // the large run (4 times the size) about 4 times the small one, where a quadratic cost is 16.
+    for (const unit of ["[a: b", "(\"", "## x\n", "Name: x\n", "Age(\""]) {
+      const most = Math.floor(TEXT_CAP / unit.length / 4) * 4;
+      expectCostGrowth(unit, (n) => found(card({ first_mes: scanned(unit.repeat(n)) }), ID), most / 4);
+    }
   });
 });

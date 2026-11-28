@@ -56,3 +56,14 @@ export function fixAll(doc: JsonObject, rule: string, kind: "card" | "lorebook" 
 /** The content of entry `i` of a card's lorebook. */
 export const contentOf = (doc: JsonObject, i = 0): unknown =>
   (((doc.data as JsonObject).character_book as JsonObject).entries as JsonObject[])[i]!.content;
+
+/** The text rules' scan cap: remote-image-link, repeated-text and greeting-holds-definitions skip a longer text (each
+ * rule's "not checked" test pins it). */
+export const TEXT_CAP = 200_000;
+
+/** A lint cost test's input, checked to be within TEXT_CAP: past it the rule skips the text, and the test would time
+ * the skip instead of the scan (phase 19 final re-review R2). The check is a length compare, so it costs nothing. */
+export function scanned(text: string): string {
+  expect(text.length, "a cost test's input is within the scan cap").toBeLessThanOrEqual(TEXT_CAP);
+  return text;
+}

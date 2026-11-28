@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { quickFix, RULES } from "../src/validate/index.ts";
-import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
+import { book, card, entry, found, scanned, TEXT_CAP, withEntries } from "./helpers/lint.ts";
 import { expectCostGrowth } from "./helpers/cost.ts";
 
 const rule = (id: string) => RULES.find((r) => r.id === id)!;
@@ -141,8 +141,8 @@ describe("remote-image-link (warning)", () => {
     // final fix wave: the bare bound failed in full runs at a load of 5 to 12).
     // The rule skips a text over 200,000 characters: each input is the most repeats it still checks.
     for (const unit of ["![", "<img ", "<img src="]) {
-      const most = Math.floor(200_000 / unit.length / 4) * 4;
-      expectCostGrowth(unit, (n) => found(card({ description: unit.repeat(n) }), ID), most / 4);
+      const most = Math.floor(TEXT_CAP / unit.length / 4) * 4;
+      expectCostGrowth(unit, (n) => found(card({ description: scanned(unit.repeat(n)) }), ID), most / 4);
     }
   });
   test("a text over 200,000 characters is not checked", () => {
