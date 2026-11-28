@@ -2,6 +2,7 @@
 // infinities have no JSON form: JSON text such as `1e400` parses to Infinity, and code can hand in NaN. A converter
 // reads each as absent (`null`), reports it at its own pointer and keeps the original; validate reports each; a
 // writer refuses them (write.ts).
+import { MAX_DEPTH, TREE_WALK_VISITS } from "./json.ts";
 
 /** At most this many are read; past it the input is refused (the reference's MAX_NON_FINITE): each reported pointer
  * costs as much as the value is deep. */
@@ -31,18 +32,152 @@ function put(target: Container, key: string, v: unknown): void {
 
 /**
  * The value with each number that is not finite read as `null`, and `report(pointer, original)` called for each, in
- * the order found. Returns the input itself (no copy) when it holds none; otherwise only the containers on the way to
- * one are copied, so the input is never changed. Returns undefined, and reports nothing, when it holds more than
- * MAX_NON_FINITE, or their pointers more than MAX_NON_FINITE_CHARS characters in all: the caller refuses the input.
- * The characters are counted as the walk goes, from each container's own count, so no pointer is built before the
- * whole count is known.
+ * the order found: the numbers directly in an array or object, in its order, then what its arrays and objects hold,
+ * the last of them first. Returns the input itself (no copy) when it holds none; otherwise only the containers on the
+ * way to one are copied, so the input is never changed. Returns undefined, and reports nothing, when it holds more
+ * than MAX_NON_FINITE, or their pointers more than MAX_NON_FINITE_CHARS characters in all: the caller refuses the
+ * input. A container shared by two parents (a value built in code) is reported at the first pointer that reaches it,
+ * and every parent gets the same copy, so no such number is left anywhere; a cycle stays a cycle.
  *
- * One walk, iterative: each container is visited once and kept with a link to its parent, and a pointer is built
- * only for a number that is found, so memory follows the value's size, not its size times its depth. A container
- * shared by two parents (a value built in code) is reported at the first pointer that reaches it, and every parent
- * gets the same copy, so no such number is left anywhere; a cycle stays a cycle.
+ * The value is first walked as a tree (the reference's treePaths, cbab27a), with one frame for each level and nothing
+ * kept for each array or object but those above a number that is not finite. Where that walk can't tell that its
+ * answer is the one finiteCopyShared gives (deeper than MAX_DEPTH, past TREE_WALK_VISITS values looked at, or an array
+ * or object above such a number reached a second time), finiteCopyShared, the walk it replaced, answers.
  */
 export function finiteCopy<T>(value: T, report: (pointer: string, original: number) => void): T | undefined {
+  if (isBad(value)) {
+    report("", value);
+    return null as T;
+  }
+  if (!isContainer(value)) return value;
+  const found = treeFound(value);
+  if (found === NOT_A_TREE) return finiteCopyShared(value, report);
+  if (found === null) return undefined;
+  if (found.length === 0) return value;
+  // In a tree each array or object above such a number has one place, so a copy is told from the original by
+  // identity: the copy of a parent first holds the original child, which is copied the first time it is passed.
+  const root: Container = Array.isArray(value) ? value.slice() : { ...value };
+  for (const { keys, original } of found) {
+    let src: Container = value;
+    let dst = root;
+    for (let i = 0; i < keys.length - 1; i++) {
+      const k = keys[i]!;
+      const s = (src as Record<string, unknown>)[k] as Container;
+      let d = (dst as Record<string, unknown>)[k] as Container;
+      if (d === s) {
+        d = Array.isArray(s) ? s.slice() : { ...s };
+        put(dst, k, d);
+      }
+      src = s;
+      dst = d;
+    }
+    put(dst, keys[keys.length - 1]!, null);
+    report(keys.map((k) => `/${escape(k)}`).join(""), original);
+  }
+  return root as T;
+}
+
+const NOT_A_TREE = Symbol("not a tree");
+
+/**
+ * The numbers that are not finite in a tree, each with the keys of its path, in finiteCopy's order; null past the
+ * limits; NOT_A_TREE when finiteCopyShared must answer. One frame for each level: the array or object, its keys (null
+ * for an array), the next index to look at (going down from the last), the visit's number, the characters of its
+ * pointer, and the key it was reached by. Only the arrays and objects above such a number are remembered (`owner`),
+ * at most MAX_NON_FINITE paths of them. Past the limit of characters it walks on without keeping paths: the answer is
+ * null only if no array or object above one is reached again, since a shorter path to it could count for less.
+ */
+function treeFound(v: Container): { keys: string[]; original: number }[] | null | typeof NOT_A_TREE {
+  const objs: Container[] = [];
+  const names: (string[] | null)[] = [];
+  const next: number[] = [];
+  const ids: number[] = [];
+  const lens: number[] = [];
+  const via: string[] = [];
+  const owner = new Map<Container, number>();
+  let found: { keys: string[]; original: number }[] = [];
+  let count = 0;
+  let chars = 0;
+  let visits = 0;
+  let looked = 0;
+  let over = false;
+  const item = (x: Container, keys: string[] | null, i: number): unknown =>
+    keys === null ? (x as unknown[])[i] : (x as Record<string, unknown>)[keys[i]!];
+
+  /** Notes the numbers directly in `x` and puts it on the stack. Returns what ends the walk, if anything does. */
+  const enter = (x: Container, key: string, len: number): null | typeof NOT_A_TREE | undefined => {
+    if (objs.length >= MAX_DEPTH) return NOT_A_TREE;
+    const keys = Array.isArray(x) ? null : Object.keys(x);
+    const n = keys === null ? (x as unknown[]).length : keys.length;
+    if ((looked += n) > TREE_WALK_VISITS) return NOT_A_TREE;
+    if (n === 0) return undefined;
+    visits++;
+    const top = objs.length;
+    objs.push(x);
+    names.push(keys);
+    ids.push(visits);
+    lens.push(len);
+    via.push(key);
+    let last = -1;
+    for (let i = 0; i < n; i++) {
+      const y = item(x, keys, i);
+      if (isContainer(y)) last = i;
+      else if (isBad(y)) {
+        // Each array or object above the number belongs to this visit of it, or the value is no tree.
+        for (let f = top; f >= 0; f--) {
+          const id = owner.get(objs[f]!);
+          if (id === ids[f]) break; // and so do the ones above it
+          if (id !== undefined) return NOT_A_TREE;
+          owner.set(objs[f]!, ids[f]!);
+        }
+        const k = keys === null ? String(i) : keys[i]!;
+        chars += len + k.length + 1;
+        if (++count > MAX_NON_FINITE) return null; // each is a different number, so any walk finds as many
+        if (chars > MAX_NON_FINITE_CHARS) {
+          over = true;
+          found = [];
+        } else if (!over) {
+          const path = via.slice(1);
+          path.push(k);
+          found.push({ keys: path, original: y });
+        }
+      }
+    }
+    next.push(last);
+    return undefined;
+  };
+
+  let end = enter(v, "", 0);
+  if (end !== undefined) return end;
+  while (objs.length > 0) {
+    const top = objs.length - 1;
+    const x = objs[top]!;
+    const keys = names[top]!;
+    let i = next[top]!;
+    while (i >= 0 && !isContainer(item(x, keys, i))) i--;
+    if (i < 0) {
+      objs.pop();
+      names.pop();
+      next.pop();
+      ids.pop();
+      lens.pop();
+      via.pop();
+      continue;
+    }
+    next[top] = i - 1;
+    const k = keys === null ? String(i) : keys[i]!;
+    end = enter(item(x, keys, i) as Container, k, lens[top]! + k.length + 1);
+    if (end !== undefined) return end;
+  }
+  return over ? null : found;
+}
+
+/**
+ * finiteCopy as it was (f39132f), for any value: each container is visited once and kept with a link to its parent,
+ * and a pointer is built only for a number that is found, so memory follows the value's size, not its size times its
+ * depth. The characters are counted as the walk goes, from each container's own count.
+ */
+export function finiteCopyShared<T>(value: T, report: (pointer: string, original: number) => void): T | undefined {
   if (isBad(value)) {
     report("", value);
     return null as T;
@@ -150,9 +285,53 @@ export const BIGINT_WRITE = "cannot write a BigInt";
  * What in a value no writer writes: a number that is not finite (JSON.stringify would write `null`), boxed or not
  * (JSON.stringify unboxes `new Number(NaN)`), or a BigInt, boxed or not (JSON.stringify throws a TypeError). The first
  * one found in the order JSON.stringify meets them, as the reference's writers report it; null when there is none.
- * Iterative; each container is visited once.
+ *
+ * Iterative, with one frame for each level and nothing for each array or object: a value held in two places is
+ * looked at in each, which finds nothing more. Deeper than MAX_DEPTH (a cycle is) or past TREE_WALK_VISITS values
+ * looked at, unwritableShared, the walk it replaced, answers from the start.
  */
 export function unwritable(value: unknown): "not-finite" | "bigint" | null {
+  // One frame for each level: the array or object, its keys (null for an array) and the next index.
+  const objs: Container[] = [];
+  const names: (string[] | null)[] = [];
+  const at: number[] = [];
+  let looked = 0;
+  /** What `x` itself makes of the answer; "entered" for an array or object put on the stack. */
+  const look = (x: unknown): "not-finite" | "bigint" | null | "entered" | "give up" => {
+    if (typeof x === "number" || boxed(x, Number.prototype.valueOf)) return Number.isFinite(Number(x)) ? null : "not-finite";
+    if (typeof x === "bigint" || boxed(x, BigInt.prototype.valueOf)) return "bigint";
+    if (!isContainer(x)) return null;
+    if (objs.length >= MAX_DEPTH) return "give up";
+    const keys = Array.isArray(x) ? null : Object.keys(x);
+    if ((looked += keys === null ? (x as unknown[]).length : keys.length) > TREE_WALK_VISITS) return "give up";
+    objs.push(x);
+    names.push(keys);
+    at.push(0);
+    return "entered";
+  };
+  let r = look(value);
+  for (;;) {
+    if (r === "give up") return unwritableShared(value);
+    if (r === "not-finite" || r === "bigint") return r;
+    if (objs.length === 0) return null;
+    const top = objs.length - 1;
+    const x = objs[top]!;
+    const keys = names[top]!;
+    const i = at[top]!;
+    if (i >= (keys === null ? (x as unknown[]).length : keys.length)) {
+      objs.pop();
+      names.pop();
+      at.pop();
+      r = null;
+      continue;
+    }
+    at[top] = i + 1;
+    r = look(keys === null ? (x as unknown[])[i] : (x as Record<string, unknown>)[keys[i]!]);
+  }
+}
+
+/** unwritable as it was (f39132f), for any value: each container is visited once. */
+export function unwritableShared(value: unknown): "not-finite" | "bigint" | null {
   const seen = new Set<Container>();
   const stack: unknown[] = [value];
   while (stack.length) {

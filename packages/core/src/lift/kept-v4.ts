@@ -1,4 +1,4 @@
-import { deepEqual, isObject, type Json, type JsonObject } from "../json.ts";
+import { clone, deepEqual, isObject, type Json, type JsonObject } from "../json.ts";
 import { getAt, parsePointer, pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { REWRITTEN_ON_EXPORT } from "../written-v3.ts";
@@ -107,7 +107,7 @@ export function restoreKeptV4(doc: JsonObject, kind: "card" | "lorebook", rec: R
   }
   for (const at of Object.keys(kept).sort(byPlace)) {
     const value = kept[at]!;
-    const done = unclamped(doc, at, value) ?? place(doc, at, structuredClone(value));
+    const done = unclamped(doc, at, value) ?? place(doc, at, clone(value));
     if (done === "no") {
       keepOriginal(data, `${base}${pointer(at)}`, value);
       rec.add({ step: "kept-v4", kind: "loss", path: at, before: value, after: getAt(doc, at),

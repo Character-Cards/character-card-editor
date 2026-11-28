@@ -11,6 +11,7 @@ import { cardChunk, makePng } from "./helpers/png.ts";
 import { JPEG } from "./helpers/voxta-fixtures.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { buildZip, type ZipEntry } from "./helpers/zip-build.ts";
+import { NameMap } from "../src/name-map.ts";
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const join = (...parts: Uint8Array[]): Uint8Array => {
@@ -94,7 +95,7 @@ describe("CHARX, entries", () => {
     const repeats: [string, boolean][] = [];
     const members = unzipMembers(bytes, 1e9, undefined, (name, same) => repeats.push([name, same]));
     expect(repeats).toStrictEqual([["a.txt", false], ["b.txt", true], ["card.json", false]]);
-    expect(members).toBeInstanceOf(Map);
+    expect(members).toBeInstanceOf(NameMap); // phase 18: a Map of names that costs a long one its length
     expect([...members.keys()]).toStrictEqual(["card.json", "a.txt", "b.txt"]);
     expect(new TextDecoder().decode(members.get("a.txt"))).toBe("two");
     expect(ours(bytes)).toStrictEqual(card("Last"));

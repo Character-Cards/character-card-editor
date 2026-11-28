@@ -93,8 +93,8 @@ describe("readRisum", () => {
     const inner = writeRisum(CHARX_MODULE);
     expect(readRisum(fixture("tidewatch.module.charx"))).toEqual({ module: CHARX_MODULE, type: "risuModule" });
     expect(readRisum(zipSync({ "x/y/Module.RISUM": inner, "x/readme.txt": Uint8Array.from([1]) }))).toEqual({ module: CHARX_MODULE, type: "risuModule" });
-    expect(moduleMember({ "a/module.risum.bak": inner, "b/module.risum": inner })).toBe("b/module.risum");
-    expect(moduleMember({ "module.risumx": inner })).toBeUndefined();
+    expect(moduleMember(Object.keys({ "a/module.risum.bak": inner, "b/module.risum": inner }))).toBe("b/module.risum");
+    expect(moduleMember(Object.keys({ "module.risumx": inner }))).toBeUndefined();
   });
   test("a module CHARX past the CHARX expansion limit is too-large", () => {
     const zip = zipSync({ "module.risum": writeRisum(CHARX_MODULE) });

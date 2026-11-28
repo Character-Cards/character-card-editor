@@ -5,6 +5,7 @@ import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readTextWithin, textKeyword
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
 import { checkParsed, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
+import { NameMap, NameSet } from "../name-map.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -137,7 +138,7 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
  * archive's card files count as files. One sort for all the paths (folderClashes). */
 function noteClashes(checked: { path: string; noted: boolean }[], cardFiles: string[], notes: UnpackNote[]): void {
   const marks = folderClashes([...cardFiles, ...checked.map((c) => c.path)]);
-  const done = new Set<string>();
+  const done = new NameSet();
   checked.forEach((c, i) => {
     if (!marks[cardFiles.length + i] || c.noted || done.has(c.path)) return;
     done.add(c.path);
@@ -151,7 +152,7 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
   const assets: Record<string, Uint8Array> = {};
   const image: PngChunk[] = [];
   const notes: UnpackNote[] = [];
-  const pathKeys = new Map<string, string>();
+  const pathKeys = new NameMap<string>();
   const checked: { path: string; noted: boolean }[] = [];
   if (badEndCrc) {
     notes.push({ kind: "info", message: "The picture's end chunk (IEND) has a wrong checksum. It holds no data, so the card was read anyway." });
@@ -256,13 +257,13 @@ export { unzipMembers };
 
 /** A CHARX's members, a path given twice keeping its first place and the last bytes (packages/CHOICES.md, "CHARX,
  * entries"); each repeat is reported in `notes`. */
-function charxMembers(bytes: Uint8Array, maxExpanded: number): { members: Map<string, Uint8Array>; repeats: { name: string; same: boolean }[]; over: Map<string, number> } {
+function charxMembers(bytes: Uint8Array, maxExpanded: number): { members: NameMap<Uint8Array>; repeats: { name: string; same: boolean }[]; over: Map<string, number> } {
   const repeats: { name: string; same: boolean }[] = [];
   const onRepeat: OnRepeat = (name, same) => {
     repeats.push({ name, same });
   };
   // A card file whose declared size is over the cap is never inflated (packages/CHOICES.md, "CHARX, size limit").
-  const cap: MemberCap = { names: new Set(["card_v4.json", "card.json"]), max: MAX_CARD_BYTES, over: new Map() };
+  const cap: MemberCap = { names: new NameSet(["card_v4.json", "card.json"]), max: MAX_CARD_BYTES, over: new Map() };
   return { members: unzipMembers(bytes, maxExpanded, undefined, onRepeat, cap), repeats, over: cap.over };
 }
 
@@ -276,7 +277,6 @@ function unpackCharx(bytes: Uint8Array, maxExpanded: number): Unpacked {
 }
 
 function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] = [], over: ReadonlyMap<string, number> = new Map()): Unpacked {
-  const files = Object.fromEntries(members);
   const payloads: Payload[] = [];
   for (const path of ["card_v4.json", "card.json"] as const) {
     const big = over.get(path);
@@ -293,7 +293,7 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
     }
   }
-  const member = moduleMember(files);
+  const member = moduleMember(members.keys());
   if (!payloads.length && member !== undefined) {
     // A module CHARX (§2.2): its module.risum is the file; a lorebook has no place for the archive's other files.
     const payload: Payload = { location: { kind: "risum", path: member }, json: parseRisum(members.get(member)!) };
@@ -306,7 +306,7 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
   if (!payloads.length) throw new ReadError("no-card", "The CHARX archive has no card_v4.json or card.json.");
   if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
   const assets: Record<string, Uint8Array> = {};
-  const pathKeys = new Map<string, string>();
+  const pathKeys = new NameSet();
   const checked: { path: string; noted: boolean }[] = [];
   for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
@@ -315,7 +315,7 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
     const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null);
     if (why !== null) notes.push(unsafeNote(path, why));
     checked.push({ path, noted: why !== null });
-    if (!pathKeys.has(key)) pathKeys.set(key, path);
+    pathKeys.add(key);
   }
   // A card file past MAX_CARD_BYTES is never inflated, but it is still a file of the archive: an asset under it is
   // noted, as the reference marks it (packages/CHOICES.md, "Card size limit").

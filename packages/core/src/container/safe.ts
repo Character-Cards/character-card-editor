@@ -2,22 +2,15 @@ import { ReadError } from "../errors.ts";
 import { detect } from "../detect.ts";
 import type { SourceForm } from "../model.ts";
 import { inflateAtMost, InflateError } from "./inflate.ts";
+import { MAX_DEPTH, tooDeep } from "../json.ts";
+import { NameMap, type NameSet } from "../name-map.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
-export const MAX_JSON_DEPTH = 1000;
+export const MAX_JSON_DEPTH = MAX_DEPTH;
 
 /** Whether `value` nests arrays and objects deeper than MAX_JSON_DEPTH levels (the value itself is level 1).
- * Iterative, so a very deep value can't overflow the stack here. */
-export function nestedTooDeep(value: unknown): boolean {
-  const stack: [unknown, number][] = [[value, 1]];
-  while (stack.length) {
-    const [v, depth] = stack.pop()!;
-    if (typeof v !== "object" || v === null) continue;
-    if (depth > MAX_JSON_DEPTH) return true;
-    for (const child of Object.values(v)) if (typeof child === "object" && child !== null) stack.push([child, depth + 1]);
-  }
-  return false;
-}
+ * Iterative, so a very deep value can't overflow the stack here, with one frame for each level (json.ts tooDeep). */
+export const nestedTooDeep = (value: unknown): boolean => tooDeep(value, MAX_JSON_DEPTH);
 
 /** Throws ReadError("bad-json") when `value` is nested deeper than MAX_JSON_DEPTH levels. */
 export function checkDepth<T>(value: T): T {
@@ -146,10 +139,13 @@ const END = 0x06054b50, END64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x
 const MAX32 = 0xffffffff;
 // ignoreBOM: a name that starts with U+FEFF keeps it, so "\uFEFFcard.json" is not card.json.
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+/** Each byte as the character of that code (ISO 8859-1; TextDecoder's "latin1" is windows-1252): each byte widened to a
+ * UTF-16 unit and decoded at once, since a string grown a character at a time cost a name of 16,400 bytes 1 ms. */
+const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
 const latin1 = (b: Uint8Array): string => {
-  let s = "";
-  for (const x of b) s += String.fromCharCode(x);
-  return s;
+  const units = new Uint8Array(b.length * 2); // little-endian, whatever the machine's order
+  for (let i = 0; i < b.length; i++) units[2 * i] = b[i]!;
+  return utf16.decode(units);
 };
 
 /** Where the end of central directory record starts, searched for backwards over at most the last
@@ -170,7 +166,8 @@ const refuseRepeat: OnRepeat = (name) => {
  * A zip's members by path, in archive order (packages/CHOICES.md, "CHARX, locating" and "CHARX, entries"). The
  * archive is found from its end of central directory record, so it may follow other bytes (a JPEG): the bytes before
  * it are its size less where the central directory says it starts, so offsets adjusted for the prefix (`zip -A`)
- * read too. ZIP64 records are read. Entries are held in a Map, so `__proto__` is an ordinary path. Directory entries
+ * read too. ZIP64 records are read. Entries are held in a NameMap (name-map.ts: a long name costs its length, not the
+ * number of names of its length), so `__proto__` is an ordinary path. Directory entries
  * are left out. A path given twice keeps its first place and the last bytes, and `onRepeat` hears of it (by default
  * the archive is refused). An archive whose members expand beyond `maxExpanded` (§4.4) is ReadError("too-large"),
  * checked against the declared sizes before anything is inflated. Inflating stops as soon as a member passes its
@@ -178,8 +175,8 @@ const refuseRepeat: OnRepeat = (name) => {
  * central records whose local entries overlap (each entry is read at most once) and a ZIP64 size or offset read from
  * past the end of the file. A CHARX's refusal for these gives the reference's `bad ZIP: …` message.
  */
-export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat, cap?: MemberCap): Map<string, Uint8Array> {
-  const files = new Map<string, Uint8Array>();
+export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: () => ReadError = badZip, onRepeat: OnRepeat = refuseRepeat, cap?: MemberCap): NameMap<Uint8Array> {
+  const files = new NameMap<Uint8Array>();
   try {
     const e = endRecordOffset(bytes);
     if (e < 0) throw onError();
@@ -283,7 +280,7 @@ function refusal(onError: () => ReadError, why: string): ReadError {
 
 /** A member cap for unzipMembers: each of `names` whose declared size passes `max` is not inflated and not returned;
  * its declared size is put in `over` instead. */
-export interface MemberCap { names: ReadonlySet<string>; max: number; over: Map<string, number> }
+export interface MemberCap { names: NameSet; max: number; over: Map<string, number> }
 
 /** A central record, read before anything is inflated: `local` is where its local header starts, `start` and `end`
  * where its data does. */

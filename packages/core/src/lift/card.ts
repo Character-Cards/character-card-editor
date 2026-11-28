@@ -14,6 +14,7 @@ import { noteCard } from "./schema-drops.ts";
 import { v3SchemaPass } from "./v3-schema.ts";
 import { checkItems } from "../container/safe.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
+import { ValueMap } from "../name-map.ts";
 
 export const V4_STANDARD = ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"] as const;
 const STANDARD_EXT = new Set<string>([...V4_STANDARD, "localizations", "asset_info"]);
@@ -423,11 +424,11 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
   if (!Array.isArray(info)) rec.specLoss(`${base}/extensions/asset_info`, "dropped", "§13.3");
   // The first asset of each name and type, found once, so each item costs a lookup and not a scan of the assets (the
   // reference's byName, RESULT.audit5 F4). Types are compared after x-risu-asset became inline, above.
-  const byName = new Map<Json | undefined, Map<Json | undefined, number>>();
+  const byName = new ValueMap<ValueMap<number>>();
   assets.forEach((a, n) => {
     if (!isObject(a)) return;
     let types = byName.get(a.name);
-    if (types === undefined) byName.set(a.name, (types = new Map()));
+    if (types === undefined) byName.set(a.name, (types = new ValueMap()));
     if (!types.has(a.type)) types.set(a.type, n);
   });
   for (const [i, raw] of listed(info).entries()) {

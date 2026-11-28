@@ -7,6 +7,7 @@
 import { clone, isObject, own, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginalOnce, type Recorder } from "../recorder.ts";
+import { NameSet } from "../name-map.ts";
 
 type Path = readonly (string | number)[];
 type Check = (v: Json) => boolean;
@@ -146,8 +147,8 @@ function v3Assets(data: JsonObject, assets: Json[], report: Report): void {
       report(["data", "assets", i, "name"], was, "changed");
     }
     if (mains.length < 2) continue;
-    // Names as written, compared with ===; a Set of them costs their length once each.
-    const used = new Set<string>(of.map(([, a]) => a.name as string));
+    // Names as written, compared with ===; a NameSet of them costs their length once each (name-map.ts).
+    const used = new NameSet(of.map(([, a]) => a.name as string));
     for (const [, x] of info) if (typeof x.variant_of === "string") used.add(x.variant_of);
     let k = 2;
     for (const [i, a] of mains.slice(1)) {

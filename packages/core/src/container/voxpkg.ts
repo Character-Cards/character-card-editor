@@ -5,6 +5,7 @@ import { safePath } from "../assets.ts";
 import { isPng, readPng } from "./png.ts";
 import type { ItemRef } from "./unpack.ts";
 import { checkDepth } from "./safe.ts";
+import { NameMap, NameSet } from "../name-map.ts";
 
 /** Voxta's packages (phase 7 §2.2, §5): a zip of Characters/<id>/character.json, Books/<id>/book.json (or
  * MemoryBooks/<id>/book.json), Scenarios/<id>/scenario.json, Collections/<id>/collection.json and an optional root
@@ -70,8 +71,8 @@ function extOf(name: string): string {
  * from the name itself, with a counter per name, so the work stays linear). */
 class Uris {
   /** The card files a CHARX export writes at its root are never an asset's URI. */
-  #taken = new Set<string>(["embeded://card.json", "embeded://card_v4.json"]);
-  #last = new Map<string, number>();
+  #taken = new NameSet(["embeded://card.json", "embeded://card_v4.json"]);
+  #last = new NameMap<number>();
   /** The URIs that came out different from the one their name made, with that wanted one. */
   readonly renamed: { wanted: string; uri: string }[] = [];
   take(path: string): string {
@@ -149,7 +150,8 @@ const readablePng = (data: Uint8Array): boolean => {
  */
 export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[] {
   const paths = files(members);
-  const used = new Set<string>();
+  // Names from the file: kept in a NameSet or NameMap (name-map.ts), where a long one costs its length.
+  const used = new NameSet();
   const pkg = members.has("package.json") ? parseMember(members, "package.json") : undefined;
   if (pkg) used.add("package.json");
   const books: { json: JsonObject; path: string; folder: string }[] = [];
@@ -170,7 +172,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
   if (!characters.length && !books.length) throw new ReadError("no-card", "The Voxta package holds no character and no memory book.");
 
   /** A character's MemoryBooks name books by Id; when two books share one, the first is linked. */
-  const byId = new Map<string, JsonObject>();
+  const byId = new NameMap<JsonObject>();
   for (const b of books) {
     const id = idOf(b.json, b.folder);
     if (!byId.has(id)) byId.set(id, b.json);
@@ -180,7 +182,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
   if (entryAt > 0) characters.unshift(...characters.splice(entryAt, 1));
 
   const out: (VoxtaItem & { holder: Holder })[] = [];
-  const ids = new Set<string>();
+  const ids = new NameSet();
   /** Item ids are unique within the file: a repeated GUID gets `#2`, `#3`, … */
   const unique = (id: string): string => {
     let n = 1;

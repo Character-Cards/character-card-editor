@@ -4,6 +4,7 @@ import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts"
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { assetPathKey, bytesView, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
+import { NameMap, NameSet } from "../name-map.ts";
 
 /** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
 export type FolderFiles = Map<string, Uint8Array>;
@@ -94,11 +95,11 @@ const sameName = (p: string): string => p.normalize("NFC").toLowerCase().normali
 /** The paths whose name (sameName) is the name of a folder of another path: `a` of `A/b.png`. The names are sorted once
  * with `/` lowest, so the paths under a folder come right after it, and each is compared with the next: the cost is
  * a sort, not a string for each folder of each path, which a path of many segments made its length squared. */
-function folderNames(paths: readonly string[]): Set<string> {
+function folderNames(paths: readonly string[]): NameSet {
   // `/` becomes "\u0000\u0001" and a NUL "\u0000\u0002": an injective form in which a folder's separator sorts lowest.
   const keys = paths.map((p) => sameName(p).replaceAll("\u0000", "\u0000\u0002").replaceAll("/", "\u0000\u0001"));
   const order = keys.map((_, i) => i).sort((x, y) => (keys[x]! < keys[y]! ? -1 : keys[x]! > keys[y]! ? 1 : 0));
-  const out = new Set<string>();
+  const out = new NameSet();
   for (let s = 0; s < order.length; ) {
     const k = keys[order[s]!]!;
     let e = s;
@@ -120,7 +121,7 @@ function replaceKey(obj: JsonObject, key: string, as: string, value: Json): Json
  * names (`named`) is held to the uri's rule, which refuses a `%` and a `#` too, as every writer refuses that card; any
  * other key is a file name, held to the asset path rule only, as the CHARX writer holds it (packages/CHOICES.md,
  * "CHARX, asset paths"). */
-function assetPath(key: string, named: ReadonlySet<string>): string | undefined {
+function assetPath(key: string, named: NameSet): string | undefined {
   if (key.startsWith(EMBEDDED)) {
     const rel = key.slice(EMBEDDED.length);
     const safe = named.has(key) ? unsafeEmbeddedUri(key) === null : unsafeAssetPath(rel) === null;
@@ -207,7 +208,9 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   const metaJson: JsonObject = { format: FORMAT, kind, container: meta.container };
   if (meta.source) metaJson.source = { fileName: meta.source.fileName, sha256: meta.source.sha256 };
   // The binary keys a card uri names.
-  const named: ReadonlySet<string> = new Set(kind === "card" ? embeddedUris(doc).map((u) => u.uri) : []);
+  // Names from the card are kept in NameSets and NameMaps (name-map.ts), where a long one costs its length. The
+  // folder's files stay a Map (FolderFiles, the API's type).
+  const named = new NameSet(kind === "card" ? embeddedUris(doc).map((u) => u.uri) : []);
   const order = Object.keys(binaries.assets).flatMap((key) => assetPath(key, named) ?? []);
   if (order.length) metaJson.assets = order;
   files.set(FOLDER_META, jsonFile(metaJson));
@@ -253,7 +256,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     if (picture === undefined) problem("image", "bad-marker", "The picture is not bytes, and a folder holds only bytes.");
     else files.set(PICTURE, picture);
   }
-  const assetKeys = new Map<string, string>();
+  const assetKeys = new NameMap<string>();
   const cardFiles = ["card_v4.json", "card.json"];
   const asked: { key: string; path: string }[] = [];
   for (const [key, given] of Object.entries(binaries.assets)) {
@@ -279,7 +282,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   // Case-insensitive file systems: no two paths, and no file and folder, may be equal ignoring case.
   const lower = sameName;
   const dirs = folderNames([...files.keys()]);
-  const seenPaths = new Map<string, string>();
+  const seenPaths = new NameMap<string>();
   for (const path of files.keys()) {
     const earlier = seenPaths.get(lower(path));
     if (earlier !== undefined) problem(path, "bad-marker", `${path} and ${earlier} are one file on a file system that ignores case or Unicode normalization.`);
@@ -289,7 +292,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   // The check above sees a file that is a folder when plain case folding does; the asset path key (full Unicode
   // mappings) sees more. Each clash it finds is named, once: not when that same path is already reported.
   const marks = folderClashes([...cardFiles, ...asked.map((a) => a.path)]);
-  const reported = new Set(problems.map((p) => p.path));
+  const reported = new NameSet(problems.map((p) => p.path));
   asked.forEach(({ key, path }, i) => {
     if (!marks[cardFiles.length + i] || reported.has(key) || reported.has(ASSETS + path)) return;
     problem(key, "bad-marker", `The binary ${key} ${FOLDER_CLASH} (an asset path and one of its folders), so the card can't be written as a CHARX.`);
@@ -324,17 +327,18 @@ function markerTarget(v: JsonObject): string | undefined {
  */
 export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" | "lorebook"; binaries: Binaries; meta: FolderMeta } {
   const problems: FolderProblem[] = [];
-  const used = new Set<string>();
+  // Paths are kept in NameSets and NameMaps (name-map.ts), where a long one costs its length.
+  const used = new NameSet();
   const problem = (path: string, code: FolderProblemCode, message: string): void => void problems.push({ path, code, message });
   /** Dot entries (`.git/`, `.DS_Store`, swap files) are not part of the card: ignored, not read. */
-  const files: FolderFiles = new Map([...input].filter(([path]) => !hidden(path)));
+  const files = new NameMap<Uint8Array>([...input].filter(([path]) => !hidden(path)));
   // A name no folder path may have (a file system allows it): reported, and the file is not read.
   for (const path of [...files.keys()].sort()) {
     if (!CONTROL.test(path)) continue;
     problem(path, "bad-marker", `${JSON.stringify(path)} has a control character in its name; a folder path may not.`);
     files.delete(path);
   }
-  const byLowerCase = new Map<string, string>();
+  const byLowerCase = new NameMap<string>();
   for (const path of [...files.keys()].sort()) {
     const earlier = byLowerCase.get(sameName(path));
     if (earlier === undefined) byLowerCase.set(sameName(path), path);
@@ -416,7 +420,7 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
       read.push({ entry: entry as JsonObject & { id: string | number }, path, folder });
     }
     const entryFolder = entryFolders(read.map((r) => r.entry.id));
-    const found = new Map<string, { entry: JsonObject; path: string }>();
+    const found = new NameMap<{ entry: JsonObject; path: string }>();
     for (const { entry, path, folder } of read) {
       const want = entryFolder(entry.id);
       if (want !== folder) problem(path, "entry-id-mismatch", `The id ${JSON.stringify(entry.id)} belongs in the folder ${want}, not ${folder}.`);
@@ -429,7 +433,7 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
       problem(bookPath, "bad-marker", '"order" must be an array of entry ids.');
       return [];
     }
-    const listed = new Set<string>();
+    const listed = new NameSet();
     const entries: Json[] = [];
     for (const id of order) {
       const key = JSON.stringify(id);
@@ -497,14 +501,14 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   // unpack wrote them), then any others in path order.
   const binaries: Binaries = { assets: {} };
   const sorted = [...files.keys()].sort();
-  const seenListed = new Set<string>();
+  const seenListed = new NameSet();
   for (const p of assetOrder) {
     // A listed path with no file (deleted or renamed in the folder) is only left out of the order.
     if (!p.startsWith(ASSETS)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets", which is not under ${ASSETS}.`);
     else if (seenListed.has(p)) problem(FOLDER_META, "bad-meta", `${FOLDER_META} lists ${JSON.stringify(p)} in "assets" more than once.`);
     seenListed.add(p);
   }
-  const listedFirst = new Set(assetOrder.filter((p) => p.startsWith(ASSETS) && files.has(p)));
+  const listedFirst = new NameSet(assetOrder.filter((p) => p.startsWith(ASSETS) && files.has(p)));
   for (const path of [...listedFirst, ...sorted.filter((p) => !listedFirst.has(p))]) {
     if (path === PICTURE && kind === "card") binaries.image = files.get(path)!; // a lorebook has no picture: stray
     else if (path.startsWith(ASSETS)) binaries.assets[assetKey(path)] = files.get(path)!;

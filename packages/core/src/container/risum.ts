@@ -27,8 +27,9 @@ export function isRisum(bytes: Uint8Array): boolean {
 
 /** The path of a zip member map's `module.risum` (the first in archive order whose last segment is
  * `module.risum` in any case), or undefined. */
-export function moduleMember(files: Readonly<Record<string, Uint8Array>>): string | undefined {
-  return Object.keys(files).find((p) => (p.split("/").pop() ?? "").toLowerCase() === MODULE_MEMBER);
+export function moduleMember(names: Iterable<string>): string | undefined {
+  for (const p of names) if ((p.split("/").pop() ?? "").toLowerCase() === MODULE_MEMBER) return p;
+  return undefined;
 }
 
 /** One `module.assets` row with its file inlined as a data URI: `[name, "data:<type>;base64,…", ext, …rest]`. */
@@ -81,8 +82,8 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
 export function readRisum(bytes: Uint8Array, options: { maxExpanded?: number } = {}): JsonObject {
   if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) return parseRisum(bytes);
   const max = options.maxExpanded ?? DEFAULT_MAX_EXPANDED;
-  const files = Object.fromEntries(unzipMembers(bytes, max, damaged));
-  const member = moduleMember(files);
-  if (member === undefined || CARD_MEMBERS.some((p) => Object.hasOwn(files, p))) throw damaged();
-  return parseRisum(files[member]!);
+  const files = unzipMembers(bytes, max, damaged);
+  const member = moduleMember(files.keys());
+  if (member === undefined || CARD_MEMBERS.some((p) => files.has(p))) throw damaged();
+  return parseRisum(files.get(member)!);
 }

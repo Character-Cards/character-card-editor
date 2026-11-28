@@ -10,6 +10,7 @@ import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
 import { BIGINT_WRITE, NOT_FINITE_WRITE, unwritable } from "../finite.ts";
 import { tidyDocMacros } from "../macro-tidy.ts";
+import { NameMap, NameSet } from "../name-map.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
@@ -76,14 +77,17 @@ function withProvenance(doc: JsonObject, provenance: Provenance): void {
   ownNamespace(doc.data as JsonObject).source = { ...provenance };
 }
 
-/** Binary keys the output carries: asset URIs, and IMAGE for the source picture. */
-type Carried = Set<string>;
+/** Binary keys the output carries: asset URIs, and IMAGE for the source picture. A NameSet (name-map.ts): a URI is the
+ * file's, and a long one costs its length, not the number of URIs of its length. */
+type Carried = NameSet;
+/** The binaries as the writer read them (readAssets): each asset's bytes once, by URI, in `Binaries.assets`' order. */
+interface ReadBinaries { image?: Uint8Array; assets: NameMap<Uint8Array> }
 const IMAGE = "image";
 
 /** A loss for every binary the chosen format has no place for (spec: nothing lost silently). The path names the
  * binary: its asset URI as `Binaries.assets` keys it, or "image" for the source picture. */
-function leftOut(binaries: Binaries, carried: Carried, format: OutputFormat, rec: Recorder): void {
-  const all: [string, Uint8Array][] = [...(binaries.image ? [[IMAGE, binaries.image] as [string, Uint8Array]] : []), ...Object.entries(binaries.assets)];
+function leftOut(binaries: ReadBinaries, carried: Carried, format: OutputFormat, rec: Recorder): void {
+  const all: [string, Uint8Array][] = [...(binaries.image ? [[IMAGE, binaries.image] as [string, Uint8Array]] : []), ...binaries.assets];
   for (const [key, file] of all) {
     if (carried.has(key)) continue;
     rec.add({ step: "write.binaries", kind: "loss", path: key, before: key, after: undefined, specRef: "§4.2, §7.2",
@@ -97,11 +101,11 @@ function leftOut(binaries: Binaries, carried: Carried, format: OutputFormat, rec
 interface Inlined { index: number; uri: string; file: Uint8Array }
 
 /** JSON and PNG can't hold files, so embedded assets travel as data: URIs (§4.2, §7.2). Returns the assets inlined. */
-function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): Inlined[] {
+function inlineAssets(doc: JsonObject, binaries: ReadBinaries, rec: Recorder, carried: Carried): Inlined[] {
   const inlined: Inlined[] = [];
   assetsOf(doc).forEach(({ asset, index: i }) => {
     if (typeof asset.uri !== "string" || !asset.uri.startsWith(EMBEDDED)) return;
-    const file = binaries.assets[asset.uri];
+    const file = binaries.assets.get(asset.uri);
     const path = `/data/assets/${i}/uri`;
     if (!file) {
       rec.add(missingFile(asset.name, asset.uri, path));
@@ -117,13 +121,13 @@ function inlineAssets(doc: JsonObject, binaries: Binaries, rec: Recorder, carrie
   return inlined;
 }
 
-function pngImage(doc: JsonObject, binaries: Binaries, rec: Recorder, carried: Carried): Uint8Array {
+function pngImage(doc: JsonObject, binaries: ReadBinaries, rec: Recorder, carried: Carried): Uint8Array {
   if (binaries.image) {
     carried.add(IMAGE);
     return binaries.image;
   }
   const icon = assetsOf(doc).find(({ asset: a }) => a.type === "icon" && a.name === "main" && typeof a.uri === "string" && a.uri.startsWith(EMBEDDED))?.asset;
-  const file = icon ? binaries.assets[icon.uri as string] : undefined;
+  const file = icon ? binaries.assets.get(icon.uri as string) : undefined;
   if (!icon || !file || !isPng(file)) {
     throw new WriteError("no-image", "PNG output needs a picture: the card has none, and its main icon isn't an embedded PNG.");
   }
@@ -152,7 +156,7 @@ function checkNumbers(doc: JsonObject): void {
   if (why === "bigint") throw new WriteError("bigint", BIGINT_WRITE);
 }
 
-function archivePath(uri: string, keys: Map<string, string>): string {
+function archivePath(uri: string, keys: NameMap<string>): string {
   const path = uri.slice(EMBEDDED.length);
   const why = unsafeAssetPath(path);
   if (why !== null) throw new WriteError("bad-path", `The asset ${JSON.stringify(uri)} ${why}, so the CHARX can't hold it.`);
@@ -201,14 +205,14 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
  * does: the first problem reported is the reference's. The card files of the archive are files too: no asset may use
  * one as a folder (`card.json/x.png`). `taken` is the CHARX's asset files, by uri and archive path.
  */
-function readAssets(binaries: Binaries, format: OutputFormat): { binaries: Binaries; taken: [string, string, Uint8Array][] } {
-  const assets: Record<string, Uint8Array> = {};
-  const keys = new Map<string, string>();
+function readAssets(binaries: Binaries, format: OutputFormat): { binaries: ReadBinaries; taken: [string, string, Uint8Array][] } {
+  const assets = new NameMap<Uint8Array>();
+  const keys = new NameMap<string>();
   const taken: [string, string, Uint8Array][] = [];
   for (const [uri, bytes] of Object.entries(binaries.assets)) {
     const view = bytesView(bytes);
     if (view === undefined) throw new WriteError("bad-path", `${uri}: its bytes are not a typed array, DataView or ArrayBuffer (an asset is {path, bytes})`);
-    Object.defineProperty(assets, uri, { value: view, enumerable: true, writable: true, configurable: true });
+    assets.set(uri, view);
     if (format === "charx" && uri.startsWith(EMBEDDED)) taken.push([uri, archivePath(uri, keys), view]);
   }
   if (format === "charx") {
@@ -219,12 +223,12 @@ function readAssets(binaries: Binaries, format: OutputFormat): { binaries: Binar
       throw new WriteError("bad-path", `The asset ${JSON.stringify(taken[clashing - cardFiles.length]![0])} ${FOLDER_CLASH}, so the CHARX can't hold it.`);
     }
   }
-  return { binaries: { ...binaries, assets }, taken };
+  return { binaries: { ...(binaries.image === undefined ? {} : { image: binaries.image as Uint8Array }), assets }, taken };
 }
 
 /** The picture as bytes (bytesView), for the formats that hold it (PNG, and CHARX as its icon file); JSON never reads
  * it. Checked after the card's URIs, as the reference's PNG writers check it: "the picture is not a PNG". */
-function readPicture(binaries: Binaries, format: OutputFormat): Binaries {
+function readPicture(binaries: ReadBinaries, format: OutputFormat): ReadBinaries {
   const given: unknown = binaries.image;
   if (given === undefined || format === "json") return binaries;
   const image = bytesView(given);
@@ -235,7 +239,7 @@ function readPicture(binaries: Binaries, format: OutputFormat): Binaries {
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. The
  * checks come in the reference's order: the assets (bytes, then a CHARX's paths), the card's URIs, the picture's
  * bytes (its chunks and the card's numbers are the caller's, after these). */
-function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
+function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: NameMap<Uint8Array>; inlined?: Inlined[] } {
   const read = readAssets(given, format);
   const taken = read.taken;
   const doc = clone(source);
@@ -243,7 +247,7 @@ function layout(source: JsonObject, given: Binaries, format: OutputFormat, optio
   const binaries = readPicture(read.binaries, format);
   if (options.provenance) withProvenance(doc, options.provenance);
   if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
-  const carried: Carried = new Set();
+  const carried: Carried = new NameSet();
 
   if (format === "json") {
     inlineAssets(doc, binaries, rec, carried);
@@ -267,9 +271,10 @@ function layout(source: JsonObject, given: Binaries, format: OutputFormat, optio
     rec.add({ step: "write.image", kind: "info", path: "/data/assets", before: undefined, after: clone(data.assets), specRef: "§7.1",
       message: "The card has no assets list, which means its picture is the main icon; the list was written out so the CHARX carries it." });
   }
-  // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
-  const files = new Map<string, Uint8Array>();
-  const held = new Set<string>();
+  // A NameMap (name-map.ts), so a path such as `__proto__` is an ordinary key, an integer-like path keeps its place,
+  // and a long path costs its length.
+  const files = new NameMap<Uint8Array>();
+  const held = new NameSet();
   for (const [uri, path, file] of taken) {
     files.set(path, file);
     carried.add(uri);
@@ -305,7 +310,7 @@ export interface CardPlan {
   down?: ReturnType<typeof v4AsV3>;
   image?: Uint8Array;
   /** The CHARX's files other than the card's, by archive path, in the order they are written. */
-  files?: Map<string, Uint8Array>;
+  files?: ReadonlyMap<string, Uint8Array>;
   /** A V3.1-only PNG (target v31): the `chara-ext-asset_:{path}` chunks its `__asset:{path}` URIs name. */
   assetChunks?: PngChunk[];
   /** Everything the write records: layout (provenance, assets, binaries) then down-conversion. */
