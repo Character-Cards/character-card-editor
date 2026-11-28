@@ -188,6 +188,55 @@ describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes 
       expect(theirs(past)).toBe(ours(past));
     }
   });
+  test("the declared total is checked after every entry and the overlap check: a later entry's packed size is the first error, as the reference's", () => {
+    // A: deflated, declares 600 MB (past the 512 MiB total). B: deflated, packed past maxPacked of its declared 0.
+    const a = new Uint8Array(deflateRawSync(new Uint8Array(10)));
+    const b = new Uint8Array(2000);
+    const z = storedZip([["a.bin", a], ["b.bin", b]]);
+    const view = new DataView(z.buffer, z.byteOffset, z.byteLength);
+    const localB = 30 + 5 + a.length;
+    const central = localB + 30 + 5 + b.length;
+    const centralB = central + 46 + 5;
+    view.setUint16(8, 8, true); view.setUint32(22, 600_000_000, true);
+    view.setUint16(central + 10, 8, true); view.setUint32(central + 24, 600_000_000, true);
+    view.setUint16(localB + 8, 8, true); view.setUint32(localB + 22, 0, true);
+    view.setUint16(centralB + 10, 8, true); view.setUint32(centralB + 24, 0, true);
+    const PACKED_B = "bad ZIP: b.bin has more compressed data than its declared size allows";
+    const ref = refReadCharx(z);
+    expect(ref.ok ? "read" : ref.error).toBe(PACKED_B);
+    expect(refusal(() => unzipMembers(z, 512 * 1024 * 1024))).toBe(PACKED_B);
+    expect(refusal(() => liftFile(z, "a.charx"))).toBe(PACKED_B);
+    // A .risum reports it as damage.
+    expect(() => unzipMembers(z, 512 * 1024 * 1024, () => new ReadError("damaged", "damaged"))).toThrow(expect.objectContaining({ code: "damaged" }));
+    // With B whole, the total is the error.
+    const whole = z.slice();
+    const w = new DataView(whole.buffer);
+    w.setUint32(localB + 18, 0, true); w.setUint16(localB + 8, 0, true); w.setUint16(centralB + 10, 0, true);
+    w.setUint32(centralB + 20, 0, true); w.setUint32(localB + 22, 0, true);
+    const refWhole = refReadCharx(whole);
+    expect(refWhole.ok ? "read" : refWhole.error).toMatch(/^archive too large/);
+    expect(() => unzipMembers(whole, 512 * 1024 * 1024)).toThrow(expect.objectContaining({ code: "too-large" }));
+  });
+  test("overlapping entries are refused before the declared total is checked, as the reference refuses them", () => {
+    // Two central records for one stored local entry, the first declaring 600 MB deflated.
+    const data = new Uint8Array(deflateRawSync(new Uint8Array(10)));
+    const z = storedZip([["a.bin", data]]);
+    const view = new DataView(z.buffer, z.byteOffset, z.byteLength);
+    const central = 30 + 5 + data.length;
+    view.setUint16(8, 8, true); view.setUint32(22, 600_000_000, true);
+    view.setUint16(central + 10, 8, true); view.setUint32(central + 24, 600_000_000, true);
+    const record = z.slice(central, central + 51);
+    const out = new Uint8Array(central + 51 * 2 + 22);
+    out.set(z.subarray(0, central + 51));
+    out.set(record, central + 51);
+    out.set(z.subarray(central + 51), central + 102);
+    const o = new DataView(out.buffer);
+    const end = central + 102;
+    o.setUint16(end + 8, 2, true); o.setUint16(end + 10, 2, true); o.setUint32(end + 12, 102, true);
+    const ref = refReadCharx(out);
+    expect(ref.ok ? "read" : ref.error).toMatch(/overlaps another entry/);
+    expect(() => unzipMembers(out, 512 * 1024 * 1024)).toThrow(expect.objectContaining({ code: "bad-zip" }));
+  });
   test("a .risum's entry packed past the bound is damaged", () => {
     // 300 empty stored blocks, then an empty final one: a whole stream of no bytes, 1,505 bytes packed.
     const blocks = new Uint8Array(301 * 5);

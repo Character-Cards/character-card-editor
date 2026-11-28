@@ -290,13 +290,14 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       if (method === 8 && packed > maxPacked(size)) throw refusal(onError, `${name} has more compressed data than its declared size allows`);
       // A directory entry is never inflated, so its declared size doesn't count (the reference's charx.ts total).
       if (!name.endsWith("/")) expanded += method === 0 ? packed : size;
-      if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");
       records.push({ name, method, size, local, start, end: start + packed });
     }
     // Each local entry is read at most once: records whose entries overlap (several pointing at one stream, which
     // would be inflated again for each) make the archive unreadable.
     const byPlace = records.toSorted((a, b) => a.local - b.local);
     for (let i = 1; i < byPlace.length; i++) if (byPlace[i]!.local < byPlace[i - 1]!.end) throw onError();
+    // The declared total, after every entry's own checks and the overlap check, as the reference's charx.ts checks it.
+    if (!(expanded <= maxExpanded)) throw new ReadError("too-large", "The archive expands to more than the limit.");
     for (const { name, method, size, start, end } of records) {
       if (cap !== undefined && cap.names.has(name) && size > cap.max) {
         // Declared over the cap: never inflated (a stream that expands past its declared size is refused anyway).
