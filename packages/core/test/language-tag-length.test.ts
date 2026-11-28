@@ -3,7 +3,11 @@
 // The pattern is not run on it, so a tag of megabytes costs nothing and overflows nothing.
 import { describe, expect, test } from "vitest";
 import { liftJson, validate, type Json, type JsonObject } from "../src/index.ts";
-import { isLanguageTag, MAX_LANGUAGE_TAG } from "../src/validate/pattern.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isLanguageTag, LANGUAGE_TAG_PATTERN, MAX_LANGUAGE_TAG } from "../src/validate/pattern.ts";
+import { cardSchema, lorebookSchema } from "../src/validate/schemas.generated.ts";
+import { SCHEMAS } from "./helpers/spec-fixtures.ts";
 import { languageTag } from "../src/text.ts";
 import { refValidate, toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
@@ -21,6 +25,23 @@ const v4 = (data: JsonObject): JsonObject => ({
 });
 const v31 = (data: JsonObject): JsonObject => ({ spec: "chara_card_v3", spec_version: "3.1", data: { name: "n", ...data } });
 const schemaErrors = (doc: Json) => validate(doc, "card").filter((d) => d.rule === "schema" && d.severity === "error");
+
+describe("the runtime's tag pattern is the vendored schema's (fix round 1)", () => {
+  // schemaRegExp caps the pattern by identity: if a re-vendor changed the schema's pattern, the cap would stop applying.
+  const load = (name: string) => JSON.parse(readFileSync(join(SCHEMAS, "v4", name), "utf8")) as Record<string, unknown>;
+  /** Every `pattern` under a `LanguageTag` definition of a schema. */
+  const tagPatterns = (schema: Record<string, unknown>): unknown[] => {
+    const defs = (schema.$defs ?? {}) as Record<string, { pattern?: unknown }>;
+    return Object.entries(defs).filter(([k]) => k === "LanguageTag").map(([, d]) => d.pattern);
+  };
+  test("LANGUAGE_TAG_PATTERN equals the card schema's LanguageTag pattern, vendored and generated", () => {
+    expect(tagPatterns(load("card.schema.json"))).toStrictEqual([LANGUAGE_TAG_PATTERN]);
+    expect(tagPatterns(cardSchema)).toStrictEqual([LANGUAGE_TAG_PATTERN]);
+  });
+  test("the lorebook schema has no tag pattern of its own, or the same one", () => {
+    for (const p of [...tagPatterns(load("lorebook.schema.json")), ...tagPatterns(lorebookSchema)]) expect(p).toBe(LANGUAGE_TAG_PATTERN);
+  });
+});
 
 describe("a language tag longer than 255 characters", () => {
   test("the lengths are as meant, and both match the pattern's shape", () => {

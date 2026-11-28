@@ -2,7 +2,7 @@ import {
   clone, deepEqual, dictOf, indexedNulls, INDEXED_LISTS, isObject, listed, own, withoutNulls, type Json, type JsonObject,
 } from "../json.ts";
 import { pointer, setOrRemove } from "../patch.ts";
-import { keepOriginal, Recorder } from "../recorder.ts";
+import { keepOriginal, keepOriginalOnce, Recorder } from "../recorder.ts";
 import { macros, parseNumber } from "../text.ts";
 import { normalizeTag, repairCard } from "./lossless.ts";
 import { isLanguageTag } from "../validate/pattern.ts";
@@ -119,20 +119,19 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
 /** Appendix D, V2 (also a V1 file that has a data object, and a V2 label with 3.1's keys): `spec` and `spec_version`
  * relabelled, group_only_greetings added, use_regex: false on each lorebook entry without one; the rest copied. A
  * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
-function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
+function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean, deferred?: [string, Json][]): JsonObject {
   const data = clone(dictOf(card.data));
-  // The values this step replaces, kept once it is done. Appendix D alone (appendixD, as toV3) keeps them only in an
-  // extensions object the card has: keeping one must not make one, which toV3's card doesn't have.
-  const pending: [string, Json][] = [];
+  // The values this step replaces, each kept once, when the step is done. In the lift, data.extensions of the wrong type
+  // is read as {} first (§2.3, as the lift does later), so that keeping a value doesn't hide that loss; a null one is
+  // absent and gets its default unreported. Appendix D alone (appendixD, as toV3) hands them to `deferred`: it keeps
+  // them after its V3 schema pass has read data.extensions, and only in an extensions object the card then has.
+  const pending: [string, Json][] = deferred ?? [];
   const keepV2 = (at: string, v: Json) => pending.push([at, v]);
   const flush = () => {
-    if (pending.length === 0) return;
-    // In the lift, data.extensions of the wrong type is read as {} first (§2.3), as the lift does later, so that keeping
-    // a value doesn't hide that loss.
-    // A null one is absent (§2.3), so it gets its default unreported.
+    if (pending.length === 0 || deferred !== undefined) return;
     if (inLift && data.extensions === null) delete data.extensions;
     if (inLift) ensureExtensions(data, rec, "/data");
-    if (isObject(data.extensions)) for (const [at, v] of pending) keepOriginal(data, at, v);
+    if (isObject(data.extensions)) for (const [at, v] of pending) keepOriginalOnce(data, at, v);
   };
   if (card.data !== undefined && !isObject(card.data)) {
     // packages/CHOICES.md, "`data` not an object": read as {}, the value reported dropped (Appendix D).
@@ -203,17 +202,22 @@ export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeRepo
   // refused before anything is built for an item, and the record refuses past the loss budget.
   if (converted) checkItems(json);
   const rec = new Recorder({ budget: true });
-  const doc = appendixDWith(json as JsonObject, detected.form, rec, false);
+  const deferred: [string, Json][] = [];
+  const doc = appendixDWith(json as JsonObject, detected.form, rec, false, deferred);
   // packages/CHOICES.md, "Appendix D, schema": the V3 card of a V1 or V2 card is held to V3's schema (v3-schema.ts).
   if (converted) v3SchemaPass(doc, rec);
+  // The V2 step's originals, after the pass (which keeps its own, a wrong-typed extensions among them): each once, in
+  // the extensions object the card now has, if any.
+  const data = doc.data;
+  if (isObject(data) && isObject(data.extensions)) for (const [at, v] of deferred) keepOriginalOnce(data, at, v);
   return { doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
 }
 
 /** appendixD inside a lift (`inLift`, the default): the changes and losses go to the lift's recorder, and a V2 card's
  * top-level keys are reported as §13.2 step 1 drops them. */
-export function appendixDWith(card: JsonObject, form: SourceForm, rec: Recorder, inLift = true): JsonObject {
+export function appendixDWith(card: JsonObject, form: SourceForm, rec: Recorder, inLift = true, deferred?: [string, Json][]): JsonObject {
   if (form === "v1") return v1AsV3(card, rec);
-  if (form === "v2" || form === "v2-labelled+3.1") return v2AsV3(card, rec, inLift);
+  if (form === "v2" || form === "v2-labelled+3.1") return v2AsV3(card, rec, inLift, deferred);
   return clone(card);
 }
 

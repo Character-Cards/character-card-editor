@@ -14,7 +14,8 @@ export interface RecorderOptions {
   /** Hold the record to the loss budget: past it, `specLoss` (and with `countChanges`, `add`) throws
    * ReadError("too-large", TOO_MANY_LOSSES). Each spec loss counts once, and its pointer's length. */
   budget?: boolean;
-  /** With the budget, each change counts too, and its path's length (ccedit's extras: the repair notes). */
+  /** With the budget, each change counts too, and its path's length (ccedit's extras: the repair notes), against a
+   * count of its own under the same limits. */
   countChanges?: boolean;
 }
 
@@ -49,36 +50,58 @@ function merge(a: readonly SpecLoss[], b: readonly SpecLoss[]): SpecLoss[] {
   return out;
 }
 
-/** A 32-bit FNV-1a hash of a string's UTF-16 units: the Map of change ids is keyed on it, never on the text (V8 hashes
- * a string past 16,383 characters by its length alone, so such keys of one length all collide). */
-function hashText(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-  return h >>> 0;
+/** V8 hashes a string by its content up to this many UTF-16 units; past it, by its length alone (so long keys of one
+ * length all collide in a Map). */
+const V8_HASHED_LENGTH = 16_383;
+
+/** Two random 32-bit seeds for each Recorder, so that no one can build, ahead of time, long paths that share a hash. */
+function seeds(): [number, number] {
+  const out = new Uint32Array(2);
+  globalThis.crypto.getRandomValues(out);
+  return [out[0]!, out[1]!];
+}
+
+/** A 53-bit key from two independent seeded hashes of a string's UTF-16 units (an FNV-1a step and a multiply-rotate
+ * step, each from its own random start): for a long change id, which V8 would hash by its length alone. */
+function seededKey(s: string, [a, b]: readonly [number, number]): number {
+  let h = a;
+  let g = b;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h = Math.imul(h ^ c, 0x01000193);
+    g = Math.imul((g << 5) | (g >>> 27), 0x5bd1e995) ^ c;
+  }
+  return (h >>> 0) * 0x200000 + ((g >>> 0) & 0x1fffff);
 }
 
 /** Collects the changes a lift makes. Ids are stable within a report: `step:path`, then `#2`, `#3`. With a budget the
  * record counts what it holds as it records, and refuses past the loss budget. */
 export class Recorder {
   readonly changes: Change[] = [];
-  /** The change ids given so far, by the hash of `step:path`: each bucket holds the bases with that hash and their
-   * count. */
-  readonly #ids = new Map<number, { base: string; n: number }[]>();
+  /** How many changes each `step:path` has had, for its id. A short one is keyed on its text, which V8 hashes by content
+   * with its own seed; a long one by a key from this Recorder's random seeds, each bucket holding the ids with that key. */
+  readonly #shortIds = new Map<string, number>();
+  readonly #longIds = new Map<number, { base: string; n: number }[]>();
+  readonly #seeds = seeds();
   // The spec losses in sorted runs, each longer than the next, with no Map keyed on the pointer's text: a new item is a
   // run of one, merged into the one before it that isn't longer; so there are at most about 20 runs, and an add costs
   // a binary search in each (the reference's Losses).
   readonly #runs: SpecLoss[][] = [];
   readonly #budget: boolean;
   readonly #countChanges: boolean;
+  // The spec losses and the changes (the repair notes) each have their own count, under the same two limits: a value
+  // reported as both counts once in each, so extras on never refuses what extras off accepts for that reason.
   #count = 0;
   #chars = 0;
+  #changeCount = 0;
+  #changeChars = 0;
 
   constructor(options: RecorderOptions = {}) {
     this.#budget = options.budget === true;
     this.#countChanges = this.#budget && options.countChanges === true;
   }
 
-  /** Counts one item of `chars` pointer characters against the budget; throws past it. */
+  /** Counts one spec loss of `chars` pointer characters against the budget; throws past it. */
   #spend(chars: number): void {
     if (!this.#budget) return;
     if (this.#count + 1 > MAX_LOSSES || this.#chars + chars > MAX_LOSS_POINTER_CHARS) throw new ReadError("too-large", TOO_MANY_LOSSES);
@@ -86,15 +109,32 @@ export class Recorder {
     this.#chars += chars;
   }
 
-  add(change: Omit<Change, "id">): Change {
-    if (this.#countChanges) this.#spend(change.path.length);
-    const base = `${change.step}:${change.path}`;
-    const h = hashText(base);
-    let bucket = this.#ids.get(h);
-    if (bucket === undefined) this.#ids.set(h, (bucket = []));
+  /** Counts one change of `chars` path characters against the changes' own budget; throws past it. */
+  #spendChange(chars: number): void {
+    if (this.#changeCount + 1 > MAX_LOSSES || this.#changeChars + chars > MAX_LOSS_POINTER_CHARS) throw new ReadError("too-large", TOO_MANY_LOSSES);
+    this.#changeCount++;
+    this.#changeChars += chars;
+  }
+
+  /** The number of the change with this `step:path` (1 for the first). */
+  #next(base: string): number {
+    if (base.length <= V8_HASHED_LENGTH) {
+      const n = (this.#shortIds.get(base) ?? 0) + 1;
+      this.#shortIds.set(base, n);
+      return n;
+    }
+    const key = seededKey(base, this.#seeds);
+    let bucket = this.#longIds.get(key);
+    if (bucket === undefined) this.#longIds.set(key, (bucket = []));
     let slot = bucket.find((b) => b.base === base);
     if (slot === undefined) bucket.push((slot = { base, n: 0 }));
-    const n = ++slot.n;
+    return ++slot.n;
+  }
+
+  add(change: Omit<Change, "id">): Change {
+    if (this.#countChanges) this.#spendChange(change.path.length);
+    const base = `${change.step}:${change.path}`;
+    const n = this.#next(base);
     const full: Change = { id: n === 1 ? base : `${base}#${n}`, ...change };
     this.changes.push(full);
     return full;

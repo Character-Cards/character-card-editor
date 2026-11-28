@@ -119,6 +119,16 @@ describe("the V3 schema pass, rule by rule", () => {
       loss("/data/assets/1/name", "§2.3", "changed"), loss("/data/assets/3/name", "§2.3", "changed"), loss("/data/assets/5/name", "§2.3", "changed"),
     ]);
   });
+  test("an extensions of the wrong type: the pass's original and the V2 step's are each kept once (fix round 1)", () => {
+    const input = v2({ extensions: "x", group_only_greetings: 5, character_book: { extensions: {}, entries: [{ keys: [], content: "", use_regex: "yes" }] } });
+    const ours = same(input, [
+      loss("/data/character_book/entries/0/use_regex", "Appendix D"), loss("/data/extensions"), loss("/data/group_only_greetings", "Appendix D"),
+    ]);
+    const ext = dataOf(ours.doc).extensions as JsonObject;
+    expect((ext.ccedit as JsonObject).original).toStrictEqual({
+      "/data/extensions": "x", "/data/group_only_greetings": 5, "/data/character_book/entries/0/use_regex": "yes",
+    });
+  });
   test("a V1 card with data gets the pass too", () => {
     same({ name: "a", data: { name: "a", tags: ["x", 1], character_book: {} } }, [loss("/data/tags/1")]);
   });

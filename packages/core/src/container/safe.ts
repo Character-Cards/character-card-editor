@@ -1,4 +1,6 @@
 import { ReadError } from "../errors.ts";
+import { detect } from "../detect.ts";
+import type { SourceForm } from "../model.ts";
 import { inflateAtMost, InflateError } from "./inflate.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
@@ -53,43 +55,81 @@ function cardItems(data: unknown): string | null {
   return longer(data.assets, MAX_ASSETS) ? TOO_MANY_ASSETS : null;
 }
 
-/**
- * The error for an input ccedit converts whose lorebook holds more than MAX_LOREBOOK_ENTRIES entries or whose assets more
- * than MAX_ASSETS, or null (packages/CHOICES.md, "Conversion, item limits"; the reference's tooManyItems, and for World
- * Info and Agnai its "App readers, entry limit"). `null` items count, and the entries are looked at first. It reads the
- * input's form and a few lengths, so a caller asks first of all, before the depth or the numbers that aren't finite:
- * a card past a limit gets this error whatever else is wrong with it. The forms are those a converter builds an item
- * for: V1 with data, V2, V3 and 3.1 cards, a `lorebook_v3` file, a bare V2 lorebook, World Info and an Agnai
- * character. A V4 card or lorebook is read as it is (toV4 returns one as it is). A `spec` that is a number that isn't
- * finite is absent, as the converter reads it.
- */
-export function tooManyItems(json: unknown): string | null {
-  if (!isPlain(json)) return null;
-  const spec = json.spec === null || (typeof json.spec === "number" && !Number.isFinite(json.spec)) ? undefined : json.spec;
-  switch (spec) {
-    case "chara_card_v2":
-    case "chara_card_v3":
-      return cardItems(json.data);
-    case "lorebook_v3":
-      return isPlain(json.data) && longer(json.data.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
-    case undefined: {
-      if (Object.hasOwn(json, "name") && isPlain(json.data)) return cardItems(json.data);
-      // An Agnai character's book (the reference's readAgnai), a bare V2 lorebook's list, World Info's entries object.
-      const agnaiBook = json.characterBook;
-      if (isPlain(agnaiBook) && longer(agnaiBook.entries, MAX_LOREBOOK_ENTRIES)) return TOO_MANY_ENTRIES;
-      if (longer(json.entries, MAX_LOREBOOK_ENTRIES)) return TOO_MANY_ENTRIES;
-      if (isPlain(json.entries) && Object.keys(json.entries).length > MAX_LOREBOOK_ENTRIES) return TOO_MANY_ENTRIES;
-      return null;
+/** The form ccedit's detect reads `json` as, a `spec` that is a number that isn't finite read as absent (as the converter
+ * reads it, after the non-finite numbers are nulls); undefined when it is no card or lorebook. */
+function formOf(json: Record<string, unknown>): SourceForm | undefined {
+  const spec = json.spec;
+  const read = typeof spec === "number" && !Number.isFinite(spec) ? { ...json, spec: null } : json;
+  try {
+    return detect(read).form;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The item-limit error of `json` read as `form`, or null. */
+function itemsOf(json: Record<string, unknown>, form: SourceForm | undefined): string | null {
+  const data = json.data;
+  switch (form) {
+    // A V1 file with data is detected as v2: its data is read.
+    case "v2": case "v2-labelled+3.1": case "v3": case "v3+3.1":
+      return cardItems(data);
+    case "lorebook-v3":
+      return isPlain(data) && longer(data.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    // Beyond the reference, which converts neither: a bare V2 lorebook's list, an Agnai memory book's.
+    case "lorebook-v2": case "agnai-memory":
+      return longer(json.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    // The reference's app readers ("App readers, entry limit").
+    case "st-world-info":
+      return isPlain(json.entries) && Object.keys(json.entries).length > MAX_LOREBOOK_ENTRIES ? TOO_MANY_ENTRIES : null;
+    case "agnai-character": {
+      const book = json.characterBook;
+      return isPlain(book) && longer(book.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
     }
+    // A V1 card without data has no list to count (toV4 reads its other keys as dropped); a V4 card or lorebook is read
+    // as it is, as toV4 returns one.
     default:
       return null;
   }
+}
+
+/** World Info and an Agnai character are read by the reference's app readers, which measure the depth before they
+ * count the entries; the converters count first. */
+const readByAppReader = (form: SourceForm | undefined): boolean => form === "st-world-info" || form === "agnai-character";
+
+/**
+ * The error for an input ccedit converts whose lorebook holds more than MAX_LOREBOOK_ENTRIES entries or whose assets more
+ * than MAX_ASSETS, or null (packages/CHOICES.md, "Conversion, item limits"; the reference's tooManyItems, and for World
+ * Info and Agnai its "App readers, entry limit"). `null` items count, and the entries are looked at first. The input's
+ * form is detect's, so a card is counted as the converter that reads it counts it (a V1 card with a `characterBook` key
+ * is no Agnai character). It reads the form and a few lengths, so a caller asks before the numbers that aren't finite.
+ */
+export function tooManyItems(json: unknown): string | null {
+  return isPlain(json) ? itemsOf(json, formOf(json)) : null;
 }
 
 /** Throws ReadError("too-large") with the reference's text when `json` is past an item limit (tooManyItems). */
 export function checkItems<T>(json: T): T {
   const many = tooManyItems(json);
   if (many !== null) throw new ReadError("too-large", many);
+  return json;
+}
+
+/** A parsed JSON value held to the depth limit and the item limits, in the reference's order for its form: the item
+ * limits first for what a converter reads, the depth first for what an app reader reads (World Info, Agnai). */
+export function checkParsed<T>(json: T): T {
+  const form = isPlain(json) ? formOf(json) : undefined;
+  const items = () => {
+    const many = isPlain(json) ? itemsOf(json, form) : null;
+    if (many !== null) throw new ReadError("too-large", many);
+  };
+  if (readByAppReader(form)) {
+    checkDepth(json);
+    items();
+  } else {
+    items();
+    checkDepth(json);
+  }
   return json;
 }
 

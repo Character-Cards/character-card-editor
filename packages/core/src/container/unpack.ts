@@ -4,7 +4,7 @@ import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readTextWithin, textKeyword, writeChunks, type PngChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkDepth, checkItems, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
+import { checkParsed, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
 
 export type PayloadLocation =
   | { kind: "json-file" }
@@ -65,8 +65,8 @@ function decodeUtf8(bytes: Uint8Array): { text: string; replaced: boolean } {
 /** JSON text → value, after exactly one byte order mark is removed; a value nested past the depth limit is
  * ReadError("bad-json"), and one past an item limit ReadError("too-large"), which callers pass on. */
 function parseJsonText(text: string): unknown {
-  // The item limits come before the depth (packages/CHOICES.md, "Conversion, item limits").
-  return checkDepth(checkItems(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)));
+  // The item limits and the depth, in the reference's order for the form (safe.ts, checkParsed).
+  return checkParsed(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
 }
 
 /** The most bytes one card's JSON text may hold; a larger one is not parsed (character-card-specs CHOICES "Card size
