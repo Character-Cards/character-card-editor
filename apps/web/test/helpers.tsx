@@ -39,6 +39,7 @@ let virtual = realLast;
  * that long, and the editing tab then went "checking" and read-only for a moment, so typed keys were dropped (phase
  * 19 final re-review R1). A pause of the machine is no stall of the tab under test. Shared, so tabs that compare
  * claims (`since`) read one clock. Tests of a real stall drive a lock with a clock of their own (followups.test.tsx).
+ * It trails real time, so never put a lock on it and a real-clock lock on one channel: their `since` would not compare.
  */
 export function testNow(): number {
   const real = Date.now();
