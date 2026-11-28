@@ -8,3 +8,5 @@ playwright-report/
 .tmp/
 # The vendored reference libraries ship their build (tools/vendor-specs.mjs).
 !vendor/character-card-specs/*/dist/
+# Playwright MCP browser tooling output.
+.playwright-mcp/
