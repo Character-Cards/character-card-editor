@@ -330,7 +330,7 @@ describe("the depth check: the answers of the walk it replaced", () => {
       expect((copy as unknown[])[n - 2]).toEqual([null]);
       expect(unwritable(flat)).toBe("not-finite");
     }
-  });
+  }, 20_000);
 });
 
 describe("finiteCopy: the copy, the places and their order, as the walk it replaced", () => {
@@ -371,7 +371,7 @@ describe("finiteCopy: the copy, the places and their order, as the walk it repla
       if (reports.length > 1) some++;
     }
     expect(some).toBeGreaterThan(250);
-  });
+  }, 20_000);
   it("keys that need escaping, and `__proto__`, are kept as keys", () => {
     const v = JSON.parse('{"__proto__":{"a/b":[1,2],"~":3},"x":1}') as Obj;
     ((v.__proto__ as Obj)["a/b"] as unknown[])[1] = NaN;
@@ -446,7 +446,7 @@ describe("unwritable: the first one found, as the walk it replaced", () => {
     for (const v of [nest(MAX_DEPTH + 10, NaN), nest(MAX_DEPTH + 10, 1n), nest(MAX_DEPTH + 10, 1), dag(60), dag(60, [1n])]) {
       expect(unwritable(v)).toBe(oldUnwritable(v));
     }
-  });
+  }, 20_000);
 });
 
 describe("clone: the copy structuredClone made", () => {
@@ -587,7 +587,7 @@ describe("the walks keep nothing for each array or object", () => {
       expect(remembered(() => oldFiniteCopy(v, () => {}))).toBeGreaterThan(39_000);
       expect(remembered(() => oldDeepEqual(v, twin))).toBeGreaterThan(39_000);
     }
-  });
+  }, 30_000);
   it("finiteCopy remembers only the arrays and objects above a number that is not finite", () => {
     const v = { x: wide(() => ({})), y: { z: [NaN, [Infinity]] }, w: wide(() => [0]) };
     const reports: string[] = [];

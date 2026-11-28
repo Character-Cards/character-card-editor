@@ -1,4 +1,4 @@
-import { applyPatch, getAt, isObject, parsePointer, pointer, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
+import { applyPatch, getAt, isObject, NameSet, parsePointer, pointer, type Json, type JsonObject, type PatchOp } from "@ccedit/core";
 import type { Decision, UpgradeSidecar } from "./types.ts";
 
 /** One change's review state: whether it is pending and the decision recorded for it. */
@@ -225,7 +225,9 @@ export class History {
 
 /** The sidecar with each step's `before` (undo, applied last step first) or `after` (redo) state put back. */
 export function withDecisionStates(sidecar: UpgradeSidecar, steps: readonly DecisionStep[], side: "before" | "after"): UpgradeSidecar {
-  const pending = new Set(sidecar.pending);
+  // Change ids come from the sidecar, which a crafted backup may give ids of any length: a Set hashes a string longer
+  // than 16,383 characters by its length alone, so they are kept in a name set, which costs an id's length (phase 19).
+  const pending = new NameSet(sidecar.pending);
   const decisions = { ...sidecar.decisions };
   for (const step of side === "before" ? [...steps].reverse() : steps) {
     const state = step[side];

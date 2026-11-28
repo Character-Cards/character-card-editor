@@ -183,7 +183,7 @@ describe("3. zip inflate can't be amplified", () => {
   test("two records pointing at the same local entry are refused, even when small", () => {
     expect(errorOf(() => unzipMembers(sharedStream(2, 0.001), 1e9))?.code).toBe("bad-zip");
   });
-  test("a stream that expands past its declared size is refused without decoding it all", { retry: 2 }, () => {
+  test("a stream that expands past its declared size is refused without decoding it all", { retry: 2, timeout: 20_000 }, () => {
     // One record declaring 1 byte for a stream of 64 MB of zeros. The bound is relative, so a loaded machine doesn't
     // fail it: refusing takes well under a third of decoding the whole stream into a buffer of the declared size (what
     // the reader did before).

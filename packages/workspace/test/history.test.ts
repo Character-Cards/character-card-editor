@@ -66,6 +66,35 @@ test("withDecisionStates puts pending and decisions back in report order", () =>
   expect(withDecisionStates(undone, steps, "after")).toEqual(sidecar);
 });
 
+// Phase 19 Task 5: a sidecar's change ids are kept in a name set. A crafted backup may give ids of any length, and a Set
+// hashes a string longer than 16,383 characters by its length alone, so 3,000 such ids cost their number squared
+// (3.7 s, where 750 took 0.12 s).
+test("withDecisionStates is linear in long change ids", () => {
+  // Fresh strings each run, as a restored backup's JSON gives them: V8 keeps what it learns about a string it compared.
+  const sidecarOf = (n: number): UpgradeSidecar => {
+    const ids: string[] = JSON.parse(JSON.stringify(Array.from({ length: n }, (_, i) => "k".repeat(16_392) + String(i).padStart(8, "0"))));
+    const changes = ids.map((id) => ({ id, step: "s", kind: "judgement" as const, path: "/a", before: undefined, after: 1, specRef: "", message: "" }));
+    return { report: { form: "v3", specVersion: [3, 0], changes, specLosses: [] }, pending: JSON.parse(JSON.stringify(ids)), decisions: {} };
+  };
+  const best = (n: number): number => {
+    let least = Infinity;
+    for (let r = 0; r < 3; r++) {
+      const sidecar = sidecarOf(n);
+      const t = performance.now();
+      withDecisionStates(sidecar, [], "after");
+      least = Math.min(least, performance.now() - t);
+    }
+    return least;
+  };
+  const tSmall = best(750);
+  const tBig = best(3000);
+  // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
+  expect(tBig).toBeLessThan(5_000);
+  expect(tBig).toBeLessThan(8 * tSmall + 50);
+  const big = sidecarOf(3000);
+  expect(withDecisionStates(big, [], "after").pending).toEqual(big.pending);
+}, 60_000);
+
 describe("History byte accounting with shared pictures", () => {
   const picture = (n: number) => new Uint8Array(n);
   const step = (label: string, before: Uint8Array | undefined, after: Uint8Array | undefined): HistoryEntry => ({

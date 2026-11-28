@@ -90,6 +90,13 @@ export function backupZip(cards: readonly StoredCard[], created: string): Uint8A
   if (files.size > MAX_ZIP_ENTRIES) {
     throw new BackupError(`The backup would hold ${files.size} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`);
   }
+  // readBackup refuses a backup whose files expand past BACKUP_MAX_EXPANDED in all (each member counts its own bytes,
+  // as unzipMembers counts them): a larger one is refused here too, not written and found unreadable at restore.
+  let expanded = 0;
+  for (const [, v] of files) expanded += (Array.isArray(v) ? v[0] : v).length;
+  if (expanded > BACKUP_MAX_EXPANDED) {
+    throw new BackupError(`The backup would hold ${expanded} bytes of files, more than the ${BACKUP_MAX_EXPANDED} a backup can be read back with; back up fewer cards at a time.`);
+  }
   return zipEntries([...files].map(([path, v]): ZipEntry => (Array.isArray(v) ? [path, v[0], v[1].level] : [path, v])));
 }
 

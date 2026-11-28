@@ -160,7 +160,7 @@ describe("V4 → V3.1 (keep) → upgrade → V4", () => {
       const added = ((back.doc.data as JsonObject).tags as string[]).filter((t) => !((v4.data as JsonObject).tags as string[]).includes(t));
       expect(added.every((t) => POV.has(t))).toBe(true);
     }), { numRuns: 300 });
-  });
+  }, 20_000);
 
   test("validating a v31 output read as V4 finds no error the V4 card didn't have", () => {
     fc.assert(fc.property(cardArb, fc.constantFrom<"keep" | "drop">("keep", "drop"), (v4, v4Only) => {

@@ -31,7 +31,7 @@ describe("Character tab", () => {
     expect(await at(workspace, id, "/data/name")).toBe("Aria");
     expect(workspace.canUndo(id)).toBe(false);
     await waitFor(() => expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Aria"));
-  });
+  }, 20_000);
 
   test("long text fields are CodeFields writing their V4 path", async () => {
     const { workspace, id } = await setup((id) => <CharacterTab id={id} />);

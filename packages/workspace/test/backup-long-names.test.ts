@@ -7,7 +7,7 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import { MAX_ZIP_ENTRIES, NameMap, unzipMembers } from "@ccedit/core";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { BackupError, backupZip, encodeKey, readBackup } from "../src/backup.ts";
+import { BACKUP_MAX_EXPANDED, BackupError, backupZip, encodeKey, readBackup } from "../src/backup.ts";
 import { assetKey, referenced, releasedFiles, withAssetFiles } from "../src/asset-files.ts";
 import { zipEntries } from "../src/zip.ts";
 import { storedCard } from "./fixtures.ts";
@@ -116,6 +116,18 @@ describe("more members than a 16-bit count holds", () => {
     expect(() => backupZip([storedCard("c1", { sha256: SHA, assets: many(MAX_ZIP_ENTRIES) })], "2026-11-28T00:00:00.000Z"))
       .toThrow(new BackupError(`The backup would hold ${MAX_ZIP_ENTRIES + 3} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`));
   }, 120_000);
+  it("a backup past the reader's 2 GiB of files is refused when made, not written unreadable", () => {
+    // 2,049 binaries that share one MiB of bytes: 2,049 MiB in all, one MiB allocated.
+    const mib = new Uint8Array(1024 * 1024);
+    const assets = new NameMap(Array.from({ length: 2049 }, (_, i): [string, Uint8Array] => [`embeded://assets/other/f${i}.bin`, mib]));
+    const t = performance.now();
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets })], "2026-11-28T00:00:00.000Z"))
+      .toThrow(/^The backup would hold \d+ bytes of files, more than the 2147483648 a backup can be read back with; back up fewer cards at a time\.$/);
+    // Refused before anything is zipped.
+    expect(performance.now() - t).toBeLessThan(2_000);
+    // The limit is readBackup's own.
+    expect(BACKUP_MAX_EXPANDED).toBe(2 * 1024 * 1024 * 1024);
+  }, 60_000);
   it("an export zip of more than 65,535 files is read back whole", () => {
     const zip = zipEntries(Array.from({ length: 70_000 }, (_, i): [string, Uint8Array] => [`c${i}.json`, strToU8("{}")]));
     expect(unzipMembers(zip, 1e9).size).toBe(70_000);

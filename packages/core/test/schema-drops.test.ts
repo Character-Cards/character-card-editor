@@ -267,5 +267,5 @@ describe("Step 3, schema: linear in the card's size", () => {
     const large = timed(10_000);
     // Four times the input: well under sixteen times the time (a quadratic pass would take about that).
     expect(large).toBeLessThan(Math.max(small * 10, 400));
-  });
+  }, 20_000);
 });

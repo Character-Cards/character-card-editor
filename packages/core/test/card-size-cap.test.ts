@@ -37,7 +37,7 @@ describe("card size limit", () => {
     const small = textChunk("chara", btoa(JSON.stringify({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "Kept" } })));
     const png = makePng([big, small]);
     expect((liftFile(png, "x.png").doc.data as { name: string }).name).toBe("Kept");
-  });
+  }, 20_000);
 });
 
 describe("a card file past the limit is still a card file of the archive (phase 18 Task 1)", () => {

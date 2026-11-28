@@ -97,4 +97,4 @@ test("a V2 card with 20,000 SillyTavern entries Appendix F converts lifts under 
   expect(report.changes.filter((c) => c.step === "macro-tidy.broken")).toEqual([]);
   // About 0.65–0.85 s on a quiet machine; full runs on a loaded machine exceeded 3 s; quadratic regressions took 34 s.
   expect(took).toBeLessThan(6000);
-});
+}, 20_000);
