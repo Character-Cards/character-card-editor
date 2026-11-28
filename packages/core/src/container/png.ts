@@ -154,6 +154,84 @@ export function readPng(bytes: Uint8Array, limits: PngLimits = "reader"): { chun
   return { chunks, trailing: bytes.length - at, badEndCrc };
 }
 
+/** A card or asset chunk a reader kept, and where the whole chunk (length to checksum) lies in the file. */
+export interface PlacedChunk extends PngChunk { start: number; end: number }
+export interface CardChunksRead {
+  /** The card and asset chunks (chunkKind), in order; nothing is kept for any other chunk. */
+  chunks: PlacedChunk[];
+  /** Where IEND starts, and its end. */
+  iend: { start: number; end: number };
+  trailing: number;
+  badEndCrc: boolean;
+  /** Whether an acTL chunk came before IEND (an animated picture). */
+  apng: boolean;
+}
+
+/** The CRC of `b[from..to)`, with no view or array made for it. */
+function crcOfRange(b: Uint8Array, from: number, to: number): number {
+  let c = 0xffffffff;
+  for (let i = from; i < to; i++) c = CRC_TABLE[(c ^ b[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+const IEND = 0x49454e44;
+const ACTL = 0x6163544c;
+
+/**
+ * readPng for a reader (packages/CHOICES.md, "PNG chunks"; the reference's readChunks with onlyCards): the same checks,
+ * caps and refusals, but only the card and asset chunks are kept, each with its place in the file. No object, view or
+ * copy is made for any other chunk, so a picture of many small chunks costs its bytes; pictureWithout gives the
+ * picture back from the file's bytes.
+ */
+export function readCardChunks(bytes: Uint8Array): CardChunksRead {
+  if (!isPng(bytes)) throw new ReadError("bad-png", "The file is not a PNG picture.");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const chunks: PlacedChunk[] = [];
+  let at = 8;
+  let badEndCrc = false;
+  let apng = false;
+  let cards = 0;
+  let assets = 0;
+  while (at < bytes.length) {
+    if (at + 12 > bytes.length) throw new ReadError("bad-png", "The PNG picture is cut short.");
+    const length = view.getUint32(at);
+    const end = at + 12 + length;
+    if (end > bytes.length) throw new ReadError("bad-png", "The PNG picture is cut short.");
+    const code = view.getUint32(at + 4);
+    if (crcOfRange(bytes, at + 4, at + 8 + length) !== view.getUint32(at + 8 + length)) {
+      if (length === 0 && code === IEND) badEndCrc = true;
+      else throw new ReadError("bad-crc", `The PNG chunk at byte ${at} is damaged (bad checksum).`);
+    }
+    if (code === IEND) return { chunks, iend: { start: at, end }, trailing: bytes.length - end, badEndCrc, apng };
+    if (code === ACTL) apng = true;
+    const kind = chunkKind(bytes, at + 8, at + 8 + length);
+    if (kind === "asset" && assets++ >= MAX_ASSET_CHUNKS) throw new ReadError("bad-png", `bad PNG: more than ${MAX_ASSET_CHUNKS} asset chunks`);
+    if (kind === "card" && cards++ >= MAX_CARD_CHUNKS) throw new ReadError("bad-png", `bad PNG: more than ${MAX_CARD_CHUNKS} card chunks`);
+    if (kind !== null) chunks.push({ type: fromLatin1(bytes.subarray(at + 4, at + 8)), data: bytes.slice(at + 8, at + 8 + length), start: at, end });
+    at = end;
+  }
+  throw new ReadError("bad-png", "The PNG picture has no end chunk.");
+}
+
+/** The picture readCardChunks read, without the chunks `dropped` (some of its `chunks`, in order): the file's bytes up
+ * to IEND copied in runs around them, then IEND. The same bytes as writeChunks of the chunks kept, which rewrites
+ * each checksum: every chunk's is right but an empty IEND's, which is written again. */
+export function pictureWithout(bytes: Uint8Array, read: CardChunksRead, dropped: readonly PlacedChunk[]): Uint8Array {
+  const iend = read.badEndCrc ? writeChunks([{ type: "IEND", data: new Uint8Array() }]).subarray(8) : bytes.subarray(read.iend.start, read.iend.end);
+  let size = read.iend.start + iend.length;
+  for (const c of dropped) size -= c.end - c.start;
+  const out = new Uint8Array(size);
+  let from = 0;
+  let to = 0;
+  for (const c of dropped) {
+    out.set(bytes.subarray(from, c.start), to);
+    to += c.start - from;
+    from = c.end;
+  }
+  out.set(bytes.subarray(from, read.iend.start), to);
+  out.set(iend, to + read.iend.start - from);
+  return out;
+}
+
 export function writeChunks(chunks: readonly PngChunk[]): Uint8Array {
   const size = 8 + chunks.reduce((n, c) => n + 12 + c.data.length, 0);
   const out = new Uint8Array(size);

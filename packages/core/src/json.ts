@@ -14,6 +14,40 @@ export const string = (v: unknown): string => (typeof v === "string" ? v.trim() 
 export const MAX_DEPTH = 1000;
 
 /**
+ * Whether JSON text nests brackets deeper than `max` (the reference's textTooDeep, cbab27a json.ts; packages/CHOICES.md,
+ * "Nesting"; RESULT.audit5 M10): a scan that skips strings and their escapes, so it decides before any parse and
+ * whether or not the text is valid JSON. A key given twice whose first value nests too deeply is too deep, though
+ * JSON.parse keeps only the last. A string starts at a `"` and takes a backslash with the character after it until an
+ * unescaped `"` closes it; one that reaches the end of the text runs to the end, so no bracket after its quote counts.
+ * Linear time, with no regular expression (V8's matcher overflows on a string of about 10 million characters).
+ */
+export function textTooDeep(text: string, max: number = MAX_DEPTH): boolean {
+  const n = text.length;
+  let d = 0, i = 0;
+  while (i < n) {
+    const c = text.charCodeAt(i);
+    if (c === 0x22) { // "
+      let k = i + 1;
+      while (k < n) {
+        const ch = text.charCodeAt(k);
+        if (ch === 0x5c) k += 2; // a backslash and the character after it (at the end, k passes n: unterminated)
+        else if (ch === 0x22) break;
+        else k++;
+      }
+      if (k >= n) return false; // unterminated: the rest of the text is the string
+      i = k + 1;
+      continue;
+    } else if (c === 0x5b || c === 0x7b) { // [ {
+      if (++d > max) return true;
+    } else if (c === 0x5d || c === 0x7d) { // ] }
+      d--;
+    }
+    i++;
+  }
+  return false;
+}
+
+/**
  * The most values a walk looks at while it takes its value for a tree (the reference's TREE_WALK_VISITS, cbab27a): the
  * items and values of every array and object it enters, counted each time it enters one. A value parsed from JSON is
  * a tree, and such a walk keeps one frame for each level and nothing for each array or object (phase 18 §2.5). Only a

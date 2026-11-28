@@ -63,22 +63,33 @@ async function fingerprints(dir) {
 }
 
 // The bundle script (packages/cli/bundle.mjs) ends the file with "Bundled third-party code", then one `<name>:` block
-// per package, fflate first. Each package's text must sit inside its own block, not the next one's.
+// per package. Each package's text must sit inside its own block, not the next one's.
+const footerOf = (bundleText) => bundleText.slice(bundleText.lastIndexOf("Bundled third-party code"));
+/** The packages the footer has a block for, in order. */
+const footerNames = (bundleText) => [...footerOf(bundleText).matchAll(/^((?:@[\w.-]+\/)?[\w.-]+):$/gm)].map((m) => m[1]);
 function licenceTextPresent(bundleText, name) {
-  const footer = bundleText.slice(bundleText.lastIndexOf("Bundled third-party code"));
-  const header = (n) => footer.indexOf(`\n${n}:\n`);
-  const start = header(name);
+  const footer = footerOf(bundleText);
+  const start = footer.indexOf(`\n${name}:\n`);
   if (start < 0) return false;
-  const next = name === "fflate" ? header("@noble/hashes") : -1;
-  if (name === "fflate" && next < start) return false;
+  const names = footerNames(bundleText);
+  const after = names[names.indexOf(name) + 1];
+  const next = after === undefined ? -1 : footer.indexOf(`\n${after}:\n`, start + 1);
   return /Permission is hereby granted/.test(footer.slice(start, next < 0 ? undefined : next));
 }
+/** The third-party packages whose code is in the bundle: esbuild heads each module with a comment naming its path. */
+const bundledPackages = (bundleText) =>
+  [...new Set([...bundleText.matchAll(/^\/\/ [^\n]*node_modules\/((?:@[^/\n]+\/)?[^/\n@][^/\n]*)\//gm)].map((m) => m[1]).filter((n) => n !== ".pnpm"))].sort();
+// The core's deflate decoder is ported from character-card-specs (MIT): its notice is a legal comment the bundle keeps.
+const decoderNotice = /\/\*! ccedit's deflate decoder[^\n]*\n?[^\n]*ported from character-card-specs[\s\S]*?Permission is hereby granted[\s\S]*?\*\//;
 {
   const text = "Permission is hereby granted";
   const footer = (a, b) => `x\n/*! Bundled third-party code and its licences.\n\nfflate:\n\n${a}\n\n@noble/hashes:\n\n${b}\n*/`;
   if (!licenceTextPresent(footer(text, text), "fflate") || !licenceTextPresent(footer(text, text), "@noble/hashes")) fail("licence check self-test: a complete footer was rejected");
-  if (licenceTextPresent(footer("MIT", text), "fflate")) fail("licence check self-test: a footer without the fflate text passed");
-  if (licenceTextPresent(footer(text, "MIT"), "@noble/hashes")) fail("licence check self-test: a footer without the noble text passed");
+  if (licenceTextPresent(footer("MIT", text), "fflate")) fail("licence check self-test: a footer without the first text passed");
+  if (licenceTextPresent(footer(text, "MIT"), "@noble/hashes")) fail("licence check self-test: a footer without the second text passed");
+  if (JSON.stringify(footerNames(footer(text, text))) !== JSON.stringify(["fflate", "@noble/hashes"])) fail("licence check self-test: footer names");
+  const modules = "// ../../node_modules/.pnpm/@noble+hashes@2.4.0/node_modules/@noble/hashes/sha2.js\n// ../../node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/index.mjs\n";
+  if (JSON.stringify(bundledPackages(modules)) !== JSON.stringify(["@noble/hashes", "fflate"])) fail("licence check self-test: bundled packages");
 }
 
 // 1. Pack (prepack bundles dist/ccedit.js); the tarball holds exactly the published files.
@@ -93,11 +104,16 @@ if (JSON.stringify(listed) !== JSON.stringify(EXPECTED_FILES)) fail(`tarball fil
 const packed = JSON.parse(run("tar", ["-xOzf", tarball, "package/package.json"], packDir));
 if (packed.dependencies && Object.keys(packed.dependencies).length) fail(`the package has runtime dependencies: ${JSON.stringify(packed.dependencies)}`);
 if (packed.license !== "GPL-3.0-or-later") fail(`license is ${packed.license}`);
-// Both bundled packages' licence texts travel with the bundle (phase 8 §4.4).
+// The licence text of each bundled package travels with the bundle (phase 8 §4.4), and the notice names only what the
+// bundle holds (phase 18: fflate is the core's tests' only); so does the ported decoder's MIT notice.
 const bundle = run("tar", ["-xOzf", tarball, "package/dist/ccedit.js"], packDir);
-for (const name of ["fflate", "@noble/hashes"]) {
+const bundled = bundledPackages(bundle);
+const named = footerNames(bundle).toSorted();
+if (JSON.stringify(named) !== JSON.stringify(bundled)) fail(`the bundle's notice names ${JSON.stringify(named)}, but it holds ${JSON.stringify(bundled)}`);
+for (const name of bundled) {
   if (!licenceTextPresent(bundle, name)) fail(`the bundle does not carry the ${name} licence text`);
 }
+if (!decoderNotice.test(bundle)) fail("the bundle does not carry the ported deflate decoder's MIT notice");
 step(`packed ${tarballs[0]}: ${listed.join(", ")}`);
 
 // 2. Install the tarball offline into a fresh project.

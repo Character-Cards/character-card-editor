@@ -9,7 +9,7 @@ import { ReadError } from "../errors.ts";
 import { isObject, type Json, type JsonObject } from "../json.ts";
 import { mediaType } from "../assets.ts";
 import { rpackDecode } from "./rpack.ts";
-import { checkDepth, unzipMembers } from "./safe.ts";
+import { checkDepth, parseWithinDepth, unzipMembers } from "./safe.ts";
 
 export const RISUM_DAMAGED = "That RisuAI module is damaged.";
 /** The file a module CHARX holds its module in, found at any depth (compared without case). */
@@ -45,10 +45,18 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const length = view.getUint32(2, true);
   if (6 + length > bytes.length) throw damaged();
+  let text: string;
+  try {
+    text = strictUtf8.decode(rpackDecode(bytes.subarray(6, 6 + length)));
+  } catch {
+    throw damaged();
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(strictUtf8.decode(rpackDecode(bytes.subarray(6, 6 + length))));
-  } catch {
+    // The depth on the text first, as the reference measures it (json.ts textTooDeep).
+    parsed = parseWithinDepth(text);
+  } catch (e) {
+    if (e instanceof ReadError) throw e;
     throw damaged();
   }
   checkDepth(parsed);

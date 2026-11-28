@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 import { appendixD, liftFile, liftJson, ReadError, Recorder, type Json, type JsonObject } from "../src/index.ts";
 import { MAX_ASSETS, MAX_LOREBOOK_ENTRIES, TOO_MANY_ASSETS, TOO_MANY_ENTRIES } from "../src/container/safe.ts";
 import { MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES } from "../src/recorder.ts";
-import { apps, toV3, toV4 } from "./helpers/reference.ts";
+import { apps, read, toV3, toV4 } from "./helpers/reference.ts";
 import { fnv1a, fnvCollisions } from "./helpers/fnv-collisions.ts";
 
 const REF_ENTRIES = "more than 50000 lorebook entries";
@@ -73,9 +73,15 @@ describe("Conversion, item limits", () => {
     const input = v3({ character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) }, extensions: { bad: list(1001, Number.NaN), deep: deep(1100) } });
     expect(toV4(input).error).toBe(REF_ENTRIES);
     expect(refusal(() => liftJson(input, { extras: false })).message).toBe(REF_ENTRIES);
-    // As JSON text the depth is measured where it is parsed; the limit still comes first.
+    // As JSON text the depth is measured on the text, before it is parsed (phase 18 Task 5; RESULT.audit5 M10): the
+    // reference's read finds no card in it, and ccedit refuses it as too deep, before the limits.
     const text = JSON.stringify(v3({ character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) }, extensions: { deep: deep(1100), n: 1 } })).replace('"n":1', '"n":1e400');
-    expect(refusal(() => liftFile(new TextEncoder().encode(text), "c.json")).message).toBe(REF_ENTRIES);
+    const bytes = new TextEncoder().encode(text);
+    expect(read(bytes).card).toBeNull();
+    expect(refusal(() => liftFile(bytes, "c.json")).message).toBe("The file's JSON is nested deeper than 1000 levels.");
+    // Not as deep, the limit still comes first.
+    const shallow = text.replace(JSON.stringify(deep(1100)), JSON.stringify(deep(900)));
+    expect(refusal(() => liftFile(new TextEncoder().encode(shallow), "c.json")).message).toBe(REF_ENTRIES);
   });
   test("a card whose spec is a number that isn't finite is a V1 card, and is held to the limits", () => {
     const input = { spec: Number.POSITIVE_INFINITY, name: "n", data: { name: "n", character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) } } };

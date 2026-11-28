@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts";
+import { isIdLike, isObject, MAX_DEPTH, own, textTooDeep, type Json, type JsonObject } from "../json.ts";
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { assetPathKey, bytesView, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
@@ -370,6 +370,8 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
     if (!bytes) return void problem(code ? path : from, code ?? "missing-file", from === path ? `${path} is missing.` : `${from} points to ${path}, which is missing.`);
     const text = decode(path, bytes, code);
     if (text === undefined) return undefined;
+    // The depth on the text, before it is parsed, as a card file's (json.ts textTooDeep).
+    if (textTooDeep(text)) return void problem(path, code ?? "not-json", `${path} is nested deeper than ${MAX_DEPTH} levels.`);
     try {
       return JSON.parse(text) as Json;
     } catch {

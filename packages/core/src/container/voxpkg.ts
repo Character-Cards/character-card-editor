@@ -4,7 +4,7 @@ import { ReadError } from "../errors.ts";
 import { safePath } from "../assets.ts";
 import { isPng, readPng } from "./png.ts";
 import type { ItemRef } from "./unpack.ts";
-import { checkDepth } from "./safe.ts";
+import { checkDepth, parseWithinDepth } from "./safe.ts";
 import { NameMap, NameSet } from "../name-map.ts";
 
 /** Voxta's packages (phase 7 §2.2, §5): a zip of Characters/<id>/character.json, Books/<id>/book.json (or
@@ -37,8 +37,10 @@ function parseMember(files: ReadonlyMap<string, Uint8Array>, path: string): Json
   let json: unknown;
   try {
     const text = decoder.decode(files.get(path)!);
-    json = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-  } catch {
+    // The depth on the text first, as the reference measures it (json.ts textTooDeep).
+    json = parseWithinDepth(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch (e) {
+    if (e instanceof ReadError) throw e;
     throw new ReadError("bad-json", `The Voxta package's ${path} is not JSON.`);
   }
   if (!isObject(json)) throw new ReadError("bad-json", `The Voxta package's ${path} is not a JSON object.`);

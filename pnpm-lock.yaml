@@ -120,6 +120,7 @@ importers:
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
+    devDependencies:
       fflate:
         specifier: 0.8.3
         version: 0.8.3

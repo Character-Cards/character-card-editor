@@ -11,9 +11,6 @@ export const REASON_TAGS = [
   ...["extras", "valid output", "V4 repair", "ccedit-only format", "one entry point", "CHARX write paths", "V4 PNG", "x-risu-asset"].map((t) => `[§1.2 ${t}] `),
   // Phase 12: a difference of the export aspect from the reference's V3 export, named by its V3X step.
   "[§ export] ",
-  // Phase 18: a difference from the reference's sixth audit (cbab27a): T1 containers, T2 conversion, T3 V3 export, paths and
-  // validation, T4 walks and name maps, T5 anything else. Each task removes the entries it fixes.
-  ...["T1", "T2", "T3", "T4", "T5"].map((t) => `[§ phase 18 ${t}] `),
 ];
 export interface Known { input: string; aspect: Aspect; row: string; reason: string; pointer: string | string[] }
 

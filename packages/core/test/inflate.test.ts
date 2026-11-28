@@ -80,6 +80,17 @@ describe("the ported decoder refuses what zlib refuses", () => {
     expect(refReadCharx(file)).toEqual({ ok: false, error: "bad ZIP: invalid stored block lengths" });
     expect(refusal(() => unzipMembers(file, 1 << 20))).toBe("bad ZIP: invalid stored block lengths");
   });
+  test("a directory entry's declared size doesn't count toward the archive's limit, as in the reference (charx.ts total)", () => {
+    // Declared 4 GiB less 16 bytes, past the 512 MiB limit: the reference reads the archive, and so does ccedit.
+    const zip = deflated(new Uint8Array([3, 0]), 0xfffffff0, "foo/");
+    const ref = refReadCharx(zip);
+    expect(ref.ok && [...ref.files.keys()]).toEqual([]);
+    expect(refusal(() => unzipMembers(zip, 512 * 1024 * 1024))).toBe("none");
+    // The same size declared for a file is refused by both.
+    const file = deflated(new Uint8Array([3, 0]), 0xfffffff0, "foo");
+    expect(refReadCharx(file).ok).toBe(false);
+    expect(refusal(() => unzipMembers(file, 512 * 1024 * 1024))).toBe("The archive expands to more than the limit.");
+  });
   test("a file that inflates past its declared size is refused with the reference's message", () => {
     const zip = deflated(deflateRawSync(new Uint8Array(100)), 99);
     expect(theirs(zip)).toBe("bad ZIP: a.bin is larger than its declared size");

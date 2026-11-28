@@ -2,7 +2,7 @@ import { ReadError } from "../errors.ts";
 import { detect } from "../detect.ts";
 import type { SourceForm } from "../model.ts";
 import { inflateAtMost, InflateError } from "./inflate.ts";
-import { MAX_DEPTH, tooDeep } from "../json.ts";
+import { MAX_DEPTH, textTooDeep, tooDeep } from "../json.ts";
 import { NameMap, type NameSet } from "../name-map.ts";
 
 /** JSON nested deeper than this is refused when a file is read: the later steps recurse over it. */
@@ -12,10 +12,20 @@ export const MAX_JSON_DEPTH = MAX_DEPTH;
  * Iterative, so a very deep value can't overflow the stack here, with one frame for each level (json.ts tooDeep). */
 export const nestedTooDeep = (value: unknown): boolean => tooDeep(value, MAX_JSON_DEPTH);
 
+/** The refusal of JSON nested too deeply, a value's or a text's. */
+export const TOO_DEEP_TEXT = `The file's JSON is nested deeper than ${MAX_JSON_DEPTH} levels.`;
+
 /** Throws ReadError("bad-json") when `value` is nested deeper than MAX_JSON_DEPTH levels. */
 export function checkDepth<T>(value: T): T {
-  if (nestedTooDeep(value)) throw new ReadError("bad-json", `The file's JSON is nested deeper than ${MAX_JSON_DEPTH} levels.`);
+  if (nestedTooDeep(value)) throw new ReadError("bad-json", TOO_DEEP_TEXT);
   return value;
+}
+
+/** JSON text → its value; text that nests deeper than MAX_JSON_DEPTH (measured on the text, before anything is
+ * parsed, as the reference does: json.ts textTooDeep) is ReadError("bad-json"). Throws what JSON.parse throws. */
+export function parseWithinDepth(text: string): unknown {
+  if (textTooDeep(text, MAX_JSON_DEPTH)) throw new ReadError("bad-json", TOO_DEEP_TEXT);
+  return JSON.parse(text);
 }
 
 /** The end of central directory record is at most this far from the end: 22 bytes and a comment of up to 65,535. */
@@ -240,7 +250,8 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       const start = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28);
       if (start + packed > bytes.length) throw onError();
       if (method !== 0 && method !== 8) throw onError();
-      expanded += method === 0 ? packed : size;
+      // A directory entry is never inflated, so its declared size doesn't count (the reference's charx.ts total).
+      if (!name.endsWith("/")) expanded += method === 0 ? packed : size;
       if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");
       records.push({ name, method, size, local, start, end: start + packed });
     }

@@ -1,10 +1,10 @@
 import { ReadError } from "../errors.ts";
 import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
-import { decodeBase64, isPng, MAX_PNG_TEXT, readPng, readTextWithin, textKeyword, writeChunks, type PngChunk } from "./png.ts";
+import { decodeBase64, isPng, MAX_PNG_TEXT, pictureWithout, readCardChunks, readTextWithin, textKeyword, type PlacedChunk } from "./png.ts";
 import { moduleMember, parseRisum, readRisum } from "./risum.ts";
 import { isVoxtaPackage, voxtaItems } from "./voxpkg.ts";
-import { checkParsed, endRecordOffset, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
+import { checkParsed, endRecordOffset, parseWithinDepth, unzipMembers, type MemberCap, type OnRepeat } from "./safe.ts";
 import { NameMap, NameSet } from "../name-map.ts";
 
 export type PayloadLocation =
@@ -66,8 +66,9 @@ function decodeUtf8(bytes: Uint8Array): { text: string; replaced: boolean } {
 /** JSON text → value, after exactly one byte order mark is removed; a value nested past the depth limit is
  * ReadError("bad-json"), and one past an item limit ReadError("too-large"), which callers pass on. */
 function parseJsonText(text: string): unknown {
-  // The item limits and the depth, in the reference's order for the form (safe.ts, checkParsed).
-  return checkParsed(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
+  // The depth on the text first, as the reference measures it (json.ts textTooDeep); then the item limits and the
+  // depth of the value, in the reference's order for the form (safe.ts, checkParsed).
+  return checkParsed(parseWithinDepth(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
 }
 
 /** The most bytes one card's JSON text may hold; a larger one is not parsed (character-card-specs CHOICES "Card size
@@ -147,10 +148,13 @@ function noteClashes(checked: { path: string; noted: boolean }[], cardFiles: str
 }
 
 function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked {
-  const { chunks, trailing, badEndCrc } = readPng(bytes);
+  // Only the card and asset chunks are kept (the reference's onlyCards); the picture is copied from the bytes.
+  const read = readCardChunks(bytes);
+  const { chunks, trailing, badEndCrc } = read;
   const found = new Map<string, string>();
   const assets: Record<string, Uint8Array> = {};
-  const image: PngChunk[] = [];
+  /** The chunks read as a card or an asset, left out of the picture. */
+  const taken: PlacedChunk[] = [];
   const notes: UnpackNote[] = [];
   const pathKeys = new NameMap<string>();
   const checked: { path: string; noted: boolean }[] = [];
@@ -178,9 +182,11 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
       if (first === undefined) found.set(t.keyword, t.text); // §4.2: a reader that finds several uses the first
       else if (first === t.text) notes.push({ kind: "info", message: `The picture repeats its ${t.keyword} card chunk exactly; the copy was ignored.` });
       else notes.push({ kind: "loss", message: `The picture holds a second, different ${t.keyword} card chunk; a reader uses the first, so the second was left out.` });
+      taken.push(chunk);
       continue;
     }
     if (t && t.keyword.startsWith(ASSET_PREFIX)) {
+      taken.push(chunk);
       // `chara-ext-asset_:{path}` and `chara-ext-asset_{path}` both give `{path}` (packages/CHOICES.md, "Assets in PNG").
       const suffix = t.keyword.slice(ASSET_PREFIX.length);
       const key = `__asset:${suffix.startsWith(":") ? suffix.slice(1) : suffix}`;
@@ -204,7 +210,6 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
       if (!pathKeys.has(pathKey)) pathKeys.set(pathKey, assetPath);
       continue;
     }
-    image.push(chunk);
   }
   noteClashes(checked, [], notes);
   const payloads: Payload[] = CARD_KEYWORDS.filter((k) => found.has(k)).map((keyword) => ({
@@ -224,10 +229,10 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
     notes.push({ kind: "loss", message: `${s.type === "iTXt" ? "An" : "A"} ${s.type} ${s.keyword} chunk was skipped${s.tooLong ? " for its length" : ""}: ${why}. It isn't kept when the card is written as PNG.` });
   }
   return {
-    container: chunks.some((c) => c.type === "acTL") ? "apng" : "png",
+    container: read.apng ? "apng" : "png",
     payloads,
     chosen,
-    binaries: { image: writeChunks(image), assets },
+    binaries: { image: pictureWithout(bytes, read, taken), assets },
     notes,
   };
 }

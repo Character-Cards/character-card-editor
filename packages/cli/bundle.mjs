@@ -9,8 +9,10 @@ import { build } from "esbuild";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
-// The bundle carries fflate and @noble/hashes (both MIT): their notices go at the end of the file. The texts are found
-// through package resolution from the core package, wherever the package manager put them.
+// The bundle carries @noble/hashes (MIT), the one third-party package the core uses at run time: its notice goes at the
+// end of the file, found through package resolution from the core package, wherever the package manager put it. fflate
+// is only the core's tests' (phase 18). The core's deflate decoder, ported from character-card-specs (MIT), carries its
+// notice as a legal comment (/*!), which esbuild keeps at the end of the bundle.
 const requireFromCore = createRequire(here("../core/package.json"));
 /** The licence text of an installed package: the LICENSE beside the package.json that names it, found from its entry. */
 async function licenceOf(name) {
@@ -37,7 +39,7 @@ async function licenceOf(name) {
     dir = parent;
   }
 }
-const notices = await Promise.all(["fflate", "@noble/hashes"].map(async (name) => `${name}:\n\n${await licenceOf(name)}`));
+const notices = await Promise.all(["@noble/hashes"].map(async (name) => `${name}:\n\n${await licenceOf(name)}`));
 // --version: the package's own version, defined into the bundle (src/version.ts is not a bump point).
 const { version } = JSON.parse(await readFile(here("./package.json"), "utf8"));
 
@@ -49,6 +51,8 @@ await build({
   format: "esm",
   target: "node26",
   sourcemap: true,
+  // Legal comments (/*!), the ported decoder's MIT notice among them, at the end of the file.
+  legalComments: "eof",
   define: { __CCEDIT_VERSION__: JSON.stringify(version) },
   alias: { "@ccedit/core": here("../core/src/index.ts") },
   footer: { js: `/*! Bundled third-party code and its licences.\n\n${notices.join("\n\n").replaceAll("*/", "* /")}\n*/` },

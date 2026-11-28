@@ -5,7 +5,7 @@ import { pointer } from "../patch.ts";
 import { Recorder, keepOriginal, ownNamespace, TOO_MANY_LOSSES } from "../recorder.ts";
 import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
 import { ReadError, WriteError } from "../errors.ts";
-import { exportItems, MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
+import { exportItems, MAX_JSON_DEPTH, MAX_LOREBOOK_ENTRIES, nestedTooDeep, TOO_MANY_ENTRIES } from "../container/safe.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { writtenDepth, writtenTalkativeness } from "../written-v3.ts";
 import { splitV4 } from "../decorators.ts";
@@ -109,15 +109,17 @@ class Down {
    * export counts them. The changes have the recorder's own count, which the export leaves off, extras on or off, so
    * extras on never refuses what extras off accepts: each change is paired with a spec loss (a value kept or dropped),
    * or there is at most one per lorebook entry or asset (an entry's settings, an inline type), held to 50,000 each by
-   * Step 1. */
+   * Step 1. A standalone lorebook's export counts its changes, which nothing pairs (phase 18 Task 5). */
   readonly rec: Recorder;
   readonly kept: JsonObject = {};
   readonly mode: "keep" | "drop";
   readonly extras: boolean;
-  constructor(mode: "keep" | "drop", extras: boolean) {
+  constructor(mode: "keep" | "drop", extras: boolean, kind: "card" | "lorebook") {
     this.mode = mode;
     this.extras = extras;
-    this.rec = new Recorder({ budget: true });
+    // A standalone lorebook has no spec losses to pair its changes with, and a translation may give each entry any
+    // number: there the changes are counted, under the same limits. Its path is the same extras on or off.
+    this.rec = new Recorder({ budget: true, countChanges: kind === "lorebook" });
   }
 
   /** A value the reference export leaves out (references/v3-export.md, "Losses"): its spec loss under `step`, and
@@ -938,6 +940,10 @@ function setDefaultVariables(down: Down, ext: JsonObject, had: Json | undefined,
 }
 
 function lorebook(input: JsonObject, down: Down): JsonObject {
+  // The reference's entry limit first, as a card's Step 1 holds its book's (packages/CHOICES.md, "Conversion, item
+  // limits"): one length, read before anything is built for an entry.
+  const entries = isObject(input.data) ? input.data.entries : undefined;
+  if (Array.isArray(entries) && entries.length > MAX_LOREBOOK_ENTRIES) throw new WriteError("too-large", `The lorebook can't be exported to V3: ${TOO_MANY_ENTRIES}.`);
   const doc = down.finite(input, false);
   const data = clone(dictOf(doc.data));
   down.priorKept((data.extensions = dictOf(data.extensions)));
@@ -953,20 +959,20 @@ function lorebook(input: JsonObject, down: Down): JsonObject {
  * originals) rides along unchanged. The document passed in is not changed.
  *
  * A card follows the reference export (references/v3-export.md), step by step, with its loss report as `specLosses`;
- * all 15 steps (phase 12 Tasks 1 to 3; a standalone lorebook is not a card and keeps its own path). A card that Step 1 refuses (more
+ * all 15 steps (phase 12 Tasks 1 to 3; a standalone lorebook is not a card and keeps its own path, refused past 50,000 entries or the budget, its changes counted). A card that Step 1 refuses (more
  * than 50,000 lorebook entries or assets, nested deeper than 1000 levels, or not a V4 card) throws WriteError
  * ("too-large", "too-deep", "not-v4") with the reference's reason in its message, as the reference's writers throw
  * CardError; nothing is recorded. So does a loss report past the budget (packages/CHOICES.md, "Loss reports"; "too-large"). `extras` (default on) keeps ccedit's
  * Appendix F forms of scripts and variables.
  */
 export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
-  const down = new Down(options.v4Only ?? "keep", options.extras ?? true);
+  const down = new Down(options.v4Only ?? "keep", options.extras ?? true, kind);
   let out: JsonObject;
   try {
     out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
   } catch (e) {
     // The record past its budget refuses the card with the reference's text, as the export's other refusals.
-    if (e instanceof ReadError && e.message === TOO_MANY_LOSSES) throw new WriteError("too-large", `The card can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+    if (e instanceof ReadError && e.message === TOO_MANY_LOSSES) throw new WriteError("too-large", `The ${kind === "lorebook" ? "lorebook" : "card"} can't be exported to V3: ${TOO_MANY_LOSSES}.`);
     throw e;
   }
   return { doc: out, changes: down.rec.changes, specLosses: kind === "card" ? down.rec.sortedSpecLosses() : [] };
