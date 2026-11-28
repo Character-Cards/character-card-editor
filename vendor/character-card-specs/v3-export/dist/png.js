@@ -1,8 +1,9 @@
 /**
- * Copied from packages/ts/core/src/png.ts (not part of the core's public API), unchanged in behaviour: the signature,
- * the 1x1 picture, the chunk reader, CRC-32 and the chunk writer. The core's `writePngWithText` is not copied: it
- * keeps `iTXt` and `zTXt` card chunks, and the export's writer (files.ts) removes them (ruling R15).
+ * Copied from packages/ts/core/src/png.ts (not part of the core's public API), unchanged in behaviour: the whole
+ * module, with `chunkBytes` exported for the tests. The export's PNG writer is the core's `writePngWithText`, which
+ * removes the card chunks of every text kind and the `chara-ext-asset_` chunks (ruling R13).
  */
+import { CardError } from "character-card-specs";
 export const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 /** A 1x1 greyscale PNG; the same bytes as tiny_png() in scripts/make-container-fixtures.py. */
 export const TINY_PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0, 58, 126, 155, 85, 0, 0, 0, 13, 73, 68, 65, 84, 120, 1, 1, 2, 0, 253, 255, 0, 128, 0, 130, 0, 129, 195, 110, 37, 224, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
@@ -38,9 +39,11 @@ const latin1 = (b) => {
         parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
     return parts.join("");
 };
-/** The most card chunks a reader keeps, and the most chunks of a writer's picture; a PNG with more is refused
- * (CHOICES.md, "PNG chunks"). */
-const MAX_TEXT_CHUNKS = 1_000_000;
+/** The most chunks of a writer's picture; a PNG with more is refused (CHOICES.md, "PNG chunks"). */
+const MAX_CHUNKS = 1_000_000;
+/** The most card chunks a reader keeps; a PNG with more is refused. Only the first of each keyword is parsed, but each
+ * kept costs `detect` about 500 bytes, so a million of them in a 17 MB file came to 507 MB (RESULT.audit7 T4). */
+const MAX_CARD_CHUNKS = 100_000;
 /** The most asset chunks a reader keeps. Each costs about 1 KB once kept and decoded, an empty one too, so a million
  * of them in a 31 MB file came to 1.5 GB (RESULT.audit6 M3). */
 const MAX_ASSET_CHUNKS = 100_000;
@@ -103,7 +106,7 @@ export function pictureError(chunks) {
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
  * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
  * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way. A reader's card
- * chunks are capped, and its asset chunks at a tenth of that; without `onlyCards`, the chunks of any kind are.
+ * chunks are capped, and its asset chunks apart from them; without `onlyCards`, the chunks of any kind are.
  */
 export function readChunks(bytes, onlyCards = false) {
     if (bytes.length < 8)
@@ -130,8 +133,8 @@ export function readChunks(bytes, onlyCards = false) {
         }
         const isText = code === TEXT || code === ZTXT || code === ITXT;
         if (!onlyCards) {
-            if (chunks.length >= MAX_TEXT_CHUNKS)
-                return tooMany(MAX_TEXT_CHUNKS, "chunks");
+            if (chunks.length >= MAX_CHUNKS)
+                return tooMany(MAX_CHUNKS, "chunks");
             const data = bytes.subarray(start, end);
             const chunk = { type: latin1(bytes.subarray(pos + 4, start)), data };
             // A keyword longer than the longest string V8 can hold is no keyword (RESULT.audit5 L1): building it would throw.
@@ -156,8 +159,8 @@ export function readChunks(bytes, onlyCards = false) {
                 // is built (RESULT.audit5 M11; RESULT.audit6 M3).
                 if (asset && assets++ >= MAX_ASSET_CHUNKS)
                     return tooMany(MAX_ASSET_CHUNKS, "asset chunks");
-                if (!asset && cards++ >= MAX_TEXT_CHUNKS)
-                    return tooMany(MAX_TEXT_CHUNKS, "card chunks");
+                if (!asset && cards++ >= MAX_CARD_CHUNKS)
+                    return tooMany(MAX_CARD_CHUNKS, "card chunks");
                 const type = code === TEXT ? "tEXt" : code === ZTXT ? "zTXt" : "iTXt";
                 const chunk = { type, data: bytes.subarray(start, end), keyword: latin1(bytes.subarray(start, nul)) };
                 // As above (RESULT.audit3 B15): a text too long for a string is left out.
@@ -174,6 +177,13 @@ export function readChunks(bytes, onlyCards = false) {
     }
     return endCrcWrong ? { ok: true, chunks, endCrcWrong: true } : { ok: true, chunks };
 }
+function isCardKeyword(keyword, dropAssets) {
+    // In any letter case (A to Z): SillyTavern matches keywords so, and takes the first `ccv3` it finds, so a picture's
+    // `CCV3` chunk kept ahead of the new one would be the card it reads (RESULT.audit5 M8).
+    // Only the first 16 characters are folded, the longest any of these is: a keyword may be as long as the file.
+    const k = keyword.slice(0, 16).replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    return k === "chara" || k === "ccv3" || k === "ccv4" || (dropAssets && k.startsWith("chara-ext-asset_"));
+}
 export function chunkBytes(type, data) {
     const out = new Uint8Array(12 + data.length);
     const view = new DataView(out.buffer);
@@ -183,4 +193,43 @@ export function chunkBytes(type, data) {
     out.set(data, 8);
     view.setUint32(8 + data.length, crc32([typeBytes, data]));
     return out;
+}
+/** Rewrites a PNG: drops existing card text chunks (and `chara-ext-asset_` chunks unless dropAssets is false), writes the new tEXt chunks just before IEND. Throws only on a bad picture, as one whose first chunk isn't a 13-byte IHDR is (RESULT.audit6 L3). */
+export function writePngWithText(picture, texts, dropAssets = true) {
+    const r = readChunks(picture);
+    if (!r.ok)
+        throw new CardError(r.error);
+    const bad = pictureError(r.chunks);
+    if (bad !== undefined)
+        throw new CardError(bad);
+    const out = [PNG_SIGNATURE];
+    const fresh = texts.map(t => {
+        const k = toLatin1(t.keyword), v = toLatin1(t.text);
+        const data = new Uint8Array(k.length + 1 + v.length);
+        data.set(k, 0);
+        data.set(v, k.length + 1);
+        return chunkBytes("tEXt", data);
+    });
+    let wrote = false;
+    for (const c of r.chunks) {
+        if (c.keyword !== undefined && isCardKeyword(c.keyword, dropAssets))
+            continue;
+        if (c.type === "IEND") {
+            out.push(...fresh);
+            wrote = true;
+        }
+        out.push(chunkBytes(c.type, c.data));
+    }
+    if (!wrote)
+        out.push(...fresh, chunkBytes("IEND", new Uint8Array(0)));
+    let total = 0;
+    for (const p of out)
+        total += p.length;
+    const result = new Uint8Array(total);
+    let at = 0;
+    for (const p of out) {
+        result.set(p, at);
+        at += p.length;
+    }
+    return result;
 }

@@ -11,6 +11,9 @@ export const REASON_TAGS = [
   ...["extras", "valid output", "V4 repair", "ccedit-only format", "one entry point", "CHARX write paths", "V4 PNG", "x-risu-asset"].map((t) => `[§1.2 ${t}] `),
   // Phase 12: a difference of the export aspect from the reference's V3 export, named by its V3X step.
   "[§ export] ",
+  // Phase 19: a difference from the reference's seventh audit (70658ea): T1 containers and writer order, T2 conversion, T3 V3
+  // export step 10, validation and API, T4 Binaries.assets, T5 anything else. Each task removes the entries it fixes.
+  ...["T1", "T2", "T3", "T4", "T5"].map((t) => `[§ phase 19 ${t}] `),
 ];
 export interface Known { input: string; aspect: Aspect; row: string; reason: string; pointer: string | string[] }
 
@@ -249,4 +252,14 @@ export const KNOWN: Known[] = [
   // T2 non-finite numbers, T3 schema drops on the extras-off path, T4 reading limits).
   // Phase 16 Task 0: recorded at character-card-specs 6db1481 (fourth audit, third-audit lows); Tasks 1 to 4 fix them.
   // Phase 18 Task 0: recorded at character-card-specs cbab27a (sixth audit); Tasks 1 to 5 fix them (Task 3 fixed its four).
+  // Phase 19 Task 0: recorded at character-card-specs 70658ea (seventh audit); Tasks 1 to 5 fix them.
+  { input: "fixtures/spec/convert/assets-info-replaces/input.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 19 T2] the reference's toV4 reports an `asset_info` value that replaces an asset's own `lang` or `variant_of` as dropped (§13.3); ccedit reports nothing",
+    pointer: "/0" },
+  { input: "fixtures/spec/convert/lorebook-v3-data-wrong-type/input.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 19 T2] the reference's toV4 reports a `lorebook_v3` `data` that is no object at /data, dropped (§2.3); ccedit reports nothing",
+    pointer: "/0" },
+  { input: "fixtures/spec/convert/v3-data-wrong-type/input.json", aspect: "losses", row: "Conversion",
+    reason: "[§ phase 19 T2] the reference's toV4 reports a V3 `data` that is no object at /data, dropped (§2.3); ccedit reports it at /note",
+    pointer: "/0/pointer" },
 ];

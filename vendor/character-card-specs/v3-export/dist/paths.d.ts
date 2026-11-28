@@ -1,4 +1,11 @@
 /**
+ * A `JSON.stringify` replacer for the writers: a number that isn't finite (`JSON.stringify` writes `null` for it) and
+ * a BigInt (it throws `TypeError`) throw `CardError` (packages/CHOICES.md, "Writing, numbers").
+ */
+export declare function strict(_key: string, value: unknown): unknown;
+/** A card whose assets name a file by a path the writers refuse is not written (CHOICES.md, "CHARX, asset paths"). */
+export declare function checkUris(card: unknown): void;
+/**
  * Whether an asset path is refused (packages/CHOICES.md, "CHARX, asset paths"): one with a `\`, an empty, `.` or `..`
  * segment (so a leading or trailing `/`, and `//`, too), an empty path, a root `card.json` or `card_v4.json` in any
  * case, a control or format character (Unicode Cc, Cf), a lone surrogate, a `:`, a segment that ends in `.` or a space
@@ -27,7 +34,9 @@ export declare function folderClashes(paths: readonly string[]): boolean[];
 export declare function unsafeEmbeddedUri(uri: unknown): boolean;
 /**
  * Bytes as the readers take them (CHOICES.md, "Byte inputs"): a `Uint8Array` (from any realm), another typed array or
- * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined.
+ * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined, and so is a buffer that was detached
+ * (transferred to a worker, say) or a view of one: no view can be made of it, and the `TypeError` of trying is not what
+ * a writer throws for bad input (RESULT.audit7 T6).
  */
 export declare function bytesView(x: unknown): Uint8Array | undefined;
 /**

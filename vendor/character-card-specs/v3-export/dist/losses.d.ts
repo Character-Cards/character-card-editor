@@ -25,6 +25,16 @@ export declare class TooManyLossesError extends Error {
     constructor();
 }
 /**
+ * Whether a caught value is a `TooManyLossesError`. Never throws: `instanceof` reads the thrown value's prototype,
+ * which throws for a revoked Proxy (RESULT.audit7 V6).
+ */
+export declare function isTooManyLosses(e: unknown): boolean;
+/**
+ * Refuses a report that is to get `n` items of its own, each at a different pointer, when `n` alone is more than a
+ * report holds: `add` would throw at the last of them, after the others were built (RESULT.audit7 P4).
+ */
+export declare function refuseLosses(n: number): void;
+/**
  * The loss report of a conversion (fixtures/README.md, "Conversion cases"): items of exactly
  * `{pointer, kind, rule}`, with pointers into the input card, sorted by pointer. It holds each item once, and at most
  * `MAX_LOSSES` items and `MAX_LOSS_POINTER_CHARS` UTF-16 units of pointers: `add` throws `TooManyLossesError` past

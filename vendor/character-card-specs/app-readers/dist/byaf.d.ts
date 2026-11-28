@@ -16,4 +16,4 @@ export interface ByafResult {
  * archive"). The result holds one card for a version 1 archive; `error` is set, and `cards` empty, when the input is
  * refused. Never throws.
  */
-export declare function readByaf(input: Uint8Array | ArrayBuffer | ArrayBufferView, options?: ByafOptions): ByafResult;
+export declare function readByaf(input: Uint8Array | ArrayBuffer | ArrayBufferView, options?: ByafOptions | null): ByafResult;

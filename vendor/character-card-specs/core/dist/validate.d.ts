@@ -1,6 +1,8 @@
 import type { ValidationResult, Version } from "./types.js";
 /** A language tag longer than this many UTF-16 units is no language tag (CHOICES.md, "Validation, patterns"). */
 export declare const MAX_LANGUAGE_TAG = 255;
+/** The schema at `path` with each `$ref` replaced by a copy of what it names, and so on down; without its `$defs`. */
+export declare function inlined(path: string): object;
 /**
  * Whether a value is valid against one part of the V4 card schema, named by a JSON pointer into it (such as
  * `#/$defs/CardData/properties/user_pov`). `toV4` drops what would make its output invalid (CHOICES.md, "Step 3,

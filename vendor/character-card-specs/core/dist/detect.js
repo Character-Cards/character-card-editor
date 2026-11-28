@@ -90,7 +90,7 @@ const CARD_FILES = ["card.json", "card_v4.json"];
  * chunk or a card file) is read as JSON that doesn't parse. Invalid UTF-8 in a source is replaced, not refused,
  * and `warnings` says so (packages/CHOICES.md, "Warnings"); it is absent when there is none. Never throws.
  */
-export function detect(input, options = {}) {
+export function detect(input, options) {
     checkedOptions(options); // a bad option throws TypeError; bad input never throws
     const { result, replaced } = detectWithSources(input, options);
     // A warning about the file itself comes first (CHOICES.md, "PNG, damage"); then one for each source text, once,
@@ -102,10 +102,13 @@ export function detect(input, options = {}) {
 }
 /** The default limit on the bytes of one card's JSON text (packages/CHOICES.md, "Card size limit"). */
 export const DEFAULT_MAX_CARD_BYTES = 8 * 1024 * 1024;
-/** Checks the size options; anything but a number from 0 up throws `TypeError`. Returns the card limit. */
+/**
+ * Checks the size options; anything but a number from 0 up throws `TypeError`. Returns the card limit. `null` options
+ * are no options, as Python's `None` is (RESULT.audit7 X8).
+ */
 export function checkedOptions(options) {
-    checkedMax(options.maxTotalBytes);
-    return checkedLimit("maxCardBytes", options.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
+    checkedMax(options?.maxTotalBytes);
+    return checkedLimit("maxCardBytes", options?.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
 }
 /** The UTF-8 length of a string, without encoding it (a lone surrogate counts 3, as U+FFFD would). */
 function utf8Length(s) {
@@ -132,7 +135,7 @@ export const END_CRC_WARNING = "PNG end chunk has a wrong checksum";
  * `detect`, with the sources that had text replaced, for `read` to pick from. Its result's `warnings` holds only the
  * warning about the file itself (a PNG's end chunk), when there is one.
  */
-export function detectWithSources(input, options = {}, full = false) {
+export function detectWithSources(input, options, full = false) {
     const none = detected(null, []);
     const cap = checkedOptions(options);
     try {
@@ -159,7 +162,7 @@ export function detectWithSources(input, options = {}, full = false) {
                 const r = parseJsonBytes(bytes);
                 return r.value === undefined ? none : detectJson(r.value, r.replaced);
             }
-            return detectCharx(bytes, options, full);
+            return detectCharx(bytes, options ?? {}, full);
         }
         return tooDeep(input) ? none : detectJson(input, false);
     }

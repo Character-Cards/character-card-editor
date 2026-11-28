@@ -1,0 +1,76 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Mirel Ashdown",
+    "description": "A lamplighter in the river town of Greywater.",
+    "personality": "Patient, dry, curious.",
+    "scenario": "Dusk on the quay.",
+    "first_mes": "Mind the puddles.",
+    "mes_example": "",
+    "creator_notes": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "creator": "Fixture Author",
+    "character_version": "1",
+    "extensions": {
+      "asset_info": [
+        {
+          "type": "emotion",
+          "name": "smile",
+          "lang": "en",
+          "variant_of": "calm"
+        },
+        {
+          "type": "emotion",
+          "name": "wave",
+          "lang": "en"
+        },
+        {
+          "type": "emotion",
+          "name": "smile",
+          "lang": "de"
+        }
+      ]
+    },
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png"
+      },
+      null,
+      {
+        "type": "emotion",
+        "uri": "embeded://assets/emotion/neutral.png",
+        "name": "neutral",
+        "ext": "png"
+      },
+      {
+        "type": "emotion",
+        "uri": "embeded://assets/emotion/calm.png",
+        "name": "calm",
+        "ext": "png"
+      },
+      {
+        "type": "emotion",
+        "uri": "embeded://assets/emotion/smile.png",
+        "name": "smile",
+        "ext": "png",
+        "lang": "fr",
+        "variant_of": "neutral"
+      },
+      {
+        "type": "emotion",
+        "uri": "embeded://assets/emotion/wave.png",
+        "name": "wave",
+        "ext": "png",
+        "lang": "en"
+      }
+    ]
+  }
+}

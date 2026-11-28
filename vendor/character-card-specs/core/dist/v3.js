@@ -3,7 +3,9 @@
  */
 import { versionOf } from "./detect.js";
 import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, errorText, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
-import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
+import { Losses, isTooManyLosses, TOO_MANY_LOSSES, refuseLosses } from "./losses.js";
+import { NameMap, NameSet } from "./names.js";
+import { v4Valid } from "./validate.js";
 const RULE = "Appendix D";
 const V1_FIELDS = ["name", "description", "personality", "scenario", "first_mes", "mes_example"];
 /** The required V3 fields beyond V1's six, with their defaults (§2.3), in the order they are added. */
@@ -104,7 +106,9 @@ export function appendixDFromV1WithData(card, losses) {
     // A copy: the defaults below must not be written into the caller's card (RESULT.audit5 M3).
     const data = clone(card.data);
     for (const [k, v] of Object.entries(card)) {
-        if (k !== "data" && !deepEqual(v, data[k]))
+        // An own key only: `data["__proto__"]` of a `data` without that key is `Object.prototype`, which equals `{}`
+        // (RESULT.audit7 V5).
+        if (k !== "data" && !deepEqual(v, hasKey(data, k) ? data[k] : undefined))
             losses.add([k], "dropped", RULE);
     }
     // `data` is held to the rule of the top-level fields (§2.3): a field that is missing or null gets its default, and
@@ -128,7 +132,10 @@ export function appendixDFromV1WithData(card, losses) {
  * The `error` of a conversion that threw: the loss report went past its budget (RESULT.audit6 H1), or the input holds
  * a value JSON has no form for.
  */
-export const thrownError = (e) => e instanceof TooManyLossesError ? TOO_MANY_LOSSES : `not a JSON value: ${errorText(e)}`;
+export function thrownError(e) {
+    // `isTooManyLosses`, not a bare `instanceof`, which throws for a revoked Proxy (RESULT.audit7 V6).
+    return isTooManyLosses(e) ? TOO_MANY_LOSSES : `not a JSON value: ${errorText(e)}`;
+}
 /**
  * The most lorebook entries, and the most assets, of a card that `toV3` or `toV4` converts (CHOICES.md, "Conversion,
  * item limits"). A converter builds something for each item, so an item of 2 or 3 bytes cost 370 to 700 bytes of heap:
@@ -167,6 +174,57 @@ export function tooManyItems(input, converted) {
     if (isObject(book) && over(book.entries, MAX_LOREBOOK_ENTRIES))
         return TOO_MANY_ENTRIES;
     return over(data.assets, MAX_ASSETS) ? TOO_MANY_ASSETS : null;
+}
+/**
+ * How many items of a list are reported when it is read as a list of strings: those that are no string and not
+ * `null` (or a value a copy reads as `null`).
+ */
+export function wrongItems(list) {
+    let n = 0;
+    for (let i = 0; i < list.length; i++) {
+        const x = list[i];
+        if (typeof x !== "string" && x !== null && x !== undefined && typeof x !== "function")
+            n++;
+    }
+    return n;
+}
+const STRING_LISTS = ["tags", "alternate_greetings", "group_only_greetings"];
+/**
+ * Refuses (throws `TooManyLossesError`) a card whose `tags`, a greeting list or an entry's `keys` alone holds more
+ * items of the wrong type than a loss report holds items. Each is reported at its own index, so the report would pass
+ * its budget; asked before the card is copied and before a loss is built for any of them, so that such a card costs
+ * what parsing it cost (CHOICES.md, "Loss reports"; RESULT.audit7 P4). `card` is the input without its numbers that
+ * aren't finite. `schemaPass` says that the V3 schema pass reads the card (`toV3`), not §13.4 (`toV4`): the pass
+ * drops an entry whose `extensions` is no object before it reads its keys, and reads a `secondary_keys` list too.
+ */
+export function refuseWrongItems(card, schemaPass) {
+    const data = isObject(card) ? card.data : undefined;
+    if (!isObject(data))
+        return;
+    for (const k of STRING_LISTS) {
+        const v = hasKey(data, k) ? data[k] : undefined;
+        if (Array.isArray(v))
+            refuseLosses(wrongItems(v));
+    }
+    refuseWrongKeys(data.character_book, schemaPass);
+}
+/** `refuseWrongItems` for the entries of a lorebook: a card's `character_book`, or the `data` of a lorebook file. */
+export function refuseWrongKeys(book, schemaPass) {
+    if (!isObject(book) || !Array.isArray(book.entries))
+        return;
+    for (const e of book.entries) {
+        if (!isObject(e))
+            continue;
+        if (schemaPass) {
+            const x = e.extensions;
+            if (x !== null && x !== undefined && typeof x !== "function" && !isObject(x))
+                continue;
+            if (Array.isArray(e.secondary_keys))
+                refuseLosses(wrongItems(e.secondary_keys));
+        }
+        if (Array.isArray(e.keys))
+            refuseLosses(wrongItems(e.keys));
+    }
 }
 /**
  * V1 and V2 cards become V3 cards (Appendix D). Any other input is returned unchanged. An input nested deeper than
@@ -214,6 +272,7 @@ function convert(input, schemaPass) {
     if (version !== "v1" && version !== "v2")
         return { card: clone(card), losses: losses.sorted() };
     const c = card;
+    refuseWrongItems(c, schemaPass);
     const out = version === "v2" ? appendixDFromV2(c, losses)
         : isObject(c.data) ? appendixDFromV1WithData(c, losses) : appendixDFromV1(c, losses);
     // A V3 card of a valid V1 or V2 input is valid: what V3's schema refuses is dropped (CHOICES.md, "Appendix D,
@@ -230,13 +289,27 @@ const isStrings = v => Array.isArray(v) && v.every(isString);
 const V3_TEXTS = ["name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes",
     "system_prompt", "post_history_instructions", "creator", "character_version"];
 /**
- * A field V3 requires. A `null` is read as absent (§2.3), and gets the default without a report; a value of another
- * type gets the default and is reported. A field that is missing gets the default only when `fill` is set.
+ * The fields V3 requires of `data`, in the order `toV4` adds the ones that are missing (v4.ts, `REQUIRED`), so that
+ * `toV4` of the V3 card is `toV4` of the input, key for key.
  */
-function need(o, k, ok, make, at, report, fill) {
+const V3_REQUIRED = [
+    ...["name", "creator", "character_version"].map(k => [k, () => ""]),
+    ["tags", () => []],
+    ...["description", "personality", "scenario", "mes_example", "system_prompt", "post_history_instructions",
+        "first_mes"].map(k => [k, () => ""]),
+    ["alternate_greetings", () => []],
+    ["group_only_greetings", () => []],
+    ["creator_notes", () => ""],
+    ["extensions", () => ({})],
+];
+/**
+ * A field V3 requires. A `null` is read as absent (§2.3), and gets the default without a report; a value of another
+ * type gets the default and is reported. A field that is missing gets the default too, unreported: nothing is lost
+ * (RESULT.audit7 V2).
+ */
+function need(o, k, ok, make, at, report) {
     if (!hasKey(o, k)) {
-        if (fill)
-            o[k] = make();
+        o[k] = make();
         return;
     }
     const v = o[k];
@@ -269,6 +342,7 @@ function stringItems(o, k, at, report, blank) {
     const list = o[k];
     if (list.every(isString))
         return;
+    refuseLosses(wrongItems(list)); // before a loss is built for any of them (RESULT.audit7 P4)
     const out = [];
     list.forEach((x, i) => {
         if (typeof x === "string") {
@@ -330,13 +404,13 @@ const V3_POSITIONS = v => v === "before_char" || v === "after_char";
 export function v3Entry(e, at, report) {
     if (hasKey(e, "extensions") && e.extensions !== null && !isObject(e.extensions))
         return false;
-    need(e, "use_regex", isBoolean, () => false, at, report, true);
-    need(e, "enabled", isBoolean, () => true, at, report, true);
-    need(e, "insertion_order", isNumber, () => 0, at, report, true);
-    need(e, "keys", Array.isArray, () => [], at, report, true);
+    need(e, "use_regex", isBoolean, () => false, at, report);
+    need(e, "enabled", isBoolean, () => true, at, report);
+    need(e, "insertion_order", isNumber, () => 0, at, report);
+    need(e, "keys", Array.isArray, () => [], at, report);
     stringItems(e, "keys", at, report, false);
-    need(e, "extensions", isObject, () => ({}), at, report, true);
-    need(e, "content", isString, () => "", at, report, true);
+    need(e, "extensions", isObject, () => ({}), at, report);
+    need(e, "content", isString, () => "", at, report);
     for (const k of ["case_sensitive", "selective", "constant"])
         may(e, k, isBoolean, at, report);
     for (const k of ["name", "comment"])
@@ -364,13 +438,17 @@ export function v3SchemaPass(card, losses) {
     const data = card.data;
     const D = ["data"];
     const report = (p, kind = "dropped") => losses.add(p, kind, "§2.3");
+    // Each required field that is missing gets its default, as the V1 paths, the lorebook and `toV4` give it: a V2 card
+    // without `creator_notes` gave a V3 card its schema refuses, with no loss (RESULT.audit7 V2).
+    for (const [k, make] of V3_REQUIRED)
+        if (!hasKey(data, k))
+            data[k] = make();
     for (const k of V3_TEXTS)
-        need(data, k, isString, () => "", D, report, false);
-    need(data, "extensions", isObject, () => ({}), D, report, false);
+        need(data, k, isString, () => "", D, report);
+    need(data, "extensions", isObject, () => ({}), D, report);
     for (const k of ["alternate_greetings", "tags", "group_only_greetings"]) {
-        need(data, k, Array.isArray, () => [], D, report, false);
-        if (Array.isArray(data[k]))
-            stringItems(data, k, D, report, k !== "tags");
+        need(data, k, Array.isArray, () => [], D, report);
+        stringItems(data, k, D, report, k !== "tags");
     }
     may(data, "nickname", isString, D, report);
     v3Notes(data, D, report);
@@ -389,8 +467,8 @@ export function v3SchemaPass(card, losses) {
         const B = ["data", "character_book"];
         // A lorebook that lacks `extensions` or `entries` gets them, as in `toV4` (`fillBook`): nothing is lost, so
         // nothing is reported (RESULT.audit6 M4).
-        need(book, "extensions", isObject, () => ({}), B, report, true);
-        need(book, "entries", Array.isArray, () => [], B, report, true);
+        need(book, "extensions", isObject, () => ({}), B, report);
+        need(book, "entries", Array.isArray, () => [], B, report);
         for (const k of ["name", "description"])
             may(book, k, isString, B, report);
         for (const k of ["scan_depth", "token_budget"])
@@ -409,7 +487,22 @@ export function v3SchemaPass(card, losses) {
         book.entries = kept;
     }
 }
-/** The assets of the pass: an item V3 refuses is dropped, and the names `main` are made right. */
+const isTag = (v) => typeof v === "string" && v4Valid("#/$defs/LanguageTag", v);
+/**
+ * The assets of the pass: an item V3 refuses is dropped, and the names `main` are made right, as in the V3 export
+ * (references/v3-export.md, step 10): with two icons or more and none named `main`, the first icon that isn't a
+ * variant (else the first) is named `main`; of two or more icons, or backgrounds, named `main`, the first that isn't
+ * a variant (else the first) keeps the name and each other takes the first free `main2`, `main3`, ….
+ *
+ * A rename changes nothing that `extensions.asset_info` says (CHOICES.md, "toV3, asset names"): `toV4` of the V3 card
+ * gives each asset the `lang` and `variant_of` that `toV4` of the input gives it, and no `variant_of` names another
+ * asset than it named. So the items that describe a renamed asset take its new name, and a `variant_of` that named
+ * an icon written `main` is written `main`, each reported `changed`; an icon item named `main`, and an icon's
+ * `variant_of` that is `main`, described and named no asset before an icon is written `main`, and are dropped; a
+ * `main2`, … is free when no asset of the type has it, no `variant_of` names it and no item of the type has it; and a
+ * `variant_of` that would still come to name another asset is dropped, with the rule and in the order of the
+ * export's "A `variant_of` keeps its asset" (RESULT.audit6 review R3; RESULT.audit7 X4, E5).
+ */
 function v3Assets(data, assets, report) {
     const kept = [];
     assets.forEach((a, i) => {
@@ -418,41 +511,208 @@ function v3Assets(data, assets, report) {
         else if (a !== null)
             report(["data", "assets", i]);
     });
-    // A `variant_of` (in `extensions.asset_info`) that names no asset must not come to name a renamed one
-    // (RESULT.audit6 review R3): one of an icon that names `main` is dropped before an icon is named `main`, and
-    // a `main2`, … that any `variant_of` names is not taken, as in the V3 export (references/v3-export.md, step 10).
     const ext = data.extensions;
-    const info = [];
+    const INFO = ["data", "extensions", "asset_info"];
+    let info = [];
     if (isObject(ext) && Array.isArray(ext.asset_info))
         ext.asset_info.forEach((x, j) => { if (isObject(x))
             info.push([j, x]); });
-    for (const type of ["icon", "background"]) {
-        const of = kept.filter(([, a]) => a.type === type);
-        const mains = of.filter(([, a]) => a.name === "main");
-        if (type === "icon" && of.length >= 2 && mains.length === 0) {
-            for (const [j, x] of info) {
-                if (x.type !== "icon" || x.variant_of !== "main")
-                    continue;
-                delete x.variant_of;
-                report(["data", "extensions", "asset_info", j, "variant_of"]);
+    const gone = new Set(); // the items left out whole
+    // An item describes the first asset of its type and name (§13.3). When V3 refuses that asset and keeps a later one
+    // of the type and name, the item would come to describe the later one, and `toV4` would give it a `lang` or a
+    // `variant_of` that `toV4` of the input gives to none: the item goes with its asset.
+    if (info.length > 0 && assets.some(a => isObject(a) && !v3Asset(a))) {
+        const key = (type, name) => {
+            const t = type === "inline" ? "x-risu-asset" : type; // one type to `toV4` (§13.2 step 5)
+            return `${t.length}:${t}${name}`;
+        };
+        const seen = new NameSet(), refused = new NameSet(), later = new NameSet();
+        for (const a of assets) {
+            if (!isObject(a) || typeof a.type !== "string" || typeof a.name !== "string")
+                continue;
+            const k = key(a.type, a.name);
+            if (v3Asset(a)) {
+                if (refused.has(k))
+                    later.add(k);
             }
-            of[0][1].name = "main";
-            report(["data", "assets", of[0][0], "name"], "changed");
+            else if (!seen.has(k))
+                refused.add(k);
+            seen.add(k);
         }
-        if (mains.length < 2)
-            continue;
-        const used = new Set(of.map(([, a]) => a.name));
-        for (const [, x] of info)
-            if (typeof x.variant_of === "string")
-                used.add(x.variant_of);
-        let k = 2;
-        for (const [i, a] of mains.slice(1)) {
-            while (used.has(`main${k}`))
-                k++;
-            a.name = `main${k}`;
-            used.add(a.name);
-            report(["data", "assets", i, "name"], "changed");
+        if (later.size > 0) {
+            for (const [j, x] of info) {
+                if (typeof x.type !== "string" || typeof x.name !== "string" || !later.has(key(x.type, x.name)))
+                    continue;
+                gone.add(x);
+                report([...INFO, j]);
+            }
+            info = info.filter(([, x]) => !gone.has(x));
         }
     }
+    for (const type of ["icon", "background"]) {
+        const of = kept.filter(([, a]) => a.type === type);
+        const toMain = type === "icon" && of.length >= 2 && !of.some(([, a]) => a.name === "main");
+        if (!toMain && of.filter(([, a]) => a.name === "main").length < 2)
+            continue; // nothing is renamed, nothing is read
+        // The assets of the type as `toV4` reads them, before any rename.
+        const views = of.map(([i, a], pos) => ({ i, pos, a, items: [], lang: isTag(a.lang), vo: undefined, holders: [], variant: false, bound: -1 }));
+        const byName = new NameMap(); // the first asset of each name: the one an item describes
+        for (const v of views) {
+            if (!byName.has(v.a.name))
+                byName.set(v.a.name, v);
+            if (typeof v.a.variant_of === "string") {
+                v.vo = v.a.variant_of;
+                v.holders.push([v.a, ["data", "assets", v.i, "variant_of"]]);
+            }
+        }
+        const ofType = []; // the items of this type, and those of them that describe no asset
+        const orphans = [];
+        for (const [j, x] of info) {
+            if (x.type !== type)
+                continue;
+            ofType.push([j, x]);
+            const v = typeof x.name === "string" ? byName.get(x.name) : undefined;
+            if (v === undefined) {
+                orphans.push([j, x]);
+                continue;
+            }
+            v.items.push([j, x]);
+            if (isTag(x.lang))
+                v.lang = true;
+            if (typeof x.variant_of === "string") {
+                v.vo = x.variant_of;
+                v.holders.push([x, [...INFO, j, "variant_of"]]);
+            }
+        }
+        const isVariant = (v) => v.lang && v.vo !== undefined;
+        const plain = new NameMap(); // the first asset of each name that isn't a variant: the one a name chooses
+        for (const v of views) {
+            v.variant = isVariant(v);
+            if (!v.variant && !plain.has(v.a.name))
+                plain.set(v.a.name, v.pos);
+        }
+        for (const v of views)
+            if (v.vo !== undefined)
+                v.bound = plain.get(v.vo) ?? -1;
+        /** Leaves an asset without a `variant_of`: every holder loses it, so that no earlier one is read instead. */
+        const dropVariantOf = (v) => {
+            for (const [o, at] of v.holders) {
+                delete o.variant_of;
+                report(at);
+            }
+            v.holders = [];
+            v.vo = undefined;
+        };
+        const rename = (v, name) => {
+            // The items that describe it follow: they would describe the next asset of the old name, or none.
+            if (byName.get(v.a.name) === v) {
+                for (const [j, x] of v.items) {
+                    x.name = name;
+                    report([...INFO, j, "name"], "changed");
+                }
+            }
+            v.a.name = name;
+            report(["data", "assets", v.i, "name"], "changed");
+        };
+        if (toMain) {
+            // No icon was named `main`: an item of that name described none, and a `variant_of` that is `main` named none.
+            for (const [j, x] of orphans)
+                if (x.name === "main") {
+                    gone.add(x);
+                    report([...INFO, j]);
+                }
+            for (const [j, x] of ofType) {
+                if (gone.has(x) || x.variant_of !== "main")
+                    continue;
+                delete x.variant_of;
+                report([...INFO, j, "variant_of"]);
+            }
+            for (const v of views) {
+                if (v.a.variant_of === "main") {
+                    delete v.a.variant_of;
+                    report(["data", "assets", v.i, "variant_of"]);
+                }
+                const was = v.vo;
+                v.holders = v.holders.filter(([o]) => typeof o.variant_of === "string");
+                if (was === "main")
+                    dropVariantOf(v);
+            }
+            const pick = views.find(v => !v.variant) ?? views[0];
+            const old = pick.a.name;
+            rename(pick, "main");
+            // Each `variant_of` that named it follows (references/v3-export.md, step 10; RESULT.audit7 E5).
+            if (!pick.variant) {
+                for (const v of views) {
+                    if (v.vo !== old || v.bound !== pick.pos)
+                        continue;
+                    const [o, at] = v.holders[v.holders.length - 1];
+                    o.variant_of = v.vo = "main";
+                    report(at, "changed");
+                }
+            }
+        }
+        else {
+            const mains = views.filter(v => v.a.name === "main");
+            const keep = mains.find(v => !v.variant) ?? mains[0];
+            const used = new NameSet(views.map(v => v.a.name));
+            for (const [, x] of info)
+                if (typeof x.variant_of === "string")
+                    used.add(x.variant_of);
+            for (const [, a] of kept)
+                if (typeof a.variant_of === "string")
+                    used.add(a.variant_of);
+            for (const [, x] of ofType)
+                if (typeof x.name === "string")
+                    used.add(x.name);
+            let k = 2;
+            for (const v of mains) {
+                if (v === keep)
+                    continue;
+                while (used.has(`main${k}`))
+                    k++;
+                used.add(`main${k}`);
+                rename(v, `main${k}`);
+            }
+        }
+        // No `variant_of` names another asset than it named: the export's `keepBindings`, on the assets as they are now.
+        const first = new NameMap(), naming = new NameMap();
+        for (const v of views) {
+            if (!isVariant(v) && !first.has(v.a.name))
+                first.set(v.a.name, v.pos);
+            if (v.vo === undefined)
+                continue;
+            const others = naming.get(v.vo);
+            if (others === undefined)
+                naming.set(v.vo, [v]);
+            else
+                others.push(v);
+        }
+        const freed = []; // the variants that lost their `variant_of` here
+        const drop = (v) => {
+            if (isVariant(v))
+                freed.push(v);
+            dropVariantOf(v);
+        };
+        for (const v of views) {
+            if (v.vo === undefined)
+                continue;
+            const now = first.get(v.vo);
+            if (now !== undefined && now !== v.bound)
+                drop(v);
+        }
+        for (let v = freed.pop(); v !== undefined; v = freed.pop()) {
+            const now = first.get(v.a.name);
+            if (now !== undefined && now < v.pos)
+                continue; // an earlier asset has the name: nothing changes
+            first.set(v.a.name, v.pos);
+            // Each loses it here, so the list is read once: many freed variants of one name would each read it again.
+            for (const w of naming.get(v.a.name) ?? [])
+                if (w.vo !== undefined)
+                    drop(w);
+            naming.delete(v.a.name);
+        }
+    }
+    if (gone.size > 0)
+        ext.asset_info = ext.asset_info.filter(x => !gone.has(x));
     data.assets = kept.map(([, a]) => a);
 }

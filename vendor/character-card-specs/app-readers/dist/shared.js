@@ -17,6 +17,12 @@ export function refusal(parsed, error) {
  */
 export const MAX_ENTRIES = 50_000;
 export const TOO_MANY_ENTRIES = `more than ${MAX_ENTRIES} lorebook entries`;
+/**
+ * The most assets a card `readByaf` gives may hold, with the core's number and error text (its `MAX_ASSETS`, which
+ * `toV4` and the V3 export refuse a card past; CHOICES.md, "Conversion, item limits").
+ */
+export const MAX_ASSETS = 50_000;
+export const TOO_MANY_ASSETS = `more than ${MAX_ASSETS} assets`;
 export const noSpec = (o) => o.spec === undefined || o.spec === null;
 export const isAgnaiCharacter = (o) => noSpec(o) && (o.kind === "character" || ["name", "persona", "greeting", "scenario", "sampleChat"].every(k => hasKey(o, k)));
 export const isWorldInfo = (o) => noSpec(o) && isObject(o.entries);

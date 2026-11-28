@@ -3,9 +3,9 @@ import { encodeBase64 } from "./base64.js";
 import { checkedLimit, checkedMax, readCharx } from "./charx.js";
 import { bytesOf, present, warningFor } from "./input.js";
 import { decodeLenient, finiteCopy, isObject, stripBom, tooDeep, TOO_DEEP } from "./json.js";
-import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
+import { Losses, isTooManyLosses, TOO_MANY_LOSSES } from "./losses.js";
 import { NameMap, NameSet } from "./names.js";
-import { MAX_ENTRIES, TOO_MANY_ENTRIES } from "./shared.js";
+import { MAX_ASSETS, MAX_ENTRIES, TOO_MANY_ASSETS, TOO_MANY_ENTRIES } from "./shared.js";
 const refuse = (error) => ({ cards: [], error });
 const CHARACTER_PATH = /^characters\/[^/]+\/character\.json$/;
 const SCENARIO_PATH = /^scenarios\/[^/]+\.json$/;
@@ -55,10 +55,11 @@ function placeholders(text) {
  * archive"). The result holds one card for a version 1 archive; `error` is set, and `cards` empty, when the input is
  * refused. Never throws.
  */
-export function readByaf(input, options = {}) {
-    // A bad option throws TypeError, as the core's `read` does; bad input never throws.
-    const maxTotalBytes = checkedMax(options.maxTotalBytes);
-    const cap = checkedLimit("maxCardBytes", options.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
+export function readByaf(input, options) {
+    // A bad option throws TypeError, as the core's `read` does; bad input never throws. `null` options are no options,
+    // as Python's `None` is (RESULT.audit7 X8).
+    const maxTotalBytes = checkedMax(options?.maxTotalBytes);
+    const cap = checkedLimit("maxCardBytes", options?.maxCardBytes, DEFAULT_MAX_CARD_BYTES);
     try {
         const bytes = bytesOf(input);
         // Step 1.
@@ -145,7 +146,7 @@ export function readByaf(input, options = {}) {
             }
             catch (e) {
                 // The loss report past its budget refuses the archive; it doesn't make this entry unreadable (RESULT.audit6 H1).
-                if (e instanceof TooManyLossesError)
+                if (isTooManyLosses(e))
                     throw e;
                 return undefined;
             }
@@ -304,6 +305,10 @@ export function readByaf(input, options = {}) {
         // As the other app readers, a book of more than MAX_ENTRIES is refused (CHOICES.md, "App readers, entry limit").
         if (Array.isArray(items) && items.length > MAX_ENTRIES)
             return refuse(TOO_MANY_ENTRIES);
+        // Each picture becomes an asset, and the core's `toV4` refuses a card of more than MAX_ASSETS: so is a character
+        // whose `images` holds more, `null` items counted, before any is looked at (RESULT.audit7 X3).
+        if (Array.isArray(character.images) && character.images.length > MAX_ASSETS)
+            return refuse(TOO_MANY_ASSETS);
         if (Array.isArray(items)) {
             items.forEach((x, i) => {
                 if (x === null || x === undefined)
@@ -319,6 +324,14 @@ export function readByaf(input, options = {}) {
             drop(10, ...C, "loreItems");
         // Steps 11 and 12.
         const folder = charPath.slice(0, charPath.lastIndexOf("/") + 1);
+        // The archive's own names of the pictures under `folder`, by the rest of each name. A picture is looked up here
+        // by its `path`: joining the folder's name, which may be 65 KB, to every item cost the items times its length
+        // (RESULT.audit7 X1).
+        const pictureFolder = folder + "images/";
+        const under = new NameMap();
+        for (const n of dir.names)
+            if (n.startsWith(pictureFolder))
+                under.set(n.slice(folder.length), n);
         // Each entry is encoded once however many images name it; the URIs share one string.
         const encoded = new Map();
         // The pictures go into the card as `data:` URIs, so together they may take no more than the card size limit:
@@ -346,15 +359,19 @@ export function readByaf(input, options = {}) {
         const images = character.images;
         // The pictures and the background are inflated as they are reached, in groups that together declare no more than
         // the room left under the card limit; one that can't fit by its declared size is never inflated.
+        // An item's place holds the name of its entry: undefined when the archive has none, "" when its path is no
+        // picture path.
         const pictureNames = [...(Array.isArray(images)
-                ? images.map(x => (isObject(x) && typeof x.path === "string" && IMAGE_PATH.test(x.path) ? folder + x.path : "")) : []),
+                ? images.map(x => (isObject(x) && typeof x.path === "string" && IMAGE_PATH.test(x.path) ? under.get(x.path) : "")) : []),
             ...(first !== undefined && typeof first.backgroundImage === "string" ? [first.backgroundImage] : [])];
         const pictureIndex = new NameMap();
-        pictureNames.forEach((n, i) => { if (!pictureIndex.has(n))
+        pictureNames.forEach((n, i) => { if (n !== undefined && !pictureIndex.has(n))
             pictureIndex.set(n, i); });
         const room = () => cap - uriBytes;
         const uriSize = (declared) => 4 * Math.ceil(declared / 3);
         const picture = (name) => {
+            if (name === undefined)
+                return undefined;
             const declared = dir.sizes.get(name);
             if (declared === undefined || uriSize(declared) > room())
                 return undefined;
@@ -365,8 +382,8 @@ export function readByaf(input, options = {}) {
                 let sum = 0;
                 for (let j = pictureIndex.get(name) ?? pictureNames.length; j < pictureNames.length; j++) {
                     const n = pictureNames[j];
-                    const d = dir.sizes.get(n);
-                    if (d === undefined || fetched.has(n) || uriSize(d) > room())
+                    const d = n === undefined ? undefined : dir.sizes.get(n);
+                    if (n === undefined || d === undefined || fetched.has(n) || uriSize(d) > room())
                         continue;
                     if (sum + uriSize(d) > room() && group.length > 0)
                         break;
@@ -382,7 +399,7 @@ export function readByaf(input, options = {}) {
                 if (x === null || x === undefined)
                     return;
                 const path = isObject(x) ? x.path : undefined;
-                const data = typeof path === "string" && IMAGE_PATH.test(path) && !seenPaths.has(path) ? picture(folder + path) : undefined;
+                const data = typeof path === "string" && IMAGE_PATH.test(path) && !seenPaths.has(path) ? picture(pictureNames[i]) : undefined;
                 if (!isObject(x) || typeof path !== "string" || data === undefined || seenPaths.has(path) || !fits(path, data)) {
                     drop(11, ...C, "images", i);
                     return;
@@ -403,6 +420,9 @@ export function readByaf(input, options = {}) {
             else
                 drop(12, ...S, "backgroundImage");
         }
+        // MAX_ASSETS usable pictures and a background are one asset too many.
+        if (assets.length > MAX_ASSETS)
+            return refuse(TOO_MANY_ASSETS);
         // Step 13.
         let creator = "";
         if (typeof authorName === "string")
@@ -445,6 +465,6 @@ export function readByaf(input, options = {}) {
     }
     catch (e) {
         // A card's loss report past its budget refuses the archive, as other refusals do (RESULT.audit6 H1).
-        return refuse(e instanceof TooManyLossesError ? TOO_MANY_LOSSES : "not a BYAF archive");
+        return refuse(isTooManyLosses(e) ? TOO_MANY_LOSSES : "not a BYAF archive");
     }
 }

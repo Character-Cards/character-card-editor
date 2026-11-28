@@ -19,6 +19,12 @@ export declare function refusal(parsed: Parsed, error: string): AppResult;
  */
 export declare const MAX_ENTRIES = 50000;
 export declare const TOO_MANY_ENTRIES = "more than 50000 lorebook entries";
+/**
+ * The most assets a card `readByaf` gives may hold, with the core's number and error text (its `MAX_ASSETS`, which
+ * `toV4` and the V3 export refuse a card past; CHOICES.md, "Conversion, item limits").
+ */
+export declare const MAX_ASSETS = 50000;
+export declare const TOO_MANY_ASSETS = "more than 50000 assets";
 export declare const noSpec: (o: Obj) => boolean;
 export declare const isAgnaiCharacter: (o: Obj) => boolean;
 export declare const isWorldInfo: (o: Obj) => boolean;

@@ -39,6 +39,26 @@ export class TooManyLossesError extends Error {
         this.name = "TooManyLossesError";
     }
 }
+/**
+ * Whether a caught value is a `TooManyLossesError`. Never throws: `instanceof` reads the thrown value's prototype,
+ * which throws for a revoked Proxy (RESULT.audit7 V6).
+ */
+export function isTooManyLosses(e) {
+    try {
+        return e instanceof TooManyLossesError;
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Refuses a report that is to get `n` items of its own, each at a different pointer, when `n` alone is more than a
+ * report holds: `add` would throw at the last of them, after the others were built (RESULT.audit7 P4).
+ */
+export function refuseLosses(n) {
+    if (n > MAX_LOSSES)
+        throw new TooManyLossesError();
+}
 /** The report's order: by pointer, then kind, then rule, each by code point. */
 const reportOrder = (a, b) => compareCodePoints(a.pointer, b.pointer) || compareCodePoints(a.kind, b.kind) || compareCodePoints(a.rule, b.rule);
 const unitOrder = (a, b) => (a === b ? 0 : a < b ? -1 : 1);

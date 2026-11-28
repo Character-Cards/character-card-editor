@@ -6,6 +6,7 @@
  */
 import { formatRun, joinList, parseRun, splitList, trimSpaces } from "./decorators.js";
 import { clone, deepEqual, hasKey, isObject, setKey } from "./json.js";
+import { refuseLosses } from "./losses.js";
 import { dropRefusedFields, v4Valid } from "./validate.js";
 const ENTRY_LOCALES = "#/$defs/LorebookEntry/properties/localizations";
 const rule = (n) => `§13.4 step ${n}`;
@@ -116,6 +117,12 @@ export function step1Defaults(works, losses) {
         fix("content", v => typeof v === "string", () => "");
         const keys = e.keys;
         if (keys.some(k => typeof k !== "string")) {
+            // Before a loss is built for any of them: more than a report holds (RESULT.audit7 P4).
+            let wrong = 0;
+            for (const k of keys)
+                if (typeof k !== "string")
+                    wrong++;
+            refuseLosses(wrong);
             const index = [];
             e.keys = keys.filter((k, n) => {
                 if (typeof k === "string") {

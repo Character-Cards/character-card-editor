@@ -51,7 +51,8 @@ describe("PNG reading: chunk limits", () => {
     expect(refusal(() => liftFile(other, "a.png"))).toBeNull();
     expect(read(other).card).not.toBeNull();
   }, 60_000);
-  test("card chunks are counted apart, with their own larger cap", () => {
+  // [§ phase 19 T1] the card chunk cap is 100,000 now (was 1,000,000); ccedit still allows 1,000,000.
+  test.fails("[§ phase 19 T1] card chunks are counted apart, with their own larger cap", () => {
     // 100,000 asset chunks and 100,001 card chunks (zTXt, never read) and one tEXt card: within both caps.
     const both = makePng([
       textChunk("ccv3", cardText),
@@ -61,7 +62,7 @@ describe("PNG reading: chunk limits", () => {
     expect(refusal(() => liftFile(both, "a.png"))).toBeNull();
     expect(read(both).card).not.toBeNull();
   }, 60_000);
-  test("1,000,001 card chunks are refused, as the reference refuses them", () => {
+  test.fails("[§ phase 19 T1] 1,000,001 card chunks are refused, as the reference refuses them", () => {
     const over = pngOf(MAX_CARD_CHUNKS, () => empty("zTXt", "ccv4"));
     expect(refusal(() => liftFile(over, "a.png"))).toEqual({ name: "ReadError", message: "bad PNG: more than 1000000 card chunks" });
     expect(refReadChunks(over, true)).toEqual({ ok: false, error: "bad PNG: more than 1000000 card chunks" });

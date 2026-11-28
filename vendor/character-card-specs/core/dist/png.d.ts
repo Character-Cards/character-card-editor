@@ -30,7 +30,7 @@ export declare function pictureError(chunks: readonly Chunk[]): string | undefin
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
  * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
  * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way. A reader's card
- * chunks are capped, and its asset chunks at a tenth of that; without `onlyCards`, the chunks of any kind are.
+ * chunks are capped, and its asset chunks apart from them; without `onlyCards`, the chunks of any kind are.
  */
 export declare function readChunks(bytes: Uint8Array, onlyCards?: boolean | "cards"): ChunksResult;
 /** Rewrites a PNG: drops existing card text chunks (and `chara-ext-asset_` chunks unless dropAssets is false), writes the new tEXt chunks just before IEND. Throws only on a bad picture, as one whose first chunk isn't a 13-byte IHDR is (RESULT.audit6 L3). */

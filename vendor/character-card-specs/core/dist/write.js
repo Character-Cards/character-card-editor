@@ -106,6 +106,25 @@ export function unsafeAssetPath(path) {
 }
 /** Windows device names, which name a device in any folder and with any extension (`aux.png`). */
 const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
+/**
+ * `s` with A to Z as a to z, and nothing else changed (not toLowerCase: U+017F and the Kelvin sign are not ASCII
+ * letters). Built from slices of code units: `replace` with a function called it for each capital, three times the
+ * work of the rest of the check on a 65 KB name of capitals (RESULT.audit7 T1).
+ */
+function asciiLower(s) {
+    if (!/[A-Z]/.test(s))
+        return s;
+    const parts = [];
+    for (let i = 0; i < s.length; i += 0x2000) {
+        const codes = new Array(Math.min(0x2000, s.length - i));
+        for (let j = 0; j < codes.length; j++) {
+            const c = s.charCodeAt(i + j);
+            codes[j] = c >= 0x41 && c <= 0x5a ? c + 32 : c;
+        }
+        parts.push(String.fromCharCode.apply(null, codes));
+    }
+    return parts.join("");
+}
 function unsafeForm(path) {
     if (path.includes("\\"))
         return true;
@@ -134,8 +153,8 @@ function unsafeForm(path) {
         if (DEVICE.test(seg.slice(0, end)))
             return true;
     }
-    // A to Z fold to a to z, and nothing else does (not toLowerCase: U+017F and the Kelvin sign are not ASCII letters).
-    const lower = path.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    // A to Z fold to a to z, and nothing else does.
+    const lower = asciiLower(path);
     // A card file's Windows short (8.3) name, `CARD~1.JSO` or `CARD_V~1.JSO`, is the card file there (RESULT.audit5 L4).
     return lower === "card.json" || lower === "card_v4.json" || /^card(_v)?~[0-9]+(\.[^/]*)?$/.test(lower);
 }
@@ -157,7 +176,9 @@ export function assetPathKey(path) {
 export function folderClashes(paths) {
     const n = paths.length;
     // `/` becomes "\u0000\u0001" and a NUL "\u0000\u0002": an injective form in which a folder's separator sorts lowest.
-    const keys = paths.map(p => assetPathKey(p).replace(/\u0000/g, "\u0000\u0002").replace(/\//g, "\u0000\u0001"));
+    // With `split` and `join`: a global `replace` cost V8 about 60 bytes of heap for each match, so 40 MB of names made
+    // of `/` took 1.8 GB (RESULT.audit7 T1).
+    const keys = paths.map(p => assetPathKey(p).split("\u0000").join("\u0000\u0002").split("/").join("\u0000\u0001"));
     const order = keys.map((_, i) => i).sort((x, y) => (keys[x] < keys[y] ? -1 : keys[x] > keys[y] ? 1 : x - y));
     const marks = new Array(n).fill(false);
     const stack = [];
@@ -218,15 +239,22 @@ function unsafeUri(u) {
 }
 /**
  * Bytes as the readers take them (CHOICES.md, "Byte inputs"): a `Uint8Array` (from any realm), another typed array or
- * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined.
+ * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined, and so is a buffer that was detached
+ * (transferred to a worker, say) or a view of one: no view can be made of it, and the `TypeError` of trying is not what
+ * a writer throws for bad input (RESULT.audit7 T6).
  */
 export function bytesView(x) {
     if (typeof x !== "object" || x === null)
         return undefined;
-    if (ArrayBuffer.isView(x))
-        return x instanceof Uint8Array ? x : new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
-    const t = Object.prototype.toString.call(x);
-    return t === "[object ArrayBuffer]" || t === "[object SharedArrayBuffer]" ? new Uint8Array(x) : undefined;
+    try {
+        if (ArrayBuffer.isView(x))
+            return x instanceof Uint8Array ? x : new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+        const t = Object.prototype.toString.call(x);
+        return t === "[object ArrayBuffer]" || t === "[object SharedArrayBuffer]" ? new Uint8Array(x) : undefined;
+    }
+    catch {
+        return undefined;
+    }
 }
 /**
  * Each asset read once, as `[path, bytes]`, and checked (CHOICES.md, "CHARX, asset paths"): a getter can't pass the

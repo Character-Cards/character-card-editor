@@ -36,7 +36,9 @@ export declare function folderClashes(paths: readonly string[]): boolean[];
 export declare function unsafeEmbeddedUri(uri: unknown): boolean;
 /**
  * Bytes as the readers take them (CHOICES.md, "Byte inputs"): a `Uint8Array` (from any realm), another typed array or
- * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined.
+ * a `DataView` (its bytes), or an `ArrayBuffer`. Anything else is undefined, and so is a buffer that was detached
+ * (transferred to a worker, say) or a view of one: no view can be made of it, and the `TypeError` of trying is not what
+ * a writer throws for bad input (RESULT.audit7 T6).
  */
 export declare function bytesView(x: unknown): Uint8Array | undefined;
 /**

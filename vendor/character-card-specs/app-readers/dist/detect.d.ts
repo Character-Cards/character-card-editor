@@ -5,4 +5,4 @@ export type AppFormat = "st-world-info" | "agnai" | "byaf";
  */
 export declare function detectApp(input: Input, options?: {
     maxTotalBytes?: number | undefined;
-}): AppFormat | null;
+} | null): AppFormat | null;

@@ -34,15 +34,25 @@ export interface CharxOptions {
     /** Inflate only these files; the others are left out of `files`. All of them count toward `maxTotalBytes`. */
     only?: readonly string[] | undefined;
 }
-/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). */
-export declare const MAX_ENTRIES = 1000000;
+/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). Each costs `read` about
+ * 1.4 KB, so a million of them, an 88 MB file, took 1.4 GB (RESULT.audit7 T3). */
+export declare const MAX_ENTRIES = 100000;
+/**
+ * The most bytes a deflated entry of the declared size `size` may be packed into; one with more is refused before
+ * anything is inflated (CHOICES.md, "CHARX, size limit"). Deflate makes data it can't compress larger by little: zlib
+ * at its worst (fixed codes only, each byte 9 bits) by an eighth and a few bytes, and stored blocks by 5 bytes each.
+ * A quarter and 1,024 bytes leave room past that for an encoder's flushes. Without it, an entry declaring 0 bytes could
+ * hold megabytes of empty blocks to decode: 32 MB took 7.8 s (RESULT.audit7 T5).
+ */
+export declare const maxPacked: (size: number) => number;
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
  * prefix that happens to hold the bytes of a local file header doesn't matter, and an archive whose offsets were
  * already adjusted for the prefix (`zip -A`) reads too. ZIP64 records are read. Directory entries are left out.
  * An archive is refused when two entries overlap (records sharing one stream would each inflate it again), when
- * a compressed entry inflates to more than its declared size, and when its files hold more than `maxTotalBytes`
- * (checked from the central directory, before anything is inflated).
+ * a compressed entry inflates to more than its declared size or is packed into more bytes than deflate needs for
+ * that size (`maxPacked`), and when its files hold more than `maxTotalBytes` (the last two checked from the central
+ * directory, before anything is inflated).
  */
 export declare function readCharx(bytes: Uint8Array, options?: CharxOptions): CharxResult;

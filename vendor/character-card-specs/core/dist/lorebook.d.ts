@@ -6,7 +6,7 @@
  */
 import { type Decorator } from "./decorators.js";
 import { type Obj } from "./json.js";
-import type { Losses, Path } from "./losses.js";
+import { type Losses, type Path } from "./losses.js";
 /** One entry as it is converted. */
 export interface EntryWork {
     /** The entry, a copy of the input's. */

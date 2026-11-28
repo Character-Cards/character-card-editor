@@ -1,0 +1,6 @@
+[
+  {"pointer": "/data/assets/0/name", "kind": "changed", "rule": "§2.3"},
+  {"pointer": "/data/extensions/asset_info/0/name", "kind": "changed", "rule": "§2.3"},
+  {"pointer": "/data/extensions/asset_info/1/variant_of", "kind": "changed", "rule": "§2.3"},
+  {"pointer": "/data/extensions/asset_info/2", "kind": "dropped", "rule": "§2.3"}
+]

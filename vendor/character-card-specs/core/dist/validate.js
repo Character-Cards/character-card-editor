@@ -45,9 +45,62 @@ const schemaRegExp = Object.assign((pattern, flags) => {
     // Ajv keeps one compiled value for each `toString()`: this one must not be taken for the plain expression's.
     return { test: (s) => s.length <= MAX_LANGUAGE_TAG && re.test(s), toString: () => `language tag ${String(re)}` };
 }, { code: "schemaRegExp" });
-// Two instances: `full` reports every error (allErrors), `fast` stops at the first. Ajv's allErrors joins the error
-// lists of the items of an array with concat, so a value with many bad items costs their number squared; a yes or
-// no needs none of that (RESULT.audit3 B2, B3).
+// Two instances: `full` reports every error (allErrors), `fast` stops at the first; a yes or no needs no more
+// (RESULT.audit3 B2, B3).
+//
+// `full` is given each schema with its `$ref`s replaced by what they name (`inlined`). Ajv compiles a `$ref` to a
+// schema that holds a `$ref` of its own (V4's `LorebookEntry`, `Asset`, `Script`, `Localization`) as a function, and
+// with allErrors joins what each call reports to the errors so far with `concat`, which copies them all: the 19,900
+// `{}` entries that fit under `FULL_ERRORS_MAX_VALUES`, a 60 KB card, took 3.5 to 6 s (RESULT.audit7 V1). With
+// nothing left to call, every error is pushed onto one list, the cost is the number of errors, and the errors and
+// their order are the same.
+const ANNOTATIONS = new Set(["description", "title", "$comment"]);
+/** The schema at `path` with each `$ref` replaced by a copy of what it names, and so on down; without its `$defs`. */
+export function inlined(path) {
+    const at = (file, pointer) => {
+        let node = SCHEMAS[file];
+        for (const token of pointer.split("/").slice(1)) {
+            const key = token.replace(/~1/g, "/").replace(/~0/g, "~");
+            if (typeof node !== "object" || node === null || !Object.hasOwn(node, key))
+                throw new Error(`no schema at ${file}#${pointer}`);
+            node = node[key];
+        }
+        if (node === undefined)
+            throw new Error(`no schema at ${file}#${pointer}`);
+        return node;
+    };
+    const open = new Set();
+    const copy = (node, file, top) => {
+        if (Array.isArray(node))
+            return node.map(x => copy(x, file, false));
+        if (typeof node !== "object" || node === null)
+            return node;
+        const o = node;
+        if (typeof o.$ref === "string") {
+            // Beside a `$ref` the schemas hold notes only; a keyword there would need an `allOf`, and a change of order.
+            for (const k of Object.keys(o))
+                if (k !== "$ref" && !ANNOTATIONS.has(k))
+                    throw new Error(`a keyword beside $ref in ${file}: ${k}`);
+            const url = new URL(o.$ref, BASE + file);
+            const target = url.href.slice(BASE.length, url.href.length - url.hash.length);
+            const pointer = decodeURIComponent(url.hash.slice(1));
+            const key = target + "#" + pointer;
+            if (!url.href.startsWith(BASE) || open.has(key))
+                throw new Error(`a $ref that can't be inlined in ${file}: ${o.$ref}`);
+            open.add(key);
+            const out = copy(at(target, pointer), target, pointer === "");
+            open.delete(key);
+            return out;
+        }
+        const out = {};
+        // `$defs` is a keyword only at the top of a schema: a field named `$defs` under `properties` is kept.
+        for (const k of Object.keys(o))
+            if (!(top && (k === "$defs" || k === "$id" || k === "$schema")))
+                out[k] = copy(o[k], file, false);
+        return out;
+    };
+    return copy(SCHEMAS[path], path, true);
+}
 const instances = {};
 const compiled = new Map();
 function instance(kind) {
@@ -57,7 +110,7 @@ function instance(kind) {
         // half-built instance for the next call. `logger: false`: Ajv would print the failing code to the console.
         const built = new Ajv2020({ strict: false, allErrors: kind === "full", logger: false, code: { regExp: schemaRegExp } });
         for (const [p, schema] of Object.entries(SCHEMAS))
-            built.addSchema(schema, BASE + p);
+            built.addSchema(kind === "full" ? inlined(p) : schema, BASE + p);
         a = instances[kind] = built;
     }
     return a;
@@ -240,6 +293,15 @@ export function validate(card, version) {
         return { valid: false, errors: [{ pointer: "", message: errorText(e, "validation failed") }] };
     }
 }
+/** `validate(card, v).valid` for a card that is not too deep, with no list of errors made. */
+function valid(card, v) {
+    if (!Object.hasOwn(PATH, v))
+        return false;
+    const bad = nonFinitePaths(card);
+    if (bad === null || bad.length > 0)
+        return false;
+    return validatorFor(PATH[v], "fast")(card) === true;
+}
 /**
  * §3.6, §7.3: a reader accepts a card that is valid, or invalid only because of an asset type `x-risu-asset`
  * (read as `inline`). With `version` the card is checked against that version's schema; without it the version
@@ -252,7 +314,9 @@ export function accepts(card, version) {
         const v = version ?? versionOf(card);
         if (v === null)
             return false;
-        if (validate(card, v).valid)
+        // A yes or no each time, from the validator that stops at the first error: `validate` would list the errors of
+        // an invalid card, twice for one with an `x-risu-asset` (RESULT.audit7 V1).
+        if (valid(card, v))
             return true;
         if (v !== "v4")
             return false;
@@ -269,7 +333,7 @@ export function accepts(card, version) {
         };
         fix(copy.data?.assets);
         fix(copy.assets);
-        return changed && validate(copy, "v4").valid;
+        return changed && valid(copy, "v4");
     }
     catch {
         return false;

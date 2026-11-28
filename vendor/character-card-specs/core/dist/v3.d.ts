@@ -25,7 +25,7 @@ export declare function appendixDFromV1WithData(card: Obj, losses: Losses): Card
  * The `error` of a conversion that threw: the loss report went past its budget (RESULT.audit6 H1), or the input holds
  * a value JSON has no form for.
  */
-export declare const thrownError: (e: unknown) => string;
+export declare function thrownError(e: unknown): string;
 /**
  * The most lorebook entries, and the most assets, of a card that `toV3` or `toV4` converts (CHOICES.md, "Conversion,
  * item limits"). A converter builds something for each item, so an item of 2 or 3 bytes cost 370 to 700 bytes of heap:
@@ -42,6 +42,22 @@ export declare const TOO_MANY_ASSETS = "more than 50000 assets";
  * whatever else is wrong with it.
  */
 export declare function tooManyItems(input: unknown, converted: readonly Version[]): string | null;
+/**
+ * How many items of a list are reported when it is read as a list of strings: those that are no string and not
+ * `null` (or a value a copy reads as `null`).
+ */
+export declare function wrongItems(list: readonly unknown[]): number;
+/**
+ * Refuses (throws `TooManyLossesError`) a card whose `tags`, a greeting list or an entry's `keys` alone holds more
+ * items of the wrong type than a loss report holds items. Each is reported at its own index, so the report would pass
+ * its budget; asked before the card is copied and before a loss is built for any of them, so that such a card costs
+ * what parsing it cost (CHOICES.md, "Loss reports"; RESULT.audit7 P4). `card` is the input without its numbers that
+ * aren't finite. `schemaPass` says that the V3 schema pass reads the card (`toV3`), not §13.4 (`toV4`): the pass
+ * drops an entry whose `extensions` is no object before it reads its keys, and reads a `secondary_keys` list too.
+ */
+export declare function refuseWrongItems(card: unknown, schemaPass: boolean): void;
+/** `refuseWrongItems` for the entries of a lorebook: a card's `character_book`, or the `data` of a lorebook file. */
+export declare function refuseWrongKeys(book: unknown, schemaPass: boolean): void;
 /**
  * V1 and V2 cards become V3 cards (Appendix D). Any other input is returned unchanged. An input nested deeper than
  * `MAX_DEPTH` is returned as it is, with `error` set, and so is one with more lorebook entries or assets than

@@ -15,7 +15,7 @@ interface State {
 /**
  * §13.2 step 1: "**The label.** `spec` becomes `chara_card_v4` and `spec_version` `"4.0"`."
  * The V4 card is made of the V3 card's `data`; any other key at the top level has no place in it, and is reported
- * as dropped.
+ * as dropped. A `data` that is no object is of the wrong type, so read as absent and reported (§2.3; RESULT.audit7 V3).
  */
 export declare function step13_2_1_label(v3: Obj, losses: Losses): Card;
 /**

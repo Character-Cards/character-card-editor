@@ -21,7 +21,7 @@
   "scripts": {
     "schemas": "node scripts/copy-schemas.mjs",
     "build": "npm run schemas && tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "npm run schemas && vitest run"
   },
   "dependencies": {

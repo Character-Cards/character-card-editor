@@ -274,16 +274,26 @@ export function checkedLimit(name, value, fallback) {
 }
 /** The default limit on the bytes an archive's files hold once inflated (packages/CHOICES.md, "CHARX, size limit"). */
 export const DEFAULT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
-/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). */
-export const MAX_ENTRIES = 1_000_000;
+/** The most entries an archive may hold; more is refused (CHOICES.md, "CHARX, size limit"). Each costs `read` about
+ * 1.4 KB, so a million of them, an 88 MB file, took 1.4 GB (RESULT.audit7 T3). */
+export const MAX_ENTRIES = 100_000;
+/**
+ * The most bytes a deflated entry of the declared size `size` may be packed into; one with more is refused before
+ * anything is inflated (CHOICES.md, "CHARX, size limit"). Deflate makes data it can't compress larger by little: zlib
+ * at its worst (fixed codes only, each byte 9 bits) by an eighth and a few bytes, and stored blocks by 5 bytes each.
+ * A quarter and 1,024 bytes leave room past that for an encoder's flushes. Without it, an entry declaring 0 bytes could
+ * hold megabytes of empty blocks to decode: 32 MB took 7.8 s (RESULT.audit7 T5).
+ */
+export const maxPacked = (size) => size + Math.floor(size / 4) + 1024;
 /**
  * Reads a ZIP archive, which may follow other bytes (a JPEG, §4.3). The archive is found from its end of central
  * directory record: the bytes before it are its total size less where the central directory says it starts. So a
  * prefix that happens to hold the bytes of a local file header doesn't matter, and an archive whose offsets were
  * already adjusted for the prefix (`zip -A`) reads too. ZIP64 records are read. Directory entries are left out.
  * An archive is refused when two entries overlap (records sharing one stream would each inflate it again), when
- * a compressed entry inflates to more than its declared size, and when its files hold more than `maxTotalBytes`
- * (checked from the central directory, before anything is inflated).
+ * a compressed entry inflates to more than its declared size or is packed into more bytes than deflate needs for
+ * that size (`maxPacked`), and when its files hold more than `maxTotalBytes` (the last two checked from the central
+ * directory, before anything is inflated).
  */
 export function readCharx(bytes, options = {}) {
     const max = checkedMax(options.maxTotalBytes); // throws for a bad option, before the try
@@ -357,6 +367,9 @@ export function readCharx(bytes, options = {}) {
                 return { ok: false, error: `bad ZIP: ${name} runs past the end` };
             if (method !== 0 && method !== 8)
                 return { ok: false, error: `bad ZIP: unknown compression method ${method} for ${name}` };
+            if (method === 8 && packed > maxPacked(size)) {
+                return { ok: false, error: `bad ZIP: ${name} has more compressed data than its declared size allows` };
+            }
             entries.push({ name, method, local, start, packed, size });
         }
         // Each entry spans its local header and its data. Sorted by where they start (ties keep the directory's order),

@@ -87,7 +87,7 @@ const BYAF_CASES = [
   "refuse-character-path", "refuse-character-unreadable", "refuse-character-version", "refuse-charx",
   "refuse-charx-v4", "refuse-manifest-array", "refuse-manifest-not-json", "refuse-manifest-too-deep",
   "refuse-manifest-two-boms", "refuse-no-characters", "refuse-no-manifest", "refuse-not-zip",
-  "refuse-scenario-version", "refuse-version-2", "refuse-version-missing", "refuse-version-string",
+  "refuse-scenario-version", "refuse-too-many-images", "refuse-too-many-lore-items", "refuse-version-2", "refuse-version-missing", "refuse-version-string",
   "refuse-version-true", "scenarios", "scenarios-not-array", "settings-none", "settings-set", "version-float",
   "wrong-types",
 ];

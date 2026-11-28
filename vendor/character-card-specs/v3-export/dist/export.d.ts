@@ -1,7 +1,8 @@
 import type { Converted } from "character-card-specs";
 /**
  * The most lorebook entries and the most assets of a card that is exported, and the errors past them: the numbers and
- * texts of the core's `toV3` and `toV4` (packages/ts/core/src/v3.ts), which this package doesn't import.
+ * texts of the core's `toV3` and `toV4`, which the core doesn't export. The four lines are copied from
+ * packages/ts/core/src/v3.ts, and test/drift.test.ts compares them.
  */
 export declare const MAX_LOREBOOK_ENTRIES = 50000;
 export declare const MAX_ASSETS = 50000;

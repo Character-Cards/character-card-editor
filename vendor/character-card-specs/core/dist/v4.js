@@ -5,9 +5,10 @@
 import { versionOf } from "./detect.js";
 import { clone, deepEqual, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
 import { convertEntries } from "./lorebook.js";
+import { NameMap } from "./names.js";
 import { Losses } from "./losses.js";
 import { dropRefusedFields, v4Valid } from "./validate.js";
-import { thrownError, tooManyItems, toV3ForV4 as toV3 } from "./v3.js";
+import { refuseWrongItems, refuseWrongKeys, thrownError, tooManyItems, toV3ForV4 as toV3 } from "./v3.js";
 const leaf = { kind: "leaf" };
 const opaque = { kind: "opaque" };
 const obj = (fields) => ({ kind: "obj", fields });
@@ -181,14 +182,20 @@ const EXT = ["data", "extensions"];
 /**
  * §13.2 step 1: "**The label.** `spec` becomes `chara_card_v4` and `spec_version` `"4.0"`."
  * The V4 card is made of the V3 card's `data`; any other key at the top level has no place in it, and is reported
- * as dropped.
+ * as dropped. A `data` that is no object is of the wrong type, so read as absent and reported (§2.3; RESULT.audit7 V3).
  */
 export function step13_2_1_label(v3, losses) {
     for (const k of Object.keys(v3)) {
         if (k !== "spec" && k !== "spec_version" && k !== "data")
             losses.add([k], "dropped", "§13.2 step 1");
     }
+    wrongData(v3, losses);
     return { spec: "chara_card_v4", spec_version: "4.0", data: isObject(v3.data) ? clone(v3.data) : {} };
+}
+/** Reports a `data` that is there, not `null` and no object: the converters read it as absent (§2.3). */
+function wrongData(file, losses) {
+    if (hasKey(file, "data") && file.data !== null && file.data !== undefined && !isObject(file.data))
+        losses.add(DATA, "dropped", "§2.3");
 }
 /**
  * §13.2 step 2: "**Missing fields and `null`.** A `null` in a field this specification defines is read as absent
@@ -442,10 +449,39 @@ function depthPromptOf(s, v) {
 const RISU_TYPES = new Set(["x-risu-asset", "inline"]);
 const RISU_KEY = Symbol("x-risu-asset or inline");
 const sameType = (a, b) => a === b || (typeof a === "string" && typeof b === "string" && RISU_TYPES.has(a) && RISU_TYPES.has(b));
+/** A map keyed on one value of any type: a string through a `NameMap`, any other value as a `Map` compares it. */
+class AnyMap {
+    strings = new NameMap();
+    others = new Map();
+    get(k) { return typeof k === "string" ? this.strings.get(k) : this.others.get(k); }
+    set(k, v) {
+        if (typeof k === "string")
+            this.strings.set(k, v);
+        else
+            this.others.set(k, v);
+    }
+}
+/** The first asset of each `name` and `type`, with its index in the input: the one an `asset_info` item describes. */
+class FirstAssets {
+    types = new AnyMap();
+    // Compared, not looked up in `RISU_TYPES`: a lookup of a long string costs as a `Map` key does (src/names.ts).
+    static key(type) { return type === "x-risu-asset" || type === "inline" ? RISU_KEY : type; }
+    add(name, type, value) {
+        const t = FirstAssets.key(type);
+        let names = this.types.get(t);
+        if (names === undefined)
+            this.types.set(t, (names = new AnyMap()));
+        if (names.get(name) === undefined)
+            names.set(name, value);
+    }
+    get(name, type) { return this.types.get(FirstAssets.key(type))?.get(name); }
+}
 /**
  * §13.3: "`asset_info` | `lang` and `variant_of` on the asset with that `type` and `name`." An item that names
  * `x-risu-asset` describes that asset whichever of the two types it has (§13.2 step 5). An item that matches no
- * asset is reported dropped.
+ * asset is reported dropped. A `lang` or `variant_of` the asset has already, and that differs, is reported dropped
+ * where the input has it, as `setMoved` reports a `data` field a 3.1 key replaces (CHOICES.md, "A 3.1 key over a V3
+ * field"; RESULT.audit7 V4): on the asset, at its index in the input, or on the earlier item that gave it.
  */
 function moveAssetInfo(s, info) {
     const path = [...EXT, "asset_info"];
@@ -456,37 +492,49 @@ function moveAssetInfo(s, info) {
     const assets = Array.isArray(s.data.assets) ? s.data.assets : [];
     // The first asset of each name and type, found once: `===` on the name, `sameType` on the type (x-risu-asset and
     // inline are one), so each item costs a lookup, not a scan of the assets (RESULT.audit5 F4). A Map's keys compare
-    // as `===` does for every value a name or type can hold here (no NaN reaches this step).
-    const byName = new Map();
-    const typeKey = (t) => (typeof t === "string" && RISU_TYPES.has(t) ? RISU_KEY : t);
-    for (const a of assets) {
-        if (!isObject(a))
-            continue;
-        let types = byName.get(a.name);
-        if (types === undefined)
-            byName.set(a.name, (types = new Map()));
-        if (!types.has(typeKey(a.type)))
-            types.set(typeKey(a.type), a);
-    }
+    // as `===` does for every value a name or type can hold here (no NaN reaches this step); a name or a type that is
+    // a string is looked up through a `NameMap`, since V8 hashes a long string by its length (src/names.ts): 4,000
+    // assets and items with names of 16,400 characters took 10 s in a `Map`.
+    const firsts = new FirstAssets();
+    // An asset's index in the input, which counts the `null` items step 2 dropped (as `dropRefused` finds it).
+    const index = Array.isArray(s.inputAssets) ? s.inputAssets.flatMap((x, n) => (x === null ? [] : [n])) : [];
+    const aligned = index.length === assets.length;
+    assets.forEach((a, j) => {
+        if (isObject(a))
+            firsts.add(a.name, a.type, [a, aligned ? index[j] : j]);
+    });
+    // Where the value an asset's field holds came from, once an item has set it: that item's own field.
+    const from = new Map();
+    const set = (asset, n, field, value, at) => {
+        let given = from.get(asset);
+        if (given === undefined)
+            from.set(asset, (given = {}));
+        if (hasKey(asset, field) && !deepEqual(asset[field], value)) {
+            s.losses.add(given[field] ?? ["data", "assets", n, field], "dropped", RULE_13_3);
+        }
+        asset[field] = value;
+        given[field] = at;
+    };
     info.forEach((raw, i) => {
         if (raw === null)
             return;
         const item = isObject(raw) ? readNulls(raw, obj(fieldsOf("type name lang variant_of"))) : undefined;
-        const asset = item && byName.get(item.name)?.get(typeKey(item.type));
-        if (!item || !asset) {
+        const hit = item && firsts.get(item.name, item.type);
+        if (!item || !hit) {
             s.losses.add([...path, i], "dropped", RULE_13_3);
             return;
         }
+        const [asset, n] = hit;
         // A `lang` that is no language tag is reported here, where the input has it: moved to the asset, the end of the
         // conversion dropped it there and reported `/data/assets/N/lang`, which the input doesn't have (RESULT.audit6 L5).
         if (typeof item.lang === "string") {
             if (v4Valid("#/$defs/LanguageTag", item.lang))
-                asset.lang = item.lang;
+                set(asset, n, "lang", item.lang, [...path, i, "lang"]);
             else
                 s.losses.add([...path, i, "lang"], "dropped", RULE_13_3);
         }
         if (typeof item.variant_of === "string")
-            asset.variant_of = item.variant_of;
+            set(asset, n, "variant_of", item.variant_of, [...path, i, "variant_of"]);
     });
 }
 const tagSet = (tags) => new Set(Array.isArray(tags) ? tags.filter((t) => typeof t === "string").map(t => t.toLowerCase()) : []);
@@ -615,6 +663,7 @@ function convertLorebookFile(file, losses) {
         if (k !== "spec" && k !== "spec_version" && k !== "data")
             losses.add([k], "dropped", "§13.4");
     }
+    wrongData(file, losses);
     const book = readNulls(isObject(file.data) ? clone(file.data) : {}, LOREBOOK);
     fillBook(book);
     const inputEntries = isObject(file.data) ? file.data.entries : undefined;
@@ -669,8 +718,11 @@ function toV4Unsafe(input) {
         }
         case "v3":
         case "v3.1":
+            // Before the card is copied: a list of more wrong items than a report holds (v3.ts; RESULT.audit7 P4).
+            refuseWrongItems(card, false);
             return { card: convertV3(card, losses), losses: losses.sorted() };
         case "lorebook_v3":
+            refuseWrongKeys(card.data, false);
             return { card: convertLorebookFile(card, losses), losses: losses.sorted() };
         default:
             return { card: clone(card), losses: losses.sorted() };

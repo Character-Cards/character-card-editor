@@ -5,8 +5,9 @@ import { isAgnaiCharacter, isWorldInfo } from "./shared.js";
 /**
  * Tells which reader an unknown input is for (references/app-readers.md, "Telling the inputs apart"). Never throws.
  */
-export function detectApp(input, options = {}) {
-    const maxTotalBytes = checkedMax(options.maxTotalBytes); // a bad option throws TypeError
+export function detectApp(input, options) {
+    // A bad option throws TypeError; `null` options are no options (RESULT.audit7 X8).
+    const maxTotalBytes = checkedMax(options?.maxTotalBytes);
     try {
         const bytes = bytesOf(input);
         if (bytes !== undefined) {

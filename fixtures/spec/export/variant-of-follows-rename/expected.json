@@ -1,0 +1,60 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.1",
+  "data": {
+    "name": "Test Character",
+    "creator": "",
+    "character_version": "",
+    "description": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "first_mes": "",
+    "creator_notes": "",
+    "alternate_greetings": [],
+    "group_only_greetings": [],
+    "tags": [],
+    "assets": [
+      {
+        "type": "icon",
+        "uri": "ccdefault:",
+        "name": "main",
+        "ext": "png"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://a.png",
+        "name": "a",
+        "ext": "png"
+      },
+      {
+        "type": "icon",
+        "uri": "embeded://main2.png",
+        "name": "main2",
+        "ext": "png"
+      }
+    ],
+    "extensions": {
+      "asset_info": [
+        {
+          "type": "icon",
+          "name": "main",
+          "variant_of": "a"
+        },
+        {
+          "type": "icon",
+          "name": "a",
+          "lang": "en",
+          "variant_of": "a"
+        },
+        {
+          "type": "icon",
+          "name": "main2",
+          "variant_of": "main"
+        }
+      ]
+    }
+  }
+}

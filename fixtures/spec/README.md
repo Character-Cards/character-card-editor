@@ -204,7 +204,12 @@ Each case has these files:
 - `expected.json`: the output, which must validate against `schemas/v3/lorebook.schema.json` or
   `schemas/v3/card.schema.json`. When the reader refuses the input, it is `{"error": "<message>"}` instead, with
   one of the messages the reference names for that reader, and `losses.json` is `[]`. (The library's result then
-  has `error` set; ST-WI and AGNAI give the input back unchanged as `card`, BYAF an empty `cards`.)
+  has `error` set; ST-WI and AGNAI give the input back unchanged as `card`, BYAF an empty `cards`.) Convention 9
+  of the reference names the messages every reader shares: the depth, the 50,000 lorebook entries (and, for BYAF,
+  assets), the numbers that are not finite and the loss budget. The checker counts the entries (`entries`,
+  `characterBook.entries`, the first character's `loreItems`) and the first character's `images`: an input past
+  50,000 must be a refusal, and one within it can't be refused for that; an input without a number that isn't
+  finite can't be refused for those numbers.
 - `warnings.json` (optional, BYAF only): the `warnings` of the result, a non-empty array of
   `invalid UTF-8 replaced in <entry name>` (packages/CHOICES.md, "JSON bytes" and "Warnings"), one for each JSON entry
   that was read with an invalid byte replaced, in the order the reader reads them. Absent means the result has no
@@ -256,8 +261,23 @@ An export case is the oracle for [references/v3-export.md](../references/v3-expo
   why not (a field of the wrong type, a removed form, a refused input). A tolerated input is not validated. The text
   is parsed and never written back, so it may hold what only the text can show (`3.0` for `3`).
 - `expected.json`: the V3 card (`spec_version` `3.0` or `3.1`, validated against its schema), or, for an input that
-  Step 1 refuses, `{"error": "not a V4 card"}` or `{"error": "nested deeper than 1000 levels"}`. The checker verifies
-  that the input is refused for that reason, that `losses.json` is `[]`, and that `input-tolerated.md` is there.
+  Step 1 refuses, `{"error": "<message>"}` with one of these messages, tested in this order (packages/CHOICES.md,
+  "Conversion, item limits", "Conversion, numbers" and "Loss reports"):
+  1. `more than 50000 lorebook entries`: a V4 card whose `data.character_book.entries` holds more than 50,000 items;
+  2. `more than 50000 assets`: a V4 card whose `data.assets` holds more than 50,000 items (`null` items count for
+     both, and both are read before anything else, so a card past one gets that error even when it is also nested
+     too deeply);
+  3. `nested deeper than 1000 levels`;
+  4. `not a V4 card`;
+  5. `more than 1000 numbers that are not finite, or more than 1000000 characters of paths to them` (JSON `1e999`
+     parses to such a number);
+  6. `more than 1000000 losses, or more than 16000000 characters of loss pointers`: the loss report would be past
+     its budget.
+
+  The checker verifies that the input is refused for that reason, that `losses.json` is `[]`, and that
+  `input-tolerated.md` is there. It counts the items, the depth and the numbers that aren't finite; it doesn't count
+  characters of paths or pointers, or the losses, so it accepts the last two messages for any input that nothing
+  earlier refuses; message 5 only for an input that holds a number that isn't finite.
   Each `expected.json` was derived by hand from the reference's steps, never copied from a library's output.
   Cases are compared as JSON values: key order is not pinned.
 - `losses.json`: the loss report, in the format of [conversion cases](#conversion-cases) with these differences: the
@@ -275,7 +295,7 @@ An export case is the oracle for [references/v3-export.md](../references/v3-expo
 The cases cover each step, each row of the reference's Losses table, both branches of the `nsfw` tag (a rating
 `general` or `mature` and none), the rating that an asset raises (including an asset that Step 10 skips), unknown `data` keys, the
 `talkativeness` clamp, `creator_notes_multilingual`, entry ids that are the same as text, `{{lang}}` and the asset
-`lang` and `variant_of` cases.
+`lang` and `variant_of` cases. The `refuse-*` cases cover Step 1's refusals, but for the loss budget.
 
 ### Container cases
 

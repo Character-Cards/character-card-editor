@@ -22,7 +22,7 @@ function pick(order, cards, replaced) {
     return null;
 }
 /** Reads the card a V4 reader takes from a JSON, PNG or CHARX input (§4.1 to §4.3, §13.1). Never throws. */
-export function read(input, options = {}) {
+export function read(input, options) {
     checkedOptions(options); // a bad option throws TypeError; bad input never throws
     try {
         // The container is parsed once, with its assets (`full`), and the card and the assets are taken from it.

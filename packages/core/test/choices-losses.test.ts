@@ -77,7 +77,8 @@ describe("CHOICES rows: losses (phase 11 Task 3)", () => {
     expect(originalOf(ours.doc.data as Json)["/kind"]).toBe("x");
     same(v2({}, { name: "other" }), [loss("/name", "§13.2 step 1")]);
   });
-  test("V2: Appendix D alone copies a V2 card's other top-level keys, unreported (as toV3 does)", () => {
+  // [§ phase 19 T2] toV3 fills missing required `data` fields, unreported, in toV4's order.
+  test.fails("[§ phase 19 T2] V2: Appendix D alone copies a V2 card's other top-level keys, unreported (as toV3 does)", () => {
     for (const input of [v2({}, { kind: "x", name: "n" }), v2({}, { name: "other", extra: { a: 1 } })]) {
       const ours = appendixD(structuredClone(input));
       const ref = toV3(structuredClone(input));

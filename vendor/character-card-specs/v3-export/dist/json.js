@@ -118,26 +118,59 @@ export function tooDeep(v, max = MAX_DEPTH) {
     return false;
 }
 /**
- * `tooDeep` for a value that may hold one object in many places: a value reached again is walked again only when
- * reached deeper than before, so shared sub-objects cost no more than `max` visits each. It keeps an entry for each
- * object.
+ * `tooDeep` for a value that may hold one object in many places. Each array and object is read once (CHOICES.md,
+ * "Shared objects"): its height, the levels from it down to the deepest thing it holds, is found when the walk
+ * leaves it and kept, so one reached again adds its height to the depth it is reached at and is not walked again.
+ * One reached again while the walk is still inside it is a cycle. It keeps an entry for each object and one frame
+ * for each level. The walk before this one read an object again each time it met it deeper than before: a list of
+ * 200,000 items held at 400 depths took 49 s (RESULT.audit7 P3).
  */
 export function tooDeepShared(v, max = MAX_DEPTH) {
-    if (typeof v !== "object" || v === null)
+    if (!isNested(v))
         return false;
-    const seen = new Map();
-    const stack = [[v, 1]];
-    while (stack.length > 0) {
-        const [x, d] = stack.pop();
-        if (d > max)
-            return true;
-        if ((seen.get(x) ?? 0) >= d)
-            continue;
-        seen.set(x, d);
-        for (const c of Array.isArray(x) ? x : Object.values(x)) {
-            if (typeof c === "object" && c !== null)
-                stack.push([c, d + 1]);
+    if (1 > max)
+        return true;
+    const OPEN = 0; // the height of an object the walk is inside; a known height is 1 or more
+    const heights = new Map([[v, OPEN]]);
+    // One frame for each level: the object, its values, the index of the next one, and the greatest height among the
+    // values looked at so far.
+    const objs = [v], lists = [children(v)], at = [0], best = [0];
+    while (objs.length > 0) {
+        const top = objs.length - 1, list = lists[top], n = list.length;
+        let i = at[top], child;
+        while (i < n) {
+            const c = list[i++];
+            if (!isNested(c))
+                continue;
+            const h = heights.get(c);
+            if (h === undefined) {
+                child = c;
+                break;
+            }
+            if (h === OPEN || objs.length + h > max)
+                return true; // a cycle, or the deepest thing in `c` is past the limit
+            if (h > best[top])
+                best[top] = h;
         }
+        if (child !== undefined) {
+            if (objs.length + 1 > max)
+                return true; // the child's level
+            at[top] = i;
+            heights.set(child, OPEN);
+            objs.push(child);
+            lists.push(children(child));
+            at.push(0);
+            best.push(0);
+            continue;
+        }
+        const h = best[top] + 1;
+        heights.set(objs[top], h);
+        objs.pop();
+        lists.pop();
+        at.pop();
+        best.pop();
+        if (top > 0 && h > best[top - 1])
+            best[top - 1] = h;
     }
     return false;
 }

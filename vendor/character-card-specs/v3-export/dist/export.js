@@ -1,5 +1,6 @@
 import { clone, finiteCopy, hasKey, isObject, setKey, tooDeep, TOO_DEEP, TOO_MANY_NON_FINITE } from "./json.js";
-import { Losses, TooManyLossesError, TOO_MANY_LOSSES } from "./losses.js";
+import { Losses, isTooManyLosses, TOO_MANY_LOSSES } from "./losses.js";
+import { NameMap, NameSet } from "./names.js";
 import { unsafeEmbeddedUri } from "./paths.js";
 // references/v3-export.md, step by step. Every function names the step it follows. Pointers are token paths into the
 // input card (`Path`), and `rule(n)` is the rule text of step n.
@@ -95,7 +96,8 @@ const hasLang = (s) => typeof s === "string" && fold(s).includes("{{lang}}");
 // ---------------------------------------------------------------------------------------------------------------
 /**
  * The most lorebook entries and the most assets of a card that is exported, and the errors past them: the numbers and
- * texts of the core's `toV3` and `toV4` (packages/ts/core/src/v3.ts), which this package doesn't import.
+ * texts of the core's `toV3` and `toV4`, which the core doesn't export. The four lines are copied from
+ * packages/ts/core/src/v3.ts, and test/drift.test.ts compares them.
  */
 export const MAX_LOREBOOK_ENTRIES = 50_000;
 export const MAX_ASSETS = 50_000;
@@ -112,7 +114,7 @@ export function exportV3(input) {
         return exportV3Unsafe(input);
     }
     catch (e) {
-        return refuse(input, e instanceof TooManyLossesError ? TOO_MANY_LOSSES : "not a V4 card");
+        return refuse(input, isTooManyLosses(e) ? TOO_MANY_LOSSES : "not a V4 card");
     }
 }
 /**
@@ -417,6 +419,20 @@ function step9(L, tags, rating, userPov) {
     }
     return items.map(x => x.t);
 }
+/**
+ * A map keyed on a type and a name. Both are the card's own text of any length, so neither is a key of a `Map` or a
+ * `Set` (names.ts; RESULT.audit7 X6).
+ */
+class PairMap {
+    types = new NameMap();
+    get(type, name) { return this.types.get(type)?.get(name); }
+    set(type, name, value) {
+        let names = this.types.get(type);
+        if (names === undefined)
+            this.types.set(type, (names = new NameMap()));
+        names.set(name, value);
+    }
+}
 /** A variant has both `lang` and `variant_of` (3.1, "Language variants"). */
 const isVariant = (a) => a.lang !== undefined && a.variant_of !== undefined;
 /**
@@ -430,7 +446,7 @@ function oneMain(L, list, group) {
     if (named.length < 2)
         return;
     const keep = named.find(a => !isVariant(a)) ?? named[0];
-    const used = new Set(group.map(a => a.name));
+    const used = new NameSet(group.map(a => a.name));
     for (const a of list)
         if (a.variant_of !== undefined)
             used.add(a.variant_of);
@@ -458,6 +474,78 @@ function dropDangling(L, group, name) {
         L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
     }
 }
+/**
+ * For each item of the input's `assets`, the asset its `variant_of` named there. A name chooses the first asset of
+ * the type that isn't a variant (V4 §7.6: "wherever an asset is chosen by its name … variants are passed over"), so
+ * this is the index of the first item of the item's `type` that isn't a variant and has that name, or -1 for an item
+ * without a `variant_of`, or whose `variant_of` names no asset or only variants. The types are the input's own
+ * (`inline` and `x-risu-asset` are two), and an item Step 10 skips still counts when its `type` and `name` are strings.
+ */
+function boundBefore(av) {
+    const variant = (a) => typeof get(a, "lang") === "string" && typeof get(a, "variant_of") === "string";
+    const first = new PairMap();
+    av.forEach((a, i) => {
+        if (!isObject(a) || variant(a))
+            return;
+        const type = get(a, "type"), name = get(a, "name");
+        if (typeof type === "string" && typeof name === "string" && first.get(type, name) === undefined)
+            first.set(type, name, i);
+    });
+    return av.map(a => {
+        if (!isObject(a))
+            return -1;
+        const type = get(a, "type"), named = get(a, "variant_of");
+        return typeof type === "string" && typeof named === "string" ? first.get(type, named) ?? -1 : -1;
+    });
+}
+/**
+ * After the renames and the drops of Step 10: no `variant_of` comes to name an asset it didn't name in the input.
+ * An asset that lost its `variant_of` is no variant any more, so a `variant_of` that is its name, which V4 ignored (a
+ * variant of a variant) or read as a later asset of that name, would name it; so would one whose asset was skipped
+ * when a later asset has the name. Each such `variant_of` is dropped and reported, and a variant that loses it is then
+ * no variant either, so the same is asked of the `variant_of` that are its name, until none is left (RESULT.audit7
+ * X4). The order doesn't matter: the set of assets that aren't variants only grows, so a `variant_of` once wrong
+ * stays wrong.
+ */
+function keepBindings(L, list) {
+    const first = new PairMap(); // the first asset of a type and name that isn't a variant: the one a name chooses
+    const naming = new PairMap(); // the assets whose `variant_of` is that name
+    for (const a of list) {
+        if (!isVariant(a) && first.get(a.type, a.name) === undefined)
+            first.set(a.type, a.name, a.i);
+        if (a.variant_of === undefined)
+            continue;
+        const others = naming.get(a.type, a.variant_of);
+        if (others === undefined)
+            naming.set(a.type, a.variant_of, [a]);
+        else
+            others.push(a);
+    }
+    const freed = []; // the variants that lost their `variant_of` here
+    const drop = (a) => {
+        if (isVariant(a))
+            freed.push(a);
+        delete a.variant_of;
+        L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
+    };
+    for (const a of list) {
+        if (a.variant_of === undefined)
+            continue;
+        const now = first.get(a.type, a.variant_of);
+        if (now !== undefined && now !== a.bound)
+            drop(a);
+    }
+    for (let a = freed.pop(); a !== undefined; a = freed.pop()) {
+        const now = first.get(a.type, a.name);
+        if (now !== undefined && now < a.i)
+            continue; // an earlier asset has the name: nothing changes
+        first.set(a.type, a.name, a.i);
+        // It was a variant in the input, so no `variant_of` named it there.
+        for (const v of naming.get(a.type, a.name) ?? [])
+            if (v.variant_of !== undefined)
+                drop(v);
+    }
+}
 function step10(L, D, ext, data) {
     const av = get(D, "assets");
     if (!Array.isArray(av)) {
@@ -466,6 +554,7 @@ function step10(L, D, ext, data) {
         return;
     }
     const list = [];
+    const bound = boundBefore(av);
     av.forEach((a, i) => {
         if (!isObject(a)) {
             if (present(a))
@@ -484,7 +573,7 @@ function step10(L, D, ext, data) {
             L.add(p, "dropped", rule(10));
             return;
         }
-        const o = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex };
+        const o = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex, bound: bound[i] };
         const lang = readStr(L, get(a, "lang"), [...p, "lang"], 10);
         if (lang !== undefined)
             o.lang = lang;
@@ -504,15 +593,17 @@ function step10(L, D, ext, data) {
             dropDangling(L, icons, "main");
             main.name = "main";
             L.add(["data", "assets", main.i, "name"], "changed", rule(10));
+            // Every `variant_of` that is the old name follows, a variant's or not: the name chose this asset (§7.6), and
+            // would name none, or another icon, once it is renamed (RESULT.audit7 E5).
             for (const a of icons) {
-                if (isVariant(a) && a.variant_of === old) {
+                if (a.variant_of === old) {
                     a.variant_of = "main";
                     L.add(["data", "assets", a.i, "variant_of"], "changed", rule(10));
                 }
             }
         }
         // V3 holds exactly one icon named `main` when it has two or more (RESULT.audit5 M6). With none, the first icon
-        // that isn't a variant (else the first icon) is named `main`, and the variants that named it follow. With more,
+        // that isn't a variant (else the first icon) is named `main`, and each `variant_of` that named it follows. With more,
         // the first that isn't a variant (else the first) keeps it, and each other takes the first free `main2`,
         // `main3`, … (`oneMain`). Each rename is reported `changed`.
         if (!icons.some(a => a.name === "main")) {
@@ -522,7 +613,7 @@ function step10(L, D, ext, data) {
             pick.name = "main";
             L.add(["data", "assets", pick.i, "name"], "changed", rule(10));
             for (const a of icons) {
-                if (a !== pick && isVariant(a) && a.variant_of === old) {
+                if (a.variant_of === old) {
                     a.variant_of = "main";
                     L.add(["data", "assets", a.i, "variant_of"], "changed", rule(10));
                 }
@@ -534,29 +625,34 @@ function step10(L, D, ext, data) {
     // 3.1 takes at most one background named `main`, variants counted, so the others are renamed as the icons are
     // (RESULT.audit6 M1). A card with no `main` background is valid V3, so none is named.
     oneMain(L, list, list.filter(a => a.type === "background"));
-    // asset_info: the first asset of a (type, name) pair claims it.
-    const info = [];
-    const seen = new Set();
+    // asset_info: the first asset of a (type, name) pair claims it. A later one loses its `lang` and `variant_of`.
+    const seen = new PairMap();
+    const claims = new Set();
     for (const a of list) {
-        const pair = JSON.stringify([a.type, a.name]);
-        const claims = !seen.has(pair);
-        seen.add(pair);
-        if (a.lang === undefined && a.variant_of === undefined)
+        if (seen.get(a.type, a.name) === undefined) {
+            seen.set(a.type, a.name, true);
+            claims.add(a);
             continue;
-        if (claims) {
-            const item = { type: a.type, name: a.name };
-            if (a.lang !== undefined)
-                item.lang = a.lang;
-            if (a.variant_of !== undefined)
-                item.variant_of = a.variant_of;
-            info.push(item);
         }
-        else {
-            if (a.lang !== undefined)
-                L.add(["data", "assets", a.i, "lang"], "dropped", rule(10));
-            if (a.variant_of !== undefined)
-                L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
-        }
+        if (a.lang !== undefined)
+            L.add(["data", "assets", a.i, "lang"], "dropped", rule(10));
+        if (a.variant_of !== undefined)
+            L.add(["data", "assets", a.i, "variant_of"], "dropped", rule(10));
+        delete a.lang;
+        delete a.variant_of;
+    }
+    // The assets are now as `toV4` reads them back, and each `variant_of` is held to the asset it named.
+    keepBindings(L, list);
+    const info = [];
+    for (const a of list) {
+        if (!claims.has(a) || (a.lang === undefined && a.variant_of === undefined))
+            continue;
+        const item = { type: a.type, name: a.name };
+        if (a.lang !== undefined)
+            item.lang = a.lang;
+        if (a.variant_of !== undefined)
+            item.variant_of = a.variant_of;
+        info.push(item);
     }
     if (info.length > 0)
         ext.asset_info = info;

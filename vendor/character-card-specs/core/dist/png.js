@@ -34,9 +34,11 @@ const latin1 = (b) => {
         parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
     return parts.join("");
 };
-/** The most card chunks a reader keeps, and the most chunks of a writer's picture; a PNG with more is refused
- * (CHOICES.md, "PNG chunks"). */
-const MAX_TEXT_CHUNKS = 1_000_000;
+/** The most chunks of a writer's picture; a PNG with more is refused (CHOICES.md, "PNG chunks"). */
+const MAX_CHUNKS = 1_000_000;
+/** The most card chunks a reader keeps; a PNG with more is refused. Only the first of each keyword is parsed, but each
+ * kept costs `detect` about 500 bytes, so a million of them in a 17 MB file came to 507 MB (RESULT.audit7 T4). */
+const MAX_CARD_CHUNKS = 100_000;
 /** The most asset chunks a reader keeps. Each costs about 1 KB once kept and decoded, an empty one too, so a million
  * of them in a 31 MB file came to 1.5 GB (RESULT.audit6 M3). */
 const MAX_ASSET_CHUNKS = 100_000;
@@ -99,7 +101,7 @@ export function pictureError(chunks) {
  * or assets from (`chara`, `ccv3`, `ccv4`, `chara-ext-asset_…`) are kept: a file of millions of other chunks then
  * costs no object for each (RESULT.audit2 A23). With `"cards"`, the asset chunks are left out too, their text not
  * decoded: `detect` needs none of them (RESULT.kimi C5). Every chunk's CRC is checked either way. A reader's card
- * chunks are capped, and its asset chunks at a tenth of that; without `onlyCards`, the chunks of any kind are.
+ * chunks are capped, and its asset chunks apart from them; without `onlyCards`, the chunks of any kind are.
  */
 export function readChunks(bytes, onlyCards = false) {
     if (bytes.length < 8)
@@ -126,8 +128,8 @@ export function readChunks(bytes, onlyCards = false) {
         }
         const isText = code === TEXT || code === ZTXT || code === ITXT;
         if (!onlyCards) {
-            if (chunks.length >= MAX_TEXT_CHUNKS)
-                return tooMany(MAX_TEXT_CHUNKS, "chunks");
+            if (chunks.length >= MAX_CHUNKS)
+                return tooMany(MAX_CHUNKS, "chunks");
             const data = bytes.subarray(start, end);
             const chunk = { type: latin1(bytes.subarray(pos + 4, start)), data };
             // A keyword longer than the longest string V8 can hold is no keyword (RESULT.audit5 L1): building it would throw.
@@ -152,8 +154,8 @@ export function readChunks(bytes, onlyCards = false) {
                 // is built (RESULT.audit5 M11; RESULT.audit6 M3).
                 if (asset && assets++ >= MAX_ASSET_CHUNKS)
                     return tooMany(MAX_ASSET_CHUNKS, "asset chunks");
-                if (!asset && cards++ >= MAX_TEXT_CHUNKS)
-                    return tooMany(MAX_TEXT_CHUNKS, "card chunks");
+                if (!asset && cards++ >= MAX_CARD_CHUNKS)
+                    return tooMany(MAX_CARD_CHUNKS, "card chunks");
                 const type = code === TEXT ? "tEXt" : code === ZTXT ? "zTXt" : "iTXt";
                 const chunk = { type, data: bytes.subarray(start, end), keyword: latin1(bytes.subarray(start, nul)) };
                 // As above (RESULT.audit3 B15): a text too long for a string is left out.
@@ -173,7 +175,8 @@ export function readChunks(bytes, onlyCards = false) {
 function isCardKeyword(keyword, dropAssets) {
     // In any letter case (A to Z): SillyTavern matches keywords so, and takes the first `ccv3` it finds, so a picture's
     // `CCV3` chunk kept ahead of the new one would be the card it reads (RESULT.audit5 M8).
-    const k = keyword.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+    // Only the first 16 characters are folded, the longest any of these is: a keyword may be as long as the file.
+    const k = keyword.slice(0, 16).replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
     return k === "chara" || k === "ccv3" || k === "ccv4" || (dropAssets && k.startsWith("chara-ext-asset_"));
 }
 function chunkBytes(type, data) {

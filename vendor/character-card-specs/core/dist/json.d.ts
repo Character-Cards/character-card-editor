@@ -41,9 +41,12 @@ export declare const TREE_WALK_VISITS: number;
  */
 export declare function tooDeep(v: unknown, max?: number): boolean;
 /**
- * `tooDeep` for a value that may hold one object in many places: a value reached again is walked again only when
- * reached deeper than before, so shared sub-objects cost no more than `max` visits each. It keeps an entry for each
- * object.
+ * `tooDeep` for a value that may hold one object in many places. Each array and object is read once (CHOICES.md,
+ * "Shared objects"): its height, the levels from it down to the deepest thing it holds, is found when the walk
+ * leaves it and kept, so one reached again adds its height to the depth it is reached at and is not walked again.
+ * One reached again while the walk is still inside it is a cycle. It keeps an entry for each object and one frame
+ * for each level. The walk before this one read an object again each time it met it deeper than before: a list of
+ * 200,000 items held at 400 depths took 49 s (RESULT.audit7 P3).
  */
 export declare function tooDeepShared(v: unknown, max?: number): boolean;
 /** At most this many numbers that aren't finite are reported; past it a card is refused (CHOICES.md, "Conversion, numbers"). */
