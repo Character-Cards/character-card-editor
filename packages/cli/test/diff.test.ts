@@ -67,7 +67,7 @@ describe("diff", () => {
   test("a card and a lorebook are different, in one line", async () => {
     const { w, four, inputs } = await setup();
     const book = join(w.root, "book.json");
-    await writeFile(book, writeV4(blankLorebook(), { assets: {} }, "json").bytes);
+    await writeFile(book, writeV4(blankLorebook(), { assets: new Map() }, "json").bytes);
     const r = await cliKeeping([...(await inputs()), book], "diff", four, book);
     expect(r).toEqual({ code: 1, out: "~ kind: card → lorebook\n", err: "" });
     expect(JSON.parse((await cliKeeping([...(await inputs()), book], "diff", book, four, "--json")).out)).toEqual({

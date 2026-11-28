@@ -24,7 +24,7 @@ const charx = zipSync({ "card.json": strToU8(JSON.stringify(card("Zip"))), "asse
 function twoItems(): UnpackedItem[] {
   const item = (name: string, id: string): UnpackedItem => {
     const payload = { location: { kind: "json-file" as const }, json: card(name) };
-    return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: { [`embeded://${id}.png`]: strToU8(id) } }, notes: [], item: { id, label: name } };
+    return { container: "json", payloads: [payload], chosen: payload, binaries: { assets: new Map(Object.entries({ [`embeded://${id}.png`]: strToU8(id) })) }, notes: [], item: { id, label: name } };
   };
   return [item("First", "id-1"), item("Second", "id-2")];
 }
@@ -54,7 +54,7 @@ describe("liftFileItems", () => {
     vi.mocked(unpackItems).mockImplementationOnce(twoItems);
     const bytes = enc("two items");
     const items = liftFileItems(bytes, "pack.zip");
-    expect(items.map((i) => [i.item, (i.doc.data as JsonObject).name, Object.keys(i.binaries.assets)])).toEqual([
+    expect(items.map((i) => [i.item, (i.doc.data as JsonObject).name, [...i.binaries.assets.keys()]])).toEqual([
       [{ id: "id-1", label: "First" }, "First", ["embeded://id-1.png"]],
       [{ id: "id-2", label: "Second" }, "Second", ["embeded://id-2.png"]],
     ]);

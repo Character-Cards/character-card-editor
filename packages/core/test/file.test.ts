@@ -33,7 +33,7 @@ describe("liftFile", () => {
     const lifted = liftFile(png, "c.png");
     const asset = ((lifted.doc.data as JsonObject).assets as JsonObject[])[0]!;
     expect(asset.uri).toBe("embeded://assets/emotion/images/smile.png");
-    expect(Object.keys(lifted.binaries.assets)).toEqual(["embeded://assets/emotion/images/smile.png"]);
+    expect([...lifted.binaries.assets.keys()]).toEqual(["embeded://assets/emotion/images/smile.png"]);
     const mech = lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "mechanical");
     expect(mech).toHaveLength(1);
     expect(mech[0]!.path).toBe("/data/assets/0/uri");
@@ -50,7 +50,7 @@ describe("liftFile", () => {
     ]);
     const lifted = liftFile(png, "c.png");
     expect(((lifted.doc.data as JsonObject).assets as JsonObject[])[0]!.uri).toBe(expected);
-    expect(Object.keys(lifted.binaries.assets)).toEqual([expected]);
+    expect([...lifted.binaries.assets.keys()]).toEqual([expected]);
   });
   test("dangling and duplicate asset references are reported", () => {
     const a = { type: "emotion", uri: "__asset:s.png", name: "s", ext: "png" };
@@ -83,7 +83,7 @@ describe("liftFile", () => {
   });
   test("charx keeps its files", () => {
     const zip = zipSync({ "card.json": strToU8(JSON.stringify(v3({}))), "assets/icon/images/main.png": strToU8("P") });
-    expect(Object.keys(liftFile(zip, "c.charx").binaries.assets)).toEqual(["embeded://assets/icon/images/main.png"]);
+    expect([...liftFile(zip, "c.charx").binaries.assets.keys()]).toEqual(["embeded://assets/icon/images/main.png"]);
   });
   test("two raw names that sanitise to one file get a de-duplicating suffix", () => {
     const png = makePng([
@@ -99,7 +99,7 @@ describe("liftFile", () => {
     const lifted = liftFile(png, "c.png");
     const uris = ((lifted.doc.data as JsonObject).assets as JsonObject[]).map((a) => a.uri);
     expect(uris).toEqual(["embeded://assets/emotion/images/a_b.png", "embeded://assets/emotion/images/a_b-2.png", "embeded://assets/emotion/images/a_b-3.png"]);
-    expect(uris.map((u) => new TextDecoder().decode(lifted.binaries.assets[u as string]))).toEqual(["ONE", "TWO", "THREE"]);
+    expect(uris.map((u) => new TextDecoder().decode(lifted.binaries.assets.get(u as string)))).toEqual(["ONE", "TWO", "THREE"]);
     const renamed = lifted.report.changes.filter((c) => c.step === "assets" && c.kind === "info" && /already came out as/.test(c.message));
     expect(renamed.map((c) => [c.path, c.after])).toEqual([
       ["/data/assets/1/uri", "embeded://assets/emotion/images/a_b-2.png"],

@@ -114,7 +114,7 @@ describe("items", () => {
     expect((extra.scenarios as JsonObject[]).map((s) => s.Id)).toEqual([SCENARIO]);
     expect((extra.collections as JsonObject[]).map((s) => s.Id)).toEqual([COLLECTION]);
     expect(mira!.binaries.image).toEqual(makePng());
-    expect(Object.keys(mira!.binaries.assets)).toEqual([
+    expect([...mira!.binaries.assets.keys()]).toEqual([
       "embeded://Assets/Avatars/Default/smile.png", "embeded://Assets/VoiceSamples/mira.wav",
       "embeded://Assets/VoiceSamples/mira.wav.ref_text.txt", "embeded://Assets/Misc/old_map.webp",
       `embeded://Scenarios/${SCENARIO}/thumbnail.png`,
@@ -124,7 +124,7 @@ describe("items", () => {
       books: [sharedBook], bookIds: [SHARED], package: packageJson,
       assets: [{ type: "icon", uri: "embeded://thumbnail.jpg", name: "main", ext: "jpg" }],
     });
-    expect(tomas!.binaries).toEqual({ assets: { "embeded://thumbnail.jpg": JPEG } });
+    expect(tomas!.binaries).toEqual({ assets: new Map(Object.entries({ "embeded://thumbnail.jpg": JPEG })) });
     expect(shared!.json).toEqual(sharedBook);
     expect(voxtaContext(shared!.json)).toEqual({ package: packageJson });
     expect(own!.path).toBe(`MemoryBooks/${MIRA_BOOK}/book.json`);
@@ -320,11 +320,11 @@ describe("pictures and files", () => {
     ]);
     // The timing of this work is final-wave.test.ts's (a generous bound); here only the work is checked.
     const [many] = voxtaItems(membersOf(zip(files(clash(1_000)))));
-    expect(Object.keys(many!.binaries.assets)).toHaveLength(1_000);
+    expect([...many!.binaries.assets.keys()]).toHaveLength(1_000);
   });
   test("a thumbnail with PNG's name but not its bytes is an icon file, not the picture", () => {
     const [got] = voxtaItems(membersOf(zip({ "Characters/c/character.json": { $type: "character", Id: "c" }, "Characters/c/thumbnail.png": JPEG })));
-    expect(got!.binaries).toEqual({ assets: { "embeded://thumbnail.png": JPEG } });
+    expect(got!.binaries).toEqual({ assets: new Map(Object.entries({ "embeded://thumbnail.png": JPEG })) });
   });
 });
 
@@ -546,7 +546,7 @@ describe("liftFileItems on a package", () => {
       [{ location: `voxpkg-file:Books/${SHARED}/book.json`, chosen: true, readable: true }],
       [{ location: `voxpkg-file:MemoryBooks/${MIRA_BOOK}/book.json`, chosen: true, readable: true }],
     ]);
-    expect(got[3]!.binaries).toEqual({ assets: {} });
+    expect(got[3]!.binaries).toEqual({ assets: new Map() });
   });
   test("liftFile refuses the package (several items) and reads a one-character export", () => {
     expect(codeOf(() => liftFile(fixture(PACKAGE), PACKAGE))).toBe("multiple: This file holds 4 items; import it with liftFileItems");

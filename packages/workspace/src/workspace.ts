@@ -1,4 +1,4 @@
-import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFileItems, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type ItemRef, type Json, type JsonObject, type LiftedItem, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
+import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFileItems, NameMap, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type ItemRef, type Json, type JsonObject, type LiftedItem, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
@@ -449,7 +449,7 @@ export class Workspace {
   /** Store a record made in the editor (no original, no binaries) under its new id, and list it. */
   async #addAuthored(base: Omit<CardRecord, "summary">, updatedAt: string): Promise<CardId> {
     const record: CardRecord = { ...base, summary: summarize(base, { form: authoredForm(base.kind), hasImage: false, updatedAt }) };
-    await this.#store.putCard({ record, binaries: { assets: {} } });
+    await this.#store.putCard({ record, binaries: { assets: new NameMap<Uint8Array>() } });
     this.#summaries.set(record.id, record.summary);
     this.#events.emit({ type: "listChanged" });
     return record.id;
@@ -659,7 +659,7 @@ export class Workspace {
   /** A binary key for a new file: free among the card's binaries, the files it lists and every uri it refers to, and
    * reserved on the spot (before any await) so nothing else takes it. */
   async #freeKey(id: CardId, w: Working, type: string, base: string, ext: string): Promise<string> {
-    const taken = new Set([...Object.keys((await this.#store.getBinaries(id)).assets), ...(w.record.assetFiles ?? []), ...referenced(w.record.card), ...w.reserved]);
+    const taken = new Set([...(await this.#store.getBinaries(id)).assets.keys(), ...(w.record.assetFiles ?? []), ...referenced(w.record.card), ...w.reserved]);
     const key = assetKey(type, base, ext, taken);
     w.reserved.add(key);
     return key;

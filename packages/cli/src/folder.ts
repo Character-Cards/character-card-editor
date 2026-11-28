@@ -35,7 +35,7 @@ async function readNoFollow(path: string): Promise<Uint8Array> {
  * folder: it is a problem, as is anything that is neither a file nor a folder.
  */
 export async function readFolder(dir: string): Promise<{ files: FolderFiles; problems: ReadProblem[] }> {
-  const files: FolderFiles = new Map();
+  const files = new Map<string, Uint8Array>();
   const problems: ReadProblem[] = [];
   const walk = async (at: string, rel: string): Promise<void> => {
     const entries = (await readdir(at, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

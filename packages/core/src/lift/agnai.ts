@@ -1,5 +1,5 @@
 import { clone, deepEqual, isObject, own, type Json, type JsonObject } from "../json.ts";
-import type { Binaries } from "../model.ts";
+import type { NameMap } from "../name-map.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { languageTag } from "../text.ts";
@@ -406,7 +406,7 @@ export function agnaiMemoryAsV2(json: JsonObject, rec: Recorder): JsonObject {
 }
 
 /** After the lift of an Agnai character: its data: icon becomes an embedded file (phase 7 §3, "Picture"). */
-export function embedDataAvatar(doc: JsonObject, binaries: Binaries, rec: Recorder): void {
+export function embedDataAvatar(doc: JsonObject, files: NameMap<Uint8Array>, rec: Recorder): void {
   const data = doc.data;
   if (!isObject(data) || !Array.isArray(data.assets)) return;
   data.assets.forEach((asset, i) => {
@@ -415,8 +415,8 @@ export function embedDataAvatar(doc: JsonObject, binaries: Binaries, rec: Record
     if (!m) return;
     const ext = typeof asset.ext === "string" ? asset.ext : "unknown";
     let uri = `embeded://assets/icon/${assetFolder(ext)}/main.${ext}`;
-    for (let n = 2; Object.hasOwn(binaries.assets, uri); n++) uri = `embeded://assets/icon/${assetFolder(ext)}/main-${n}.${ext}`;
-    binaries.assets[uri] = Uint8Array.fromBase64(m[3]!.replace(/\s+/g, ""));
+    for (let n = 2; files.has(uri); n++) uri = `embeded://assets/icon/${assetFolder(ext)}/main-${n}.${ext}`;
+    files.set(uri, Uint8Array.fromBase64(m[3]!.replace(/\s+/g, "")));
     asset.uri = uri;
     rec.add({ step: "agnai-character", kind: "mechanical", path: pointer("data", "assets", i, "uri"), before: "data:…", after: uri, specRef: "phase 7 §3",
       message: "The character's data: picture is now an embedded file, the card's main icon." });

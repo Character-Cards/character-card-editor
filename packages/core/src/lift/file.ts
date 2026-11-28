@@ -74,21 +74,23 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
   for (const note of unpacked.notes) {
     extra.add({ step: "container", kind: note.kind, path: "", before: undefined, after: undefined, specRef: "§4.2", message: note.message });
   }
-  const binaries: Binaries = { ...unpacked.binaries, assets: { ...unpacked.binaries.assets } };
+  // A copy of the read files: the PNG chunk assets below are moved to new URIs, and the reader's map stays as it is.
+  const files = new NameMap<Uint8Array>(unpacked.binaries.assets);
+  const binaries: Binaries = { ...unpacked.binaries, assets: files };
   /** The last number tried for each wanted URI, so that each search resumes where the one before stopped: without it,
    * k assets whose names sanitise to one tried 2, 3, … each time, k²/2 tries (the final review's I3). Keyed on the URI's
    * text, which the file supplies, so a NameMap (no hash of a long name by its length alone). */
   const lastTried = new NameMap<number>();
   /** A URI no earlier asset holds: `name-2.ext`, `name-3.ext`, … when two raw names sanitise to one. */
   const unused = (uri: string): string => {
-    if (!Object.hasOwn(binaries.assets, uri)) return uri;
+    if (!files.has(uri)) return uri;
     const slash = uri.lastIndexOf("/");
     const dot = uri.lastIndexOf(".");
     const cut = dot > slash + 1 ? dot : uri.length;
     let n = lastTried.get(uri) ?? 1;
     let candidate: string;
     do candidate = `${uri.slice(0, cut)}-${++n}${uri.slice(cut)}`;
-    while (Object.hasOwn(binaries.assets, candidate));
+    while (files.has(candidate));
     lastTried.set(uri, n);
     return candidate;
   };
@@ -98,7 +100,7 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
     const assets: Json[] = data.assets.map((asset, i) => {
       if (!isObject(asset) || typeof asset.uri !== "string" || !asset.uri.startsWith("__asset:")) return asset;
       const at = pointer("data", "assets", i, "uri");
-      const file = binaries.assets[asset.uri];
+      const file = files.get(asset.uri);
       if (!file) {
         extra.add({ step: "assets", kind: "info", path: at, before: asset.uri, after: undefined, specRef: "§4.2, §13.2 step 5",
           message: `No PNG chunk holds the file for ${asset.uri} (missing, or already used by an earlier asset); the asset keeps its URI.` });
@@ -109,9 +111,9 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
       const type = rawType || "other";
       const name = rawName || "asset";
       const wanted = `embeded://assets/${type}/${assetFolder(asset.ext)}/${name}`;
-      delete binaries.assets[asset.uri];
+      files.delete(asset.uri);
       const uri = unused(wanted);
-      binaries.assets[uri] = file;
+      files.set(uri, file);
       extra.add({ step: "assets", kind: "mechanical", path: at, before: asset.uri, after: uri,
         specRef: "§4.2, §13.2 step 5", message: "An asset stored in a PNG chunk is now an embedded file." });
       if (!rawName || (typeof asset.type === "string" && asset.type !== "" && !rawType)) {
@@ -126,7 +128,7 @@ function liftUnpacked(unpacked: Unpacked, bytes: Uint8Array, fileName: string, o
     });
     doc = { ...doc, data: { ...data, assets } };
   }
-  if (lifted.report.form === "agnai-character") embedDataAvatar(doc, binaries, extra);
+  if (lifted.report.form === "agnai-character") embedDataAvatar(doc, files, extra);
   const report: UpgradeReport = { ...lifted.report, changes: [...lifted.report.changes, ...extra.changes] };
   return {
     ...lifted,

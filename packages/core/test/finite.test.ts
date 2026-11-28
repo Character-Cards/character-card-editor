@@ -102,7 +102,7 @@ describe("conversion (lift)", () => {
     const r = liftJson(input, { extras: false });
     expect(r.report.specLosses).toContainEqual({ pointer: "/data/extensions/talkativeness", kind: "dropped", rule: "§2.3" });
     expect(finiteCopy(r.doc, () => {})).toBe(r.doc);
-    expect(writeV4(r.doc, { assets: {} }, "json").bytes.length).toBeGreaterThan(0);
+    expect(writeV4(r.doc, { assets: new Map() }, "json").bytes.length).toBeGreaterThan(0);
     expect(input.data.extensions.talkativeness).toBeNaN();
   });
 
@@ -184,7 +184,7 @@ describe("writers", () => {
       test(`${format}, ${target}: WriteError, nothing written`, () => {
         const doc = v4Card({ n: NaN });
         let thrown: unknown;
-        try { writeCard(doc, { assets: {}, image: PNG }, format, { target }); } catch (e) { thrown = e; }
+        try { writeCard(doc, { assets: new Map(), image: PNG }, format, { target }); } catch (e) { thrown = e; }
         expect(thrown).toBeInstanceOf(WriteError);
         expect((thrown as WriteError).message).toBe("cannot write a number that is not finite");
       });

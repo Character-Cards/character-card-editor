@@ -7,6 +7,7 @@ import { Recorder } from "../src/recorder.ts";
 import { writeCard } from "../src/write/write.ts";
 import type { Json, JsonObject } from "../src/json.ts";
 import { FOLDER_META, FolderError, packFolder, unpackCard, type FolderFiles, type FolderProblem } from "../src/folder/index.ts";
+import type { NameMap } from "../src/name-map.ts";
 import { makePng } from "./helpers/png.ts";
 import { book, card, entry, found, withEntries } from "./helpers/lint.ts";
 
@@ -82,7 +83,7 @@ describe("4. card folders", () => {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const read = (files: FolderFiles, path: string): JsonObject => JSON.parse(dec.decode(files.get(path))) as JsonObject;
-  const set = (files: FolderFiles, path: string, v: Json): FolderFiles => files.set(path, enc.encode(JSON.stringify(v)));
+  const set = (files: NameMap<Uint8Array>, path: string, v: Json): NameMap<Uint8Array> => files.set(path, enc.encode(JSON.stringify(v)));
   const problems = (files: FolderFiles): FolderProblem[] => {
     try {
       packFolder(files);
@@ -92,7 +93,7 @@ describe("4. card folders", () => {
     }
     return [];
   };
-  const assets = { "embeded://z/last.png": new Uint8Array([3]), "embeded://a/first.png": new Uint8Array([1]), "__asset:m.png": new Uint8Array([2]) };
+  const assets = new Map([["embeded://z/last.png", new Uint8Array([3])], ["embeded://a/first.png", new Uint8Array([1])], ["__asset:m.png", new Uint8Array([2])]]);
   const doc = () => card({
     description: "D",
     assets: [
@@ -123,8 +124,8 @@ describe("4. card folders", () => {
     const files = base();
     expect(read(files, FOLDER_META).assets).toEqual(["assets/z/last.png", "assets/a/first.png", "assets/__asset/m.png"]);
     const back = packFolder(files);
-    expect(Object.keys(back.binaries.assets)).toEqual(Object.keys(assets));
-    const bytes = (d: JsonObject, image: Uint8Array | undefined, a: Record<string, Uint8Array>) =>
+    expect([...back.binaries.assets.keys()]).toEqual([...assets.keys()]);
+    const bytes = (d: JsonObject, image: Uint8Array | undefined, a: ReadonlyMap<string, Uint8Array>) =>
       writeCard(d, image ? { image, assets: a } : { assets: a }, "charx", { target: "v4+v31" }).bytes;
     expect(bytes(back.doc, back.binaries.image, back.binaries.assets)).toEqual(bytes(doc(), makePng(), assets));
   });
@@ -132,7 +133,7 @@ describe("4. card folders", () => {
     const files = base();
     const { assets: _gone, ...meta } = read(files, FOLDER_META);
     const back = packFolder(set(files, FOLDER_META, meta));
-    expect(Object.keys(back.binaries.assets)).toEqual(["__asset:m.png", "embeded://a/first.png", "embeded://z/last.png"]);
+    expect([...back.binaries.assets.keys()]).toEqual(["__asset:m.png", "embeded://a/first.png", "embeded://z/last.png"]);
   });
   test("an assets entry that is not under assets/ or repeats is a bad-meta problem; one naming no file is only left out", () => {
     const meta = read(base(), FOLDER_META);
@@ -153,10 +154,10 @@ describe("4. card folders", () => {
     data.assets = (data.assets as JsonObject[]).filter((a) => a.uri !== "embeded://a/first.png");
     set(files, "card.json", c);
     const back = packFolder(files);
-    expect(Object.keys(back.binaries.assets)).toEqual(["embeded://z/last.png", "__asset:m.png"]);
+    expect([...back.binaries.assets.keys()]).toEqual(["embeded://z/last.png", "__asset:m.png"]);
   });
   test("a card with no assets writes no list (its folder is as before)", () => {
-    expect(Object.keys(read(unpackCard(card(), "card", { assets: {} }, { container: "json" }), FOLDER_META))).toEqual(["format", "kind", "container"]);
+    expect(Object.keys(read(unpackCard(card(), "card", { assets: new Map() }, { container: "json" }), FOLDER_META))).toEqual(["format", "kind", "container"]);
   });
   test("an on-disk path with a control character is bad-marker", () => {
     const found = problems(base().set("text/odd\u0007.md", enc.encode("x")));

@@ -132,7 +132,7 @@ describe("unpack", () => {
     expect(u.payloads).toEqual([u.chosen]);
     expect(u.chosen.location).toEqual({ kind: "risum" });
     expect((u.chosen.json as JsonObject).type).toBe("risuModule");
-    expect(u.binaries).toEqual({ assets: {} });
+    expect(u.binaries).toEqual({ assets: new Map() });
     expect(u.notes).toEqual([]);
   });
   test("a damaged .risum, or one of another version, is ReadError(damaged)", () => {
@@ -147,7 +147,7 @@ describe("unpack", () => {
   });
   test("a module CHARX: container charx, the module.risum the payload; other files are a recorded loss", () => {
     const u = unpack(fixture("tidewatch.module.charx"));
-    expect(u).toMatchObject({ container: "charx", chosen: { location: { kind: "risum", path: "module.risum" } }, binaries: { assets: {} }, notes: [] });
+    expect(u).toMatchObject({ container: "charx", chosen: { location: { kind: "risum", path: "module.risum" } }, binaries: { assets: new Map() }, notes: [] });
     expect(u.chosen.json).toEqual({ module: CHARX_MODULE, type: "risuModule" });
     const more = unpack(zipSync({ "m/module.risum": writeRisum(CHARX_MODULE), "m/icon.png": LAMP, "m/": new Uint8Array() }));
     expect(more.chosen.location).toEqual({ kind: "risum", path: "m/module.risum" });
@@ -159,7 +159,7 @@ describe("unpack", () => {
     const u = unpack(zipSync({ "card.json": new TextEncoder().encode(JSON.stringify(card)), "module.risum": risum }));
     expect(u.container).toBe("charx");
     expect(u.chosen).toMatchObject({ location: { kind: "charx-file", path: "card.json" }, json: card });
-    expect(u.binaries.assets).toEqual({ "embeded://module.risum": risum });
+    expect(u.binaries.assets).toEqual(new Map([["embeded://module.risum", risum]]));
     expect(u.notes).toEqual([{ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." }]);
     const lifted = liftFile(zipSync({ "card.json": new TextEncoder().encode(JSON.stringify(card)), "module.risum": risum }), "mira.charx");
     expect(lifted.kind).toBe("card");

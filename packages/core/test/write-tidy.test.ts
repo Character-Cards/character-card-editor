@@ -9,7 +9,7 @@ const four = () => {
   return doc;
 };
 const decode = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b)) as JsonObject;
-const empty = { assets: {} };
+const empty = { assets: new Map() };
 
 describe("export tidy", () => {
   test("case fixes only, recorded; the passed document is unchanged", () => {

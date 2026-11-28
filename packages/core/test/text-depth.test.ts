@@ -74,7 +74,7 @@ describe("a key given twice whose first value nests too deeply is refused wherev
     expect(code(() => parseRisum(risum))).toMatch(message);
   });
   test("a folder's JSON file is reported, not parsed", () => {
-    const files = unpackCard({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "D", extensions: {} } } as never, "card", { assets: {} }, { container: "json" });
+    const files = unpackCard({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "D", extensions: {} } } as never, "card", { assets: new Map() }, { container: "json" });
     const path = [...files.keys()].find((p) => p.endsWith(".json") && !p.includes("ccedit-folder"))!;
     const text = new TextDecoder().decode(files.get(path)!);
     files.set(path, strToU8(text.replace(/^\{/, `{"pad":${deep(5000)},"pad":1,`)));

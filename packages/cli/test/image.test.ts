@@ -48,11 +48,11 @@ describe("readImageOption and withImage", () => {
 
   test("withImage sets the picture, keeps the assets, and records an info Change", () => {
     const pic = face();
-    const asset = { "embeded://x.png": new Uint8Array([1]) };
+    const asset = new Map([["embeded://x.png", new Uint8Array([1])]]);
     const added = withImage({ assets: asset }, pic, "face.png");
     expect(added.binaries).toEqual({ image: pic, assets: asset });
     expect(added.change).toMatchObject({ id: "cli.image:image", step: "cli.image", kind: "info", path: "image", message: "picture added from face.png" });
-    const old = { image: new Uint8Array([9]), assets: {} };
+    const old = { image: new Uint8Array([9]), assets: new Map() };
     const replaced = withImage(old, pic, "face.png");
     expect(replaced.change.message).toBe("picture replaced from face.png");
     expect(old.image).toEqual(new Uint8Array([9])); // the binaries passed in are not changed
@@ -154,7 +154,7 @@ describe("--image on upgrade and export", () => {
     const r = await cliKeeping(inputs, "export", four, "-o", w.outDir, "--format", "charx", "--image", image);
     expect(r.code).toBe(0);
     const again = liftFile(await bytesOf(join(w.outDir, "four.v4+v31.charx")), "four.v4+v31.charx");
-    expect(again.binaries.assets["embeded://assets/icon/images/main.png"]).toEqual(await bytesOf(image));
+    expect(again.binaries.assets.get("embeded://assets/icon/images/main.png")).toEqual(await bytesOf(image));
   });
 
   test("CHARX with a ccdefault: icon carries the picture as that icon's file", async () => {
@@ -164,7 +164,7 @@ describe("--image on upgrade and export", () => {
     const r = await cliKeeping([...inputs, icon], "export", icon, "-o", w.outDir, "--format", "charx", "--image", image);
     expect(r.code).toBe(0);
     const again = liftFile(await bytesOf(join(w.outDir, "icon.v4+v31.charx")), "icon.v4+v31.charx");
-    const file = again.binaries.assets["embeded://assets/icon/images/main.png"]!;
+    const file = again.binaries.assets.get("embeded://assets/icon/images/main.png")!;
     expect(keywords(file)).toEqual(["Comment"]);
     expect(((again.doc.data as JsonObject).assets as JsonObject[])[0]!.uri).toBe("embeded://assets/icon/images/main.png");
   });

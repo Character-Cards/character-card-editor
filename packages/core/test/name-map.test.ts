@@ -194,9 +194,10 @@ describe("long names of one length cost their length", () => {
       spec: "chara_card_v4", spec_version: "4.0",
       data: { name: "a", assets: paths.map((p, i) => ({ type: "other", uri: `embeded://${p}`, name: `n${i}`, ext: "png" })) },
     };
-    // The caller's own object costs the names' number squared (V8's table of property names); the writers don't add to it.
-    const assets: Record<string, Uint8Array> = {};
-    for (const p of paths) assets[`embeded://${p}`] = new Uint8Array([1]);
+    // A Map or an object of the caller's would cost the names' number squared (V8 hashes a long name by its length);
+    // a NameMap doesn't, and the writers don't add to it.
+    const assets = new NameMap<Uint8Array>();
+    for (const p of paths) assets.set(`embeded://${p}`, new Uint8Array([1]));
     let changes = 0;
     expect(best(2, () => { changes = writeV4(doc, { assets }, "charx").changes.length; })).toBeLessThan(1500);
     expect(changes).toBe(0);

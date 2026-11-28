@@ -205,7 +205,7 @@ for (const input of INPUTS) {
   if (lifted?.kind === "card") {
     const doc = lifted.doc;
     // PNG output needs a picture: a plain one, with no chunks of its own.
-    const written = (format: "json" | "png" | "charx") => writeV4(doc, { assets: {}, image: PICTURE }, format);
+    const written = (format: "json" | "png" | "charx") => writeV4(doc, { assets: new Map(), image: PICTURE }, format);
     add(input, "write", () => {
       const out: { [k: string]: Json } = {};
       for (const format of ["json", "png", "charx"] as const) out[format] = { card: clean(written(format).doc), repeatedChunks: [] };
@@ -228,7 +228,7 @@ for (const input of INPUTS) {
     // reference's reader finds them (helpers/export-files.ts). The PNG's picture is the plain one; the CHARX gets a
     // file for each `embeded://` asset. A write either side refuses is REFUSED.
     const paths = embeddedPaths(doc);
-    const files = Object.fromEntries(paths.map((path) => [`embeded://${path}`, assetBytes(path)]));
+    const files = new Map(paths.map((path) => [`embeded://${path}`, assetBytes(path)]));
     add(input, "export", () => {
       let card: Json = REFUSED;
       let losses: Json = REFUSED;
@@ -239,7 +239,7 @@ for (const input of INPUTS) {
       } catch { /* refused: REFUSED on both */ }
       return {
         card, losses,
-        png: refusedAs(observeWrite("png", () => writeCard(doc, { assets: {}, image: PICTURE }, "png", { target: "v4+v31", extras: false }).bytes)),
+        png: refusedAs(observeWrite("png", () => writeCard(doc, { assets: new Map(), image: PICTURE }, "png", { target: "v4+v31", extras: false }).bytes)),
         charx: refusedAs(observeWrite("charx", () => writeCard(doc, { assets: files }, "charx", { target: "v4+v31", extras: false }).bytes)),
       };
     }, () => {

@@ -4,10 +4,11 @@ import { isIdLike, isObject, MAX_DEPTH, own, textTooDeep, type Json, type JsonOb
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
 import { assetPathKey, bytesView, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
-import { NameMap, NameSet } from "../name-map.ts";
+import { assetEntries, NameMap, NameSet } from "../name-map.ts";
 
-/** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
-export type FolderFiles = Map<string, Uint8Array>;
+/** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. Any map; unpackCard
+ * gives a NameMap (name-map.ts), where a long path costs its length (phase 19). */
+export type FolderFiles = ReadonlyMap<string, Uint8Array>;
 export type FolderContainer = "json" | "png" | "charx";
 export interface FolderMeta { container: FolderContainer; source?: { fileName: string; sha256: string } }
 export type FolderProblemCode =
@@ -153,9 +154,9 @@ function embeddedUris(doc: JsonObject): { uri: string; at: string }[] {
  * one exactly: an object with a "$file" key, a lorebook with its own "order" key, an entry without a string or
  * whole-number id, two entries in one folder, an asset key that isn't a safe path, an embedded asset with no file.
  */
-export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries: Binaries, meta: FolderMeta): FolderFiles {
+export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries: Binaries, meta: FolderMeta): NameMap<Uint8Array> {
   const problems: FolderProblem[] = [];
-  const files: FolderFiles = new Map();
+  const files = new NameMap<Uint8Array>();
   const problem = (path: string, code: FolderProblemCode, message: string): void => void problems.push({ path, code, message });
 
   const findMarkers = (v: Json, at: string): void => {
@@ -208,10 +209,13 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   const metaJson: JsonObject = { format: FORMAT, kind, container: meta.container };
   if (meta.source) metaJson.source = { fileName: meta.source.fileName, sha256: meta.source.sha256 };
   // The binary keys a card uri names.
-  // Names from the card are kept in NameSets and NameMaps (name-map.ts), where a long one costs its length. The
-  // folder's files stay a Map (FolderFiles, the API's type).
+  // Names from the card are kept in NameSets and NameMaps (name-map.ts), where a long one costs its length, and so
+  // are the folder's files (a NameMap, phase 19).
   const named = new NameSet(kind === "card" ? embeddedUris(doc).map((u) => u.uri) : []);
-  const order = Object.keys(binaries.assets).flatMap((key) => assetPath(key, named) ?? []);
+  // The binaries, read once in order (assetEntries); a key that is no string is refused below.
+  const binaryList = assetEntries(binaries.assets);
+  const fileKeys = new NameSet(binaryList.flatMap(([key]) => (typeof key === "string" ? [key] : [])));
+  const order = binaryList.flatMap(([key]) => (typeof key === "string" ? assetPath(key, named) ?? [] : []));
   if (order.length) metaJson.assets = order;
   files.set(FOLDER_META, jsonFile(metaJson));
 
@@ -246,7 +250,7 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
     }
     files.set(CARD_FILE, jsonFile(card));
     for (const { uri, at } of embeddedUris(doc)) {
-      if (!Object.hasOwn(binaries.assets, uri)) problem(at, "missing-file", `The card has no file for its asset ${uri}, so a folder can't hold it.`);
+      if (!fileKeys.has(uri)) problem(at, "missing-file", `The card has no file for its asset ${uri}, so a folder can't hold it.`);
     }
   }
 
@@ -259,7 +263,11 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   const assetKeys = new NameMap<string>();
   const cardFiles = ["card_v4.json", "card.json"];
   const asked: { key: string; path: string }[] = [];
-  for (const [key, given] of Object.entries(binaries.assets)) {
+  for (const [key, given] of binaryList) {
+    if (typeof key !== "string") {
+      problem(typeof key, "bad-marker", `A binary's key is ${key === null ? "null" : `a ${typeof key}`}, not a URI (embeded://… or __asset:…).`);
+      continue;
+    }
     // Bytes in every form the readers take (packages/CHOICES.md, "Byte inputs"), as the bytes they cover.
     const bytes = bytesView(given);
     if (bytes === undefined) {
@@ -501,7 +509,8 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
 
   // Binaries: picture.png and everything under assets/, the assets in the order ccedit-folder.json lists (the order
   // unpack wrote them), then any others in path order.
-  const binaries: Binaries = { assets: {} };
+  const assets = new NameMap<Uint8Array>();
+  const binaries: Binaries = { assets };
   const sorted = [...files.keys()].sort();
   const seenListed = new NameSet();
   for (const p of assetOrder) {
@@ -513,13 +522,13 @@ export function packFolder(input: FolderFiles): { doc: JsonObject; kind: "card" 
   const listedFirst = new NameSet(assetOrder.filter((p) => p.startsWith(ASSETS) && files.has(p)));
   for (const path of [...listedFirst, ...sorted.filter((p) => !listedFirst.has(p))]) {
     if (path === PICTURE && kind === "card") binaries.image = files.get(path)!; // a lorebook has no picture: stray
-    else if (path.startsWith(ASSETS)) binaries.assets[assetKey(path)] = files.get(path)!;
+    else if (path.startsWith(ASSETS)) assets.set(assetKey(path), files.get(path)!);
     else continue;
     used.add(path);
   }
   if (kind === "card") {
     for (const { uri, at } of embeddedUris(doc)) {
-      if (!Object.hasOwn(binaries.assets, uri)) problem(CARD_FILE, "missing-file", `${at}: the asset ${uri} has no file ${ASSETS}${uri.slice(EMBEDDED.length)}.`);
+      if (!assets.has(uri)) problem(CARD_FILE, "missing-file", `${at}: the asset ${uri} has no file ${ASSETS}${uri.slice(EMBEDDED.length)}.`);
     }
   }
 

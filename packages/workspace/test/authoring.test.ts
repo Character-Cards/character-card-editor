@@ -57,7 +57,7 @@ describe("createBlank", () => {
     expect(validate(record.card, "card").filter((d) => d.severity === "error")).toEqual([]);
     expect(record.summary).toMatchObject({ id, kind: "card", name: "", form: "v4", origin: "new", pending: 0, errors: 0, hasImage: false, updatedAt: NOW });
     expect(await store.getOriginal(id)).toBeUndefined();
-    expect(await store.getBinaries(id)).toEqual({ assets: {} });
+    expect(await store.getBinaries(id)).toEqual({ assets: new Map() });
     expect((await store.getRecord(id))?.origin).toBe("new");
     expect((await ws.summaries()).map((s) => [s.id, s.origin])).toEqual([[id, "new"]]);
     expect(events).toContainEqual({ type: "listChanged" });

@@ -1,4 +1,4 @@
-import { assetFolder, isObject, listed, Recorder, safePath, type Binaries, type Change, type JsonObject } from "@ccedit/core";
+import { assetFolder, isObject, listed, NameMap, Recorder, safePath, type Binaries, type Change, type JsonObject } from "@ccedit/core";
 import type { CardRecord } from "./types.ts";
 
 /** The largest asset file the Assets tab takes (the limit the core reader has for a whole archive, §4.4). */
@@ -50,7 +50,7 @@ export function assetKey(type: string, base: string, ext: string, taken: Readonl
 export function releasedFiles(record: CardRecord, binaries?: Binaries): string[] {
   const files = Array.isArray(record.assetFiles) ? record.assetFiles.filter((k): k is string => typeof k === "string") : [];
   const used = referenced(record.card);
-  return [...new Set(files)].filter((k) => !used.has(k) && (binaries === undefined || Object.hasOwn(binaries.assets, k)));
+  return [...new Set(files)].filter((k) => !used.has(k) && (binaries === undefined || binaries.assets.has(k)));
 }
 
 /** The loss an export records for each released file (it isn't written; the workspace still has it). */
@@ -66,7 +66,7 @@ export function releasedLosses(record: CardRecord, binaries?: Binaries): Change[
 /** `binaries` without the released files: what an export writes. */
 export function withoutReleased(record: CardRecord, binaries: Binaries): Binaries {
   const released = new Set(releasedFiles(record, binaries));
-  return { ...binaries, assets: Object.fromEntries(Object.entries(binaries.assets).filter(([k]) => !released.has(k))) };
+  return { ...binaries, assets: new NameMap([...binaries.assets].filter(([k]) => !released.has(k))) };
 }
 
 /** `record.assetFiles` with `keys` added. */

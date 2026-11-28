@@ -11,7 +11,7 @@ import { v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
 import { BIGINT_WRITE, NOT_FINITE_WRITE, unwritable } from "../finite.ts";
 import { tidyDocMacros } from "../macro-tidy.ts";
-import { NameMap, NameSet } from "../name-map.ts";
+import { assetEntries, NameMap, NameSet } from "../name-map.ts";
 
 export type OutputFormat = "json" | "png" | "charx";
 
@@ -200,8 +200,9 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 /**
  * Each asset's bytes read once, as the reference's checkedAssets reads them (a getter can't pass with one value and be
  * written with another), and refused when they aren't bytes. Bytes are taken in every form the readers take
- * (packages/CHOICES.md, "Byte inputs": bytesView), as the bytes they cover. Own keys only; `__proto__` is an ordinary
- * key. For a CHARX, each `embeded://` key's archive path is checked right after its bytes, asset by asset (an unsafe
+ * (packages/CHOICES.md, "Byte inputs": bytesView), as the bytes they cover. The map is read once, in order
+ * (assetEntries: an object of the old type too, its own keys, `__proto__` an ordinary one); a key that is no string
+ * is refused. For a CHARX, each `embeded://` key's archive path is checked right after its bytes, asset by asset (an unsafe
  * path, a path that is another's up to case and form), then a path used as a file and as a folder, as checkedAssets
  * does: the first problem reported is the reference's. The card files of the archive are files too: no asset may use
  * one as a folder (`card.json/x.png`). `taken` is the CHARX's asset files, by uri and archive path.
@@ -210,7 +211,8 @@ function readAssets(binaries: Binaries, format: OutputFormat): { binaries: ReadB
   const assets = new NameMap<Uint8Array>();
   const keys = new NameMap<string>();
   const taken: [string, string, Uint8Array][] = [];
-  for (const [uri, bytes] of Object.entries(binaries.assets)) {
+  for (const [uri, bytes] of assetEntries(binaries.assets)) {
+    if (typeof uri !== "string") throw new WriteError("bad-path", `An asset's key is ${uri === null ? "null" : typeof uri}, not a URI (Binaries.assets maps URIs to bytes)`);
     const view = bytesView(bytes);
     if (view === undefined) throw new WriteError("bad-path", `${uri}: its bytes are not a typed array, DataView or ArrayBuffer (an asset is {path, bytes})`);
     assets.set(uri, view);

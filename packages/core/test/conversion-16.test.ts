@@ -166,7 +166,7 @@ describe("JSON and Writing, numbers: what no writer writes", () => {
   };
   const refuses = (card: unknown, message: string) => {
     for (const [format, target] of writers) {
-      const e = thrown(() => writeCard(card as JsonObject, { assets: {}, image: PNG }, format, { target }));
+      const e = thrown(() => writeCard(card as JsonObject, { assets: new Map(), image: PNG }, format, { target }));
       expect(e, `${format}, ${target}`).toBeInstanceOf(WriteError);
       expect((e as WriteError).message, `${format}, ${target}`).toBe(message);
     }
@@ -204,7 +204,7 @@ describe("JSON and Writing, numbers: what no writer writes", () => {
   });
   test("a boxed finite number is written as its value, as JSON.stringify writes it", () => {
     const card = v4({ extensions: { value: new Number(5) } } as unknown as JsonObject);
-    const ours = writeCard(card, { assets: {} }, "json", { target: "v4" });
+    const ours = writeCard(card, { assets: new Map() }, "json", { target: "v4" });
     const ref = refWriteJson(card);
     expect(new TextDecoder().decode(ours.bytes)).toContain("\"value\": 5");
     expect(new TextDecoder().decode(ref)).toContain("\"value\": 5");

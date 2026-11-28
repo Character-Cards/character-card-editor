@@ -1,4 +1,4 @@
-import type { Binaries } from "@ccedit/core";
+import { NameMap, type Binaries } from "@ccedit/core";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StorageMode, StoredCard } from "./types.ts";
 
 /** Why the workspace keeps cards in memory instead of IndexedDB (openStore's fallback). */
@@ -53,15 +53,16 @@ export const IMAGE_KEY = "image";
 /** Binaries as [key, bytes] pairs, the picture under IMAGE_KEY. */
 export function binaryEntries(binaries: Binaries): [string, Uint8Array][] {
   const out: [string, Uint8Array][] = binaries.image ? [[IMAGE_KEY, binaries.image]] : [];
-  return [...out, ...Object.entries(binaries.assets)];
+  return [...out, ...binaries.assets];
 }
 
 /** The inverse of binaryEntries. */
 export function binariesFrom(entries: Iterable<[string, Uint8Array]>): Binaries {
-  const binaries: Binaries = { assets: {} };
+  const assets = new NameMap<Uint8Array>();
+  const binaries: Binaries = { assets };
   for (const [key, bytes] of entries) {
     if (key === IMAGE_KEY) binaries.image = bytes;
-    else binaries.assets[key] = bytes;
+    else assets.set(key, bytes);
   }
   return binaries;
 }

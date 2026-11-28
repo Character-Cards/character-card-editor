@@ -139,8 +139,8 @@ describe("native character, field by field", () => {
     expect(data.depth_prompt).toEqual({ depth: 4, prompt: "{{char}} speaks softly." });
     expect(data.talkativeness).toBe(0.5);
     expect(data.assets).toEqual([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
-    expect(Object.keys(lifted.binaries.assets)).toEqual(["embeded://assets/icon/images/main.png"]);
-    expect(lifted.binaries.assets["embeded://assets/icon/images/main.png"]).toEqual(PNG);
+    expect([...lifted.binaries.assets.keys()]).toEqual(["embeded://assets/icon/images/main.png"]);
+    expect(lifted.binaries.assets.get("embeded://assets/icon/images/main.png")).toEqual(PNG);
     expect(lifted.report.changes.at(-1)).toMatchObject({ step: "agnai-character", kind: "mechanical", path: "/data/assets/0/uri", before: "data:…", after: "embeded://assets/icon/images/main.png" });
     expectDisjointJudgements(lifted.report);
   });
@@ -190,11 +190,11 @@ describe("pictures: never fetched", () => {
     expect(keptOf(dataOf(doc))["/avatar"]).toBe(avatar);
     expect(infoAt(report.changes, AVATAR).map((c) => c.message)).toEqual([expect.stringMatching(message)]);
     const lifted = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar })), "a.json");
-    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
+    expect([...lifted.binaries.assets.keys()]).toEqual([]);
   });
   test("a JPEG data: picture is a jpg icon; an empty avatar is kept with no change", () => {
     const jpeg = liftFile(new TextEncoder().encode(JSON.stringify({ kind: "character", name: "A", avatar: "data:image/jpeg;base64,AAEC" })), "a.json");
-    expect(Object.keys(jpeg.binaries.assets)).toEqual(["embeded://assets/icon/images/main.jpg"]);
+    expect([...jpeg.binaries.assets.keys()]).toEqual(["embeded://assets/icon/images/main.jpg"]);
     const empty = liftJson({ kind: "character", name: "A", avatar: "" });
     expect(keptOf(dataOf(empty.doc))["/avatar"]).toBe("");
     expect(empty.report.changes.some((c) => c.path.includes("avatar"))).toBe(false);

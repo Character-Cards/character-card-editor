@@ -2,7 +2,7 @@
 // budget ("Conversion, item limits", "Loss reports"), the writers' check order and the byte views they take ("Byte
 // inputs"), each against the vendored reference (character-card-specs cbab27a).
 import { describe, expect, test } from "vitest";
-import { liftJson, v4AsV3, writeCard, WriteError, type Json, type JsonObject } from "../src/index.ts";
+import { liftJson, v4AsV3, writeCard, WriteError, type Binaries, type Json, type JsonObject } from "../src/index.ts";
 import { exportV3, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { makePng } from "./helpers/png.ts";
@@ -217,7 +217,7 @@ describe("V3 export, item limits and loss budget", () => {
       expect(e).toBeInstanceOf(WriteError);
       expect(e.message).toContain(reason);
       for (const format of ["json", "png", "charx"] as const) {
-        const w = thrown(() => writeCard(input, { assets: {}, image: makePng() }, format, { target: "v31" }));
+        const w = thrown(() => writeCard(input, { assets: new Map(), image: makePng() }, format, { target: "v31" }));
         expect(w).toBeInstanceOf(WriteError);
         expect(w.message).toContain(reason);
       }
@@ -237,7 +237,7 @@ describe("V3 export, item limits and loss budget", () => {
         expect(e.message).toContain(reason);
       }
     }
-    expect(thrown(() => writeCard(input, { assets: {} }, "charx", { target: "v4+v31" })).message).toContain(reason);
+    expect(thrown(() => writeCard(input, { assets: new Map() }, "charx", { target: "v4+v31" })).message).toContain(reason);
   });
   test("more than 1,000,000 losses refuse it", { timeout: 60_000 }, () => {
     const input = card({ tags: list(1_000_001, 0) });
@@ -262,7 +262,7 @@ describe("the writers' check order is the reference's", () => {
       const ref = thrown(() => writeCharxWithV3(input as never, []));
       expect(thrown(() => writePngWithV3(input as never)).message).toBe(ref.message);
       for (const format of ["json", "png", "charx"] as const) {
-        const e = thrown(() => writeCard(input, { assets: {}, image: makePng() }, format, { target: format === "json" ? "v31" : "v4+v31" }));
+        const e = thrown(() => writeCard(input, { assets: new Map(), image: makePng() }, format, { target: format === "json" ? "v31" : "v4+v31" }));
         expect(e).toBeInstanceOf(WriteError);
         expect(e.message).toContain(ref.message);
       }
@@ -273,7 +273,7 @@ describe("the writers' check order is the reference's", () => {
     const ref = thrown(() => writeCharxWithV3(input as never, [{ path: "a\\b.png", bytes }]));
     expect(ref.message).toContain("unsafe asset path");
     for (const target of ["v4", "v4+v31"] as const) {
-      const e = thrown(() => writeCard(input, { assets: { "embeded://a\\b.png": bytes } }, "charx", { target }));
+      const e = thrown(() => writeCard(input, { assets: new Map(Object.entries({ "embeded://a\\b.png": bytes })) }, "charx", { target }));
       expect(e).toBeInstanceOf(WriteError);
       expect(e.message).toContain("a\\\\b.png");
       expect(e.message).toContain("backslash");
@@ -284,7 +284,7 @@ describe("the writers' check order is the reference's", () => {
     const ref = thrown(() => writeCharxWithV3(input as never, []));
     expect(ref.message).toContain("unsafe asset uri");
     for (const format of ["json", "charx"] as const) {
-      const e = thrown(() => writeCard(input, { assets: {} }, format, { target: "v4" }));
+      const e = thrown(() => writeCard(input, { assets: new Map() }, format, { target: "v4" }));
       expect((e as WriteError).code).toBe("bad-path");
     }
   });
@@ -296,11 +296,11 @@ describe("the writers' check order is the reference's", () => {
     for (const picture of [bad, iendOnly]) {
       const ref = thrown(() => writePngWithV3(input as never, picture));
       expect(ref.message).toContain("not finite");
-      const e = thrown(() => writeCard(input, { assets: {}, image: picture }, "png", { target: "v4+v31" }));
+      const e = thrown(() => writeCard(input, { assets: new Map(), image: picture }, "png", { target: "v4+v31" }));
       expect((e as WriteError).code).toBe("not-finite");
     }
     // With a good picture the number is refused.
-    expect((thrown(() => writeCard(input, { assets: {}, image: makePng() }, "png", { target: "v4+v31" })) as WriteError).code).toBe("not-finite");
+    expect((thrown(() => writeCard(input, { assets: new Map(), image: makePng() }, "png", { target: "v4+v31" })) as WriteError).code).toBe("not-finite");
   });
 });
 
@@ -323,21 +323,21 @@ describe("the writers take bytes in every form the readers take", () => {
       const v = view as ArrayBufferView | ArrayBuffer;
       return ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice() : new Uint8Array(v).slice();
     })();
-    const w = writeCard(doc, { assets: { [uri]: view as Uint8Array } }, "charx", { target: "v4" });
-    expect(new Uint8Array(unpack(w.bytes).binaries.assets[uri]!)).toStrictEqual(expected);
+    const w = writeCard(doc, { assets: new Map(Object.entries({ [uri]: view as Uint8Array })) }, "charx", { target: "v4" });
+    expect(new Uint8Array(unpack(w.bytes).binaries.assets.get(uri)!)).toStrictEqual(expected);
   });
   test("a DataView with a spoofed tag is read by its own slots, not by properties it claims", () => {
     const real = new DataView(new Uint8Array([7, 8]).buffer);
     Object.defineProperty(real, Symbol.toStringTag, { value: "Uint8Array" });
     Object.defineProperty(real, "byteLength", { value: 100 });
     Object.defineProperty(real, "buffer", { value: new ArrayBuffer(100) });
-    const w = writeCard(doc, { assets: { [uri]: real as unknown as Uint8Array } }, "charx", { target: "v4" });
-    expect(new Uint8Array(unpack(w.bytes).binaries.assets[uri]!)).toStrictEqual(new Uint8Array([7, 8]));
+    const w = writeCard(doc, { assets: new Map(Object.entries({ [uri]: real as unknown as Uint8Array })) }, "charx", { target: "v4" });
+    expect(new Uint8Array(unpack(w.bytes).binaries.assets.get(uri)!)).toStrictEqual(new Uint8Array([7, 8]));
   });
   test("an object that only claims to be an ArrayBuffer, an array and a string are refused", () => {
     const fake = { [Symbol.toStringTag]: "ArrayBuffer", byteLength: 1 };
     for (const bad of [fake, [1, 2], "ab", { length: 1 }]) {
-      const e = thrown(() => writeCard(doc, { assets: { [uri]: bad as unknown as Uint8Array } }, "charx", { target: "v4" }));
+      const e = thrown(() => writeCard(doc, { assets: new Map(Object.entries({ [uri]: bad as unknown as Uint8Array })) }, "charx", { target: "v4" }));
       expect(e).toBeInstanceOf(WriteError);
       expect(e.message).toContain("an asset is {path, bytes}");
     }
@@ -345,10 +345,10 @@ describe("the writers take bytes in every form the readers take", () => {
   test("a picture as an ArrayBuffer or a DataView is a picture", () => {
     const png = makePng();
     for (const picture of [png.slice().buffer, new DataView(png.slice().buffer)]) {
-      const w = writeCard(card({}), { assets: {}, image: picture as unknown as Uint8Array }, "png", { target: "v4+v31" });
+      const w = writeCard(card({}), { assets: new Map(), image: picture as unknown as Uint8Array }, "png", { target: "v4+v31" });
       expect(w.bytes.length).toBeGreaterThan(png.length);
     }
-    const e = thrown(() => writeCard(card({}), { assets: {}, image: "png" as unknown as Uint8Array }, "png", { target: "v4" }));
+    const e = thrown(() => writeCard(card({}), { assets: new Map(), image: "png" as unknown as Uint8Array }, "png", { target: "v4" }));
     expect(e).toBeInstanceOf(WriteError);
   });
 });
@@ -368,7 +368,7 @@ describe("fix round 1: the reference's first problem", () => {
       const given = i === 2 ? [{ path: "a\\b.png", bytes }] : [];
       expect(thrown(() => writeCharxWithV3(input as never, given)).message).toBe(BUDGET);
       expect(thrown(() => writePngWithV3(input as never)).message).toBe(BUDGET);
-      const assets = i === 2 ? { "embeded://a\\b.png": bytes } : {};
+      const assets = new Map(i === 2 ? [["embeded://a\\b.png", bytes]] : []);
       for (const [format, target] of [["charx", "v4+v31"], ["png", "v4+v31"], ["json", "v31"]] as const) {
         const e = thrown(() => writeCard(input, { assets, image: makePng() }, format, { target }));
         expect(e, `${format} ${i}`).toBeInstanceOf(WriteError);
@@ -379,9 +379,9 @@ describe("fix round 1: the reference's first problem", () => {
   test("the picture is checked after the card's URIs, and not at all for JSON", () => {
     const input = card({ assets: [asset({ uri: "embeded://../x" })] });
     expect(thrown(() => writePngWithV3(input as never, "png" as never)).message).toContain("unsafe asset uri");
-    const e = thrown(() => writeCard(input, { assets: {}, image: "png" as unknown as Uint8Array }, "png", { target: "v4+v31" }));
+    const e = thrown(() => writeCard(input, { assets: new Map(), image: "png" as unknown as Uint8Array }, "png", { target: "v4+v31" }));
     expect((e as WriteError).code).toBe("bad-path");
-    expect(() => writeCard(card({}), { assets: {}, image: "png" as unknown as Uint8Array }, "json", { target: "v4" })).not.toThrow();
+    expect(() => writeCard(card({}), { assets: new Map(), image: "png" as unknown as Uint8Array }, "json", { target: "v4" })).not.toThrow();
   });
   test("CHARX: each asset in turn, its bytes then its path", () => {
     const doc = card({});
@@ -392,13 +392,13 @@ describe("fix round 1: the reference's first problem", () => {
     for (const [list, refText, ours] of cases) {
       const items = list as [string, unknown][];
       expect(thrown(() => writeCharxWithV3(doc as never, items.map(([path, b]) => ({ path, bytes: b })) as never)).message).toContain(refText);
-      const assets = Object.fromEntries(items.map(([path, b]) => [`embeded://${path}`, b])) as Record<string, Uint8Array>;
+      const assets = new Map(items.map(([path, b]) => [`embeded://${path}`, b])) as unknown as Binaries["assets"];
       for (const target of ["v4", "v4+v31"] as const) expect(thrown(() => writeCard(doc, { assets }, "charx", { target })).message).toContain(ours);
     }
   });
   test("the folder writer holds an orphan binary key to the asset path rule only; one a card uri names, to the uri's", () => {
     for (const key of ["embeded://a#b.png", "embeded://a%20b.png"]) {
-      const assets = { [key]: bytes };
+      const assets = new Map([[key, bytes]]);
       expect(() => writeCard(card({}), { assets }, "charx", { target: "v4" })).not.toThrow();
       const files = unpackCard(card({}), "card", { assets }, { container: "charx" });
       expect(files.has(`assets/${key.slice("embeded://".length)}`)).toBe(true);

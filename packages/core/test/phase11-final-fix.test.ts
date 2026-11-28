@@ -36,9 +36,9 @@ describe("1. CHARX write keeps an asset whose path is __proto__, and every asset
     const out = writeV4(lifted.doc, lifted.binaries, "charx");
     expect([...unzipMembers(out.bytes, 1e9).keys()]).toStrictEqual(["card_v4.json", "__proto__", "ok.bin"]);
     const back = unpack(out.bytes);
-    expect(Object.hasOwn(back.binaries.assets, "embeded://__proto__")).toBe(true);
-    expect([...back.binaries.assets["embeded://__proto__"]!]).toStrictEqual([1, 2, 3]);
-    expect([...back.binaries.assets["embeded://ok.bin"]!]).toStrictEqual([4]);
+    expect(back.binaries.assets.has("embeded://__proto__")).toBe(true);
+    expect([...back.binaries.assets.get("embeded://__proto__")!]).toStrictEqual([1, 2, 3]);
+    expect([...back.binaries.assets.get("embeded://ok.bin")!]).toStrictEqual([4]);
     expect(refRead(out.bytes).assets.map((a) => a.path)).toStrictEqual(["__proto__", "ok.bin"]);
     expect(out.changes.filter((c) => c.kind === "loss")).toStrictEqual([]);
   });

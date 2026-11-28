@@ -152,7 +152,7 @@ const json = (bytes: Uint8Array): Json => JSON.parse(new TextDecoder().decode(by
 describe("V4 → V3.1 (keep) → upgrade → V4", () => {
   test("restores every V4 field", () => {
     fc.assert(fc.property(cardArb, (v4) => {
-      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31" }).bytes);
+      const v3 = json(writeCard(v4, { assets: new Map() }, "json", { target: "v31" }).bytes);
       const back = liftJson(v3);
       expect(comparable(back.doc)).toEqual(comparable(v4));
       expect(back.report.changes.filter((c) => c.kind === "loss")).toEqual([]);
@@ -164,7 +164,7 @@ describe("V4 → V3.1 (keep) → upgrade → V4", () => {
 
   test("validating a v31 output read as V4 finds no error the V4 card didn't have", () => {
     fc.assert(fc.property(cardArb, fc.constantFrom<"keep" | "drop">("keep", "drop"), (v4, v4Only) => {
-      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31", v4Only }).bytes);
+      const v3 = json(writeCard(v4, { assets: new Map() }, "json", { target: "v31", v4Only }).bytes);
       const errors = (doc: JsonObject) => validate(doc, "card").filter((d) => d.severity === "error").map((d) => `${d.rule} ${d.path}`);
       const back = liftJson(v3).doc;
       expect(errors(back).filter((e) => !errors(v4).includes(e))).toEqual([]);
@@ -226,7 +226,7 @@ describe("mutations of the golden corpus: V4 → V3.1 (keep) → upgrade → V4"
   test("the corpus is there", () => expect(golden).toHaveLength(19));
   test("restores every V4 field, with no loss", () => {
     fc.assert(fc.property(mutatedGolden, (v4) => {
-      const v3 = json(writeCard(v4, { assets: {} }, "json", { target: "v31" }).bytes);
+      const v3 = json(writeCard(v4, { assets: new Map() }, "json", { target: "v31" }).bytes);
       const back = liftJson(v3);
       expect(comparable(back.doc)).toEqual(comparable(v4));
       expect(back.report.changes.filter((c) => c.kind === "loss")).toEqual([]);
@@ -239,7 +239,7 @@ describe("v4+v31 reads back as V4 with no loss; the companion is v4AsV3 of the c
   for (const format of FORMATS) {
     test(format, () => {
       fc.assert(fc.property(cardArb, (v4) => {
-        const written = writeCard(v4, { image: makePng(), assets: {} }, format, { target: "v4+v31" });
+        const written = writeCard(v4, { image: makePng(), assets: new Map() }, format, { target: "v4+v31" });
         const again = liftFile(written.bytes, `x.${format}`);
         expect(again.report.form).toBe("v4");
         expect(again.doc).toEqual(written.doc);
@@ -254,7 +254,7 @@ describe("v4+v31 reads back as V4 with no loss; the companion is v4AsV3 of the c
 });
 
 describe("round trips keep edits and order", () => {
-  const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: {} }, "json", { target: "v31" }).bytes) as JsonObject;
+  const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: new Map() }, "json", { target: "v31" }).bytes) as JsonObject;
   const variablesOf = (doc: JsonObject) => (doc.data as JsonObject).variables as JsonObject;
   const risuOf = (doc: JsonObject) => ((doc.data as JsonObject).extensions as JsonObject).risuai as JsonObject;
 

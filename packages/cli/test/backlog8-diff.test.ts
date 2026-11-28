@@ -12,7 +12,7 @@ vi.mock("@ccedit/core", async (importOriginal) => {
 
 const all = (w: Awaited<ReturnType<typeof workspace>>) => Object.values(w.files);
 
-async function writeTree(dir: string, files: Map<string, Uint8Array>) {
+async function writeTree(dir: string, files: ReadonlyMap<string, Uint8Array>) {
   for (const [path, data] of files) {
     await mkdir(dirname(join(dir, path)), { recursive: true });
     await writeFile(join(dir, path), data);
@@ -22,7 +22,7 @@ const cardWithAssets = (): JsonObject => ({
   spec: "chara_card_v4", spec_version: "4.0",
   data: { name: "A", assets: [{ type: "emotion", uri: "embeded://emotion/a.png", name: "a", ext: "png" }, { type: "x", uri: "__asset:old", name: "old", ext: "png" }] },
 });
-const assets = (a: number, b: number): Binaries => ({ assets: { "embeded://emotion/a.png": new Uint8Array([a]), "__asset:old": new Uint8Array([b]) } });
+const assets = (a: number, b: number): Binaries => ({ assets: new Map(Object.entries({ "embeded://emotion/a.png": new Uint8Array([a]), "__asset:old": new Uint8Array([b]) })) });
 
 describe("diff (phase 8 §4.4 items 3 and 4)", () => {
   test("a value is cut at 80 code points, never inside a surrogate pair", async () => {
@@ -53,7 +53,7 @@ describe("diff (phase 8 §4.4 items 3 and 4)", () => {
   test("two lorebooks match their entries by id: a changed, a removed and an added entry", async () => {
     const w = await workspace();
     const book = (entries: JsonObject[]): Uint8Array =>
-      writeV4({ spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries } }, { assets: {} }, "json").bytes;
+      writeV4({ spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries } }, { assets: new Map() }, "json").bytes;
     const entry = (id: string, content: string): JsonObject => ({ id, keys: ["k"], content, enabled: true, insertion_order: 0, extensions: {} });
     const [a, b] = [join(w.root, "a.json"), join(w.root, "b.json")];
     await writeFile(a, book([entry("a", "A"), entry("b", "B"), entry("c", "C")]));

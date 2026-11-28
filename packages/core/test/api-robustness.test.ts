@@ -40,7 +40,7 @@ describe("null options read as no options", () => {
   });
   test("v4AsV3 and writeV4", () => {
     expect(v4AsV3(v4(), "card", null)).toStrictEqual(v4AsV3(v4(), "card"));
-    expect(writeV4(v4(), { assets: {} }, "json", null).bytes).toStrictEqual(writeV4(v4(), { assets: {} }, "json").bytes);
+    expect(writeV4(v4(), { assets: new Map() }, "json", null).bytes).toStrictEqual(writeV4(v4(), { assets: new Map() }, "json").bytes);
   });
 });
 
@@ -101,7 +101,7 @@ describe("a getter that throws a revoked Proxy", () => {
   test.each(WHERE)("writeCard passes the getter's throw on (%s)", (w) => {
     if (w === "original") return;
     for (const format of ["json", "png", "charx"] as const) {
-      const e = thrown(() => writeCard(hostile(w), { assets: {}, image: makePng() }, format, { target: format === "json" ? "v31" : "v4+v31" }));
+      const e = thrown(() => writeCard(hostile(w), { assets: new Map(), image: makePng() }, format, { target: format === "json" ? "v31" : "v4+v31" }));
       expect(isRevoked(e), `${format}`).toBe(true);
     }
   });

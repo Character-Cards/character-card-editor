@@ -44,7 +44,7 @@ describe("the V3 PNG writers: both card texts before the picture", () => {
         const ref = thrown(() => writePngWithV3(input as never, picture as never));
         expect(ref.message).toBe(code === "bigint" ? "cannot write a BigInt" : "cannot write a number that is not finite");
         for (const target of ["v4+v31", "v31"] as const) {
-          const e = thrown(() => writeCard(input, { assets: {}, image: picture as Uint8Array }, "png", { target }));
+          const e = thrown(() => writeCard(input, { assets: new Map(), image: picture as Uint8Array }, "png", { target }));
           expect(e).toBeInstanceOf(WriteError);
           expect((e as WriteError).code).toBe(code);
           expect(e.message).toContain(ref.message);
@@ -54,7 +54,7 @@ describe("the V3 PNG writers: both card texts before the picture", () => {
   }
   test("a writable card and each bad picture: refused for its picture, as the reference refuses it", () => {
     // Refused by both; a damaged picture's words are ccedit's own PNG reader's (only the two below are the reference's).
-    const got = pictures.map(([, picture]) => thrown(() => writeCard(card({}), { assets: {}, image: picture as Uint8Array }, "png", { target: "v4+v31" })));
+    const got = pictures.map(([, picture]) => thrown(() => writeCard(card({}), { assets: new Map(), image: picture as Uint8Array }, "png", { target: "v4+v31" })));
     const ref = pictures.map(([, picture]) => thrown(() => writePngWithV3(card({}) as never, picture as never)).message);
     expect(got.map((e) => (e as WriteError).code)).toEqual(pictures.map(() => "bad-png"));
     expect(ref.every((m) => /PNG|CRC/.test(m))).toBe(true);
@@ -65,7 +65,7 @@ describe("the V3 PNG writers: both card texts before the picture", () => {
     const input = card({ extensions: { n: Number.NaN } }, { ["k".repeat(16_000_000)]: 1 });
     const bad = png.slice(0, 3);
     expect(thrown(() => writePngWithV3(input as never, bad as never)).message).toBe(BUDGET);
-    const e = thrown(() => writeCard(input, { assets: {}, image: bad }, "png", { target: "v4+v31" }));
+    const e = thrown(() => writeCard(input, { assets: new Map(), image: bad }, "png", { target: "v4+v31" }));
     expect(e).toBeInstanceOf(WriteError);
     expect(e.message).toContain(BUDGET);
   });
@@ -77,7 +77,7 @@ describe("the V4 PNG writer: the picture's bytes, then the card's text, then its
       test(`${nname} and a picture of ${pname}: refused as the core's writePng refuses it`, () => {
         const input = card({ extensions: { n } as JsonObject });
         const ref = thrown(() => refWritePng(input as never, picture as never));
-        const e = thrown(() => writeCard(input, { assets: {}, image: picture as Uint8Array }, "png", { target: "v4" }));
+        const e = thrown(() => writeCard(input, { assets: new Map(), image: picture as Uint8Array }, "png", { target: "v4" }));
         expect(e).toBeInstanceOf(WriteError);
         expect(e.message).toContain(ref.message);
         // Only bytes that are no bytes at all are refused before the text is built.

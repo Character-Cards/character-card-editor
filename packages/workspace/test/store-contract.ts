@@ -12,16 +12,16 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       expect(await store.listSummaries()).toEqual([]);
       expect(await store.getRecord("x")).toBeUndefined();
       expect(await store.getOriginal("x")).toBeUndefined();
-      expect(await store.getBinaries("x")).toEqual({ assets: {} });
+      expect(await store.getBinaries("x")).toEqual({ assets: new Map() });
       expect(await store.getImage("x")).toBeUndefined();
       expect(await store.findBySha256("nope")).toBeUndefined();
     });
 
     test("getImage gives the picture only, as a copy", async () => {
       const store = await make();
-      const withImage = storedCard("a", { image: true, assets: { "__asset:x": new Uint8Array([0, 255]) } });
+      const withImage = storedCard("a", { image: true, assets: new Map(Object.entries({ "__asset:x": new Uint8Array([0, 255]) })) });
       await store.putCard(withImage);
-      await store.putCard(storedCard("b", { assets: { "__asset:y": new Uint8Array([1]) } }));
+      await store.putCard(storedCard("b", { assets: new Map(Object.entries({ "__asset:y": new Uint8Array([1]) })) }));
       const image = await store.getImage("a");
       expect(image).toBeInstanceOf(Uint8Array);
       expect(image).toEqual(withImage.binaries.image);
@@ -32,7 +32,7 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
 
     test("putCard stores record, original and binaries; Uint8Array survives", async () => {
       const store = await make();
-      const card = storedCard("a", { image: true, assets: { "embeded://assets/icon/images/a/b.png": new Uint8Array([9, 8, 7]), "__asset:x": new Uint8Array([0, 255]) } });
+      const card = storedCard("a", { image: true, assets: new Map(Object.entries({ "embeded://assets/icon/images/a/b.png": new Uint8Array([9, 8, 7]), "__asset:x": new Uint8Array([0, 255]) })) });
       await store.putCard(card);
       expect(await store.getRecord("a")).toEqual(card.record);
       const original = await store.getOriginal("a");
@@ -80,20 +80,20 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       const store = await make();
       const card = storedCard("a", { image: true });
       // A function can't be cloned: the write fails part way through the card.
-      (card.binaries.assets as Record<string, unknown>)["__asset:bad"] = () => 1;
+      (card.binaries.assets as Map<string, unknown>).set("__asset:bad", () => 1);
       await expect(store.putCard(card)).rejects.toThrow();
       expect(await store.getRecord("a")).toBeUndefined();
       expect(await store.getOriginal("a")).toBeUndefined();
-      expect(await store.getBinaries("a")).toEqual({ assets: {} });
+      expect(await store.getBinaries("a")).toEqual({ assets: new Map() });
       expect(await store.listSummaries()).toEqual([]);
     });
 
     test("a failing putCard over an existing id leaves the old card intact", async () => {
       const store = await make();
-      const old = storedCard("a", { image: true, assets: { "__asset:old": new Uint8Array([1]) } });
+      const old = storedCard("a", { image: true, assets: new Map(Object.entries({ "__asset:old": new Uint8Array([1]) })) });
       await store.putCard(old);
-      const next = storedCard("a", { name: "New", sha256: "new-sha", assets: { "__asset:new": new Uint8Array([2]) } });
-      (next.binaries.assets as Record<string, unknown>)["__asset:bad"] = () => 1;
+      const next = storedCard("a", { name: "New", sha256: "new-sha", assets: new Map(Object.entries({ "__asset:new": new Uint8Array([2]) })) });
+      (next.binaries.assets as Map<string, unknown>).set("__asset:bad", () => 1);
       await expect(store.putCard(next)).rejects.toThrow();
       expect(await store.getRecord("a")).toEqual(old.record);
       expect(await store.getOriginal("a")).toEqual(old.original);
@@ -102,9 +102,9 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
 
     test("putCard over an existing id replaces its binaries", async () => {
       const store = await make();
-      await store.putCard(storedCard("a", { image: true, assets: { "__asset:old": new Uint8Array([1]) } }));
-      await store.putCard(storedCard("a", { assets: { "__asset:new": new Uint8Array([2]) } }));
-      expect(await store.getBinaries("a")).toEqual({ assets: { "__asset:new": new Uint8Array([2]) } });
+      await store.putCard(storedCard("a", { image: true, assets: new Map(Object.entries({ "__asset:old": new Uint8Array([1]) })) }));
+      await store.putCard(storedCard("a", { assets: new Map(Object.entries({ "__asset:new": new Uint8Array([2]) })) }));
+      expect(await store.getBinaries("a")).toEqual({ assets: new Map(Object.entries({ "__asset:new": new Uint8Array([2]) })) });
     });
 
     test("putCard without an original stores none, and drops the original of a card it replaces", async () => {
@@ -134,29 +134,29 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
 
     test("replaceCard replaces record and binaries and leaves the original untouched", async () => {
       const store = await make();
-      const card = storedCard("a", { image: true, assets: { "__asset:x": new Uint8Array([5]) } });
+      const card = storedCard("a", { image: true, assets: new Map(Object.entries({ "__asset:x": new Uint8Array([5]) })) });
       await store.putCard(card);
       const record: CardRecord = { ...card.record, card: { spec: "chara_card_v4", spec_version: "4.0", data: { name: "Fresh" } } };
-      await store.replaceCard(record, { assets: { "embeded://assets/other/images/y.png": new Uint8Array([6]) } });
+      await store.replaceCard(record, { assets: new Map(Object.entries({ "embeded://assets/other/images/y.png": new Uint8Array([6]) })) });
       expect(await store.getRecord("a")).toEqual(record);
-      expect(await store.getBinaries("a")).toEqual({ assets: { "embeded://assets/other/images/y.png": new Uint8Array([6]) } });
+      expect(await store.getBinaries("a")).toEqual({ assets: new Map(Object.entries({ "embeded://assets/other/images/y.png": new Uint8Array([6]) })) });
       expect(await store.getOriginal("a")).toEqual(card.original);
     });
 
     test("putBinary writes or deletes one binary and touches nothing else", async () => {
       const store = await make();
-      const card = storedCard("a", { image: true, assets: { "embeded://assets/other/images/x.png": new Uint8Array([5]) } });
+      const card = storedCard("a", { image: true, assets: new Map(Object.entries({ "embeded://assets/other/images/x.png": new Uint8Array([5]) })) });
       await store.putCard(card);
       await store.putBinary("a", "embeded://assets/icon/images/y.png", new Uint8Array([7]));
       await store.putBinary("a", "image", new Uint8Array([8]));
       expect(await store.getBinaries("a")).toEqual({
         image: new Uint8Array([8]),
-        assets: { "embeded://assets/other/images/x.png": new Uint8Array([5]), "embeded://assets/icon/images/y.png": new Uint8Array([7]) },
+        assets: new Map(Object.entries({ "embeded://assets/other/images/x.png": new Uint8Array([5]), "embeded://assets/icon/images/y.png": new Uint8Array([7]) })),
       });
       expect(await store.getImage("a")).toEqual(new Uint8Array([8]));
       await store.putBinary("a", "embeded://assets/other/images/x.png", undefined);
       await store.putBinary("a", "image", undefined);
-      expect(await store.getBinaries("a")).toEqual({ assets: { "embeded://assets/icon/images/y.png": new Uint8Array([7]) } });
+      expect(await store.getBinaries("a")).toEqual({ assets: new Map(Object.entries({ "embeded://assets/icon/images/y.png": new Uint8Array([7]) })) });
       expect(await store.getRecord("a")).toEqual(card.record);
       expect(await store.getOriginal("a")).toEqual(card.original);
     });
@@ -167,7 +167,7 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       const bytes = new Uint8Array([1]);
       await store.putBinary("a", "embeded://assets/other/other/z.bin", bytes);
       bytes[0] = 9;
-      expect((await store.getBinaries("a")).assets["embeded://assets/other/other/z.bin"]).toEqual(new Uint8Array([1]));
+      expect((await store.getBinaries("a")).assets.get("embeded://assets/other/other/z.bin")).toEqual(new Uint8Array([1]));
     });
 
     test("remove deletes everything of those ids only", async () => {
@@ -177,7 +177,7 @@ export function storeContract(name: string, make: () => Promise<Store>): void {
       await store.remove(["a", "missing"]);
       expect(await store.getRecord("a")).toBeUndefined();
       expect(await store.getOriginal("a")).toBeUndefined();
-      expect(await store.getBinaries("a")).toEqual({ assets: {} });
+      expect(await store.getBinaries("a")).toEqual({ assets: new Map() });
       expect(await store.findBySha256("aaa")).toBeUndefined();
       expect((await store.listSummaries()).map((s) => s.id)).toEqual(["b"]);
       expect((await store.getBinaries("b")).image).toBeInstanceOf(Uint8Array);

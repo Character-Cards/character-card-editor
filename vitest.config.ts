@@ -15,7 +15,12 @@ export default defineConfig({
       {
         extends: false,
         resolve: { alias: { "@ccedit/core": core, "character-card-specs": referenceCore } },
-        test: { name: "node", environment: "node", include: ["packages/core/test/**/*.test.ts", "packages/cli/test/**/*.test.ts"] },
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["packages/core/test/**/*.test.ts", "packages/cli/test/**/*.test.ts"],
+          setupFiles: ["./tools/vitest-name-map.ts"],
+        },
       },
       {
         extends: false,
@@ -24,7 +29,7 @@ export default defineConfig({
           name: "workspace",
           environment: "node",
           include: ["packages/workspace/test/**/*.test.ts"],
-          setupFiles: ["./packages/workspace/test/setup.ts"],
+          setupFiles: ["./tools/vitest-name-map.ts", "./packages/workspace/test/setup.ts"],
         },
       },
       {
@@ -35,7 +40,7 @@ export default defineConfig({
           name: "web",
           environment: "jsdom",
           include: ["apps/web/test/**/*.test.{ts,tsx}"],
-          setupFiles: ["./apps/web/test/setup.ts"],
+          setupFiles: ["./tools/vitest-name-map.ts", "./apps/web/test/setup.ts"],
         },
       },
     ],

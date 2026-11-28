@@ -14,7 +14,7 @@ const dec = (b: Uint8Array) => new TextDecoder().decode(b);
 describe("json", () => {
   test("format and inlined assets", () => {
     const doc = card([{ type: "emotion", uri: "embeded://assets/emotion/images/a.png", name: "a", ext: "png" }, { type: "emotion", uri: "embeded://gone.png", name: "b", ext: "png" }]);
-    const w = writeV4(doc, { assets: { "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2]) } }, "json");
+    const w = writeV4(doc, { assets: new Map(Object.entries({ "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2]) })) }, "json");
     const text = dec(w.bytes);
     expect(text.endsWith("}\n")).toBe(true);
     const out = JSON.parse(text) as JsonObject;
@@ -26,14 +26,14 @@ describe("json", () => {
   test("provenance without mutating", () => {
     const doc = card();
     const before = clone(doc);
-    const w = writeV4(doc, { assets: {} }, "json", { provenance: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
+    const w = writeV4(doc, { assets: new Map() }, "json", { provenance: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
     expect(((JSON.parse(dec(w.bytes)).data as JsonObject).extensions as JsonObject).ccedit).toEqual({ source: { sha256: "ab", fileName: "x.png", form: "v3", converter: "0.1.0" } });
     expect(doc).toEqual(before);
   });
   test("an authored document's provenance records its origin and no source file", () => {
     expect(authoredProvenance("new", "v4")).toEqual({ origin: "new", form: "v4", converter: CORE_VERSION });
     expect(authoredProvenance("extracted", "lorebook-v4")).toEqual({ origin: "extracted", form: "lorebook-v4", converter: CORE_VERSION });
-    const w = writeV4(card(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") });
+    const w = writeV4(card(), { assets: new Map() }, "json", { provenance: authoredProvenance("new", "v4") });
     const source = (((JSON.parse(dec(w.bytes)).data as JsonObject).extensions as JsonObject).ccedit as JsonObject).source as JsonObject;
     expect(source).toEqual({ origin: "new", form: "v4", converter: CORE_VERSION });
     expect(Object.hasOwn(source, "fileName")).toBe(false);
@@ -50,7 +50,7 @@ describe("json", () => {
 describe("png", () => {
   test("one ccv4 chunk, other chunks untouched", () => {
     const image = makePng();
-    const w = writeV4(card(), { image, assets: {} }, "png");
+    const w = writeV4(card(), { image, assets: new Map() }, "png");
     const chunks = readChunks(w.bytes);
     expect(chunks.map((c) => c.type)).toEqual(["IHDR", "IDAT", "tEXt", "IEND"]);
     const t = readText(chunks[2]!)!;
@@ -61,20 +61,20 @@ describe("png", () => {
   test("main icon as image", () => {
     const icon = makePng();
     const doc = card([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
-    const w = writeV4(doc, { assets: { "embeded://assets/icon/images/main.png": icon } }, "png");
+    const w = writeV4(doc, { assets: new Map(Object.entries({ "embeded://assets/icon/images/main.png": icon })) }, "png");
     const t = readText(readChunks(w.bytes).find((c) => c.type === "tEXt")!)!;
     const assets = (JSON.parse(dec(Uint8Array.fromBase64(t.text))).data as JsonObject).assets as JsonObject[];
     expect(assets[0]!.uri).toBe("ccdefault:");
   });
   test("no image", () => {
-    expect(() => writeV4(card(), { assets: {} }, "png")).toThrow(WriteError);
+    expect(() => writeV4(card(), { assets: new Map() }, "png")).toThrow(WriteError);
   });
 });
 
 describe("charx", () => {
   test("card_v4.json, files, default icon", () => {
     const doc = card([{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
-    const w = writeV4(doc, { image: makePng(), assets: { "embeded://assets/other/images/x.png": new Uint8Array([7]) } }, "charx");
+    const w = writeV4(doc, { image: makePng(), assets: new Map(Object.entries({ "embeded://assets/other/images/x.png": new Uint8Array([7]) })) }, "charx");
     const files = unzipSync(w.bytes);
     expect(Object.keys(files).sort()).toEqual(["assets/icon/images/main.png", "assets/other/images/x.png", "card_v4.json"]);
     const out = JSON.parse(dec(files["card_v4.json"]!)) as JsonObject;
@@ -82,13 +82,13 @@ describe("charx", () => {
   });
   test("missing files and a default icon without a picture are losses", () => {
     const doc = card([{ type: "x", uri: "embeded://gone.png", name: "g", ext: "png" }, { type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
-    const w = writeV4(doc, { assets: {} }, "charx");
+    const w = writeV4(doc, { assets: new Map() }, "charx");
     expect(w.changes.map((c) => [c.kind, c.path])).toEqual([["loss", "/data/assets/0/uri"], ["loss", "/data/assets/1/uri"]]);
   });
   test("change paths index the raw assets array", () => {
     const doc = card([]);
     (doc.data as JsonObject).assets = [null, { type: "x", uri: "embeded://gone.png", name: "g", ext: "png" }];
-    expect(writeV4(doc, { assets: {} }, "json").changes[0]!.path).toBe("/data/assets/1/uri");
+    expect(writeV4(doc, { assets: new Map() }, "json").changes[0]!.path).toBe("/data/assets/1/uri");
   });
   test.each(["embeded:///etc/passwd", "embeded://../evil.png", "embeded://a/../../b.png", "embeded://a//b.png", "embeded://./a.png", "embeded://a\\b.png", "embeded://", "embeded://card.json", "embeded://CARD_V4.json"])(
     "refuses unsafe path %s",
@@ -96,7 +96,7 @@ describe("charx", () => {
       const doc = card([{ type: "x", uri, name: "x", ext: "png" }]);
       let error: unknown;
       try {
-        writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx");
+        writeV4(doc, { assets: new Map(Object.entries({ [uri]: new Uint8Array([1]) })) }, "charx");
       } catch (e) {
         error = e;
       }
@@ -108,10 +108,10 @@ describe("charx", () => {
 
 test("lorebooks are JSON only", () => {
   const { doc } = liftJson({ entries: [] });
-  expect(() => writeV4(doc, { assets: {} }, "png")).toThrow(/JSON/);
+  expect(() => writeV4(doc, { assets: new Map() }, "png")).toThrow(/JSON/);
   let error: unknown;
   try {
-    writeV4(doc, { assets: {} }, "charx");
+    writeV4(doc, { assets: new Map() }, "charx");
   } catch (e) {
     error = e;
   }
@@ -124,11 +124,11 @@ describe("binaries the format can't carry are losses", () => {
   // A CHARX's extra files (RisuAI module, x_meta), a legacy chunk nothing refers to, and the source picture.
   const binaries = () => ({
     image: makePng(),
-    assets: {
+    assets: new Map(Object.entries({
       "embeded://module.risum": new Uint8Array([1]),
       "embeded://x_meta/a.json": new Uint8Array([2]),
       "__asset:orphan.png": new Uint8Array([3]),
-    },
+    })),
   });
   test("json carries no files and no picture", () => {
     expect(lost(writeV4(card(), binaries(), "json"))).toEqual([
@@ -141,7 +141,7 @@ describe("binaries the format can't carry are losses", () => {
   });
   test("png made from the main icon carries that icon", () => {
     const doc = card([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
-    expect(lost(writeV4(doc, { assets: { "embeded://assets/icon/images/main.png": makePng(), "__asset:x": new Uint8Array([1]) } }, "png"))).toEqual([["loss", "__asset:x"]]);
+    expect(lost(writeV4(doc, { assets: new Map(Object.entries({ "embeded://assets/icon/images/main.png": makePng(), "__asset:x": new Uint8Array([1]) })) }, "png"))).toEqual([["loss", "__asset:x"]]);
   });
   test("charx carries every embedded file and the picture as the default icon, not legacy chunks", () => {
     const doc = card([{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }]);
@@ -153,7 +153,7 @@ describe("binaries the format can't carry are losses", () => {
     const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
     expect((doc.data as JsonObject).assets).toBeUndefined();
     const image = makePng();
-    const w = writeV4(doc, { image, assets: {} }, "charx");
+    const w = writeV4(doc, { image, assets: new Map() }, "charx");
     expect(lost(w)).toEqual([]);
     const files = unzipSync(w.bytes);
     expect(files["assets/icon/images/main.png"]).toEqual(image);
@@ -166,13 +166,13 @@ describe("binaries the format can't carry are losses", () => {
   });
   test("the V3.1 companion of such a CHARX names the icon too", () => {
     const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
-    const w = writeCard(doc, { image: makePng(), assets: {} }, "charx", { target: "v4+v31" });
+    const w = writeCard(doc, { image: makePng(), assets: new Map() }, "charx", { target: "v4+v31" });
     const v3 = JSON.parse(dec(unzipSync(w.bytes)["card.json"]!)) as JsonObject;
     expect((v3.data as JsonObject).assets).toEqual([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
   });
   test("a card with no assets list and no picture writes no icon", () => {
     const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "2471" } }).doc;
-    const w = writeV4(doc, { assets: {} }, "charx");
+    const w = writeV4(doc, { assets: new Map() }, "charx");
     expect(Object.keys(unzipSync(w.bytes))).toEqual(["card_v4.json"]);
     expect(w.changes).toEqual([]);
   });
@@ -182,6 +182,6 @@ describe("binaries the format can't carry are losses", () => {
     expect(lost(writeV4(doc, binaries(), "charx"))).toEqual([["loss", "image"], ["loss", "__asset:orphan.png"]]);
   });
   test("nothing extra, nothing recorded", () => {
-    expect(lost(writeV4(card(), { image: makePng(), assets: {} }, "png"))).toEqual([]);
+    expect(lost(writeV4(card(), { image: makePng(), assets: new Map() }, "png"))).toEqual([]);
   });
 });

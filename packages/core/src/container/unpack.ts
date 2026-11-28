@@ -169,7 +169,7 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
   const read = readCardChunks(bytes);
   const { chunks, trailing, badEndCrc } = read;
   const found = new Map<string, string>();
-  const assets: Record<string, Uint8Array> = {};
+  const assets = new NameMap<Uint8Array>();
   /** The chunks read as a card or an asset, left out of the picture. */
   const taken: PlacedChunk[] = [];
   const notes: UnpackNote[] = [];
@@ -212,13 +212,13 @@ function unpackPng(bytes: Uint8Array, maxText: number = MAX_PNG_TEXT): Unpacked 
         notes.push({ kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} is damaged (not base64) and was left out.` });
         continue;
       }
-      const had = assets[key];
+      const had = assets.get(key);
       if (had) {
         notes.push(sameBytes(had, data)
           ? { kind: "info", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} appears more than once with the same file; one copy is kept.` }
           : { kind: "loss", message: `The legacy asset chunk ${JSON.stringify(t.keyword)} appears more than once with different files; the later one replaced the earlier, which was left out.` });
       }
-      assets[key] = data;
+      assets.set(key, data);
       const assetPath = key.slice("__asset:".length);
       const pathKey = assetPathKey(assetPath);
       const why = unsafeAssetPath(assetPath) ?? (pathKeys.has(pathKey) && pathKeys.get(pathKey) !== assetPath ? "is the same file as an earlier asset up to case and form" : null);
@@ -327,16 +327,16 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
     if (others.length) {
       notes.push({ kind: "loss", message: `The module CHARX also holds ${others.join(", ")}; a lorebook has no place for files, so ${others.length === 1 ? "it was" : "they were"} left out.` });
     }
-    return { container: "charx", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes };
+    return { container: "charx", payloads: [payload], chosen: payload, binaries: { assets: new NameMap<Uint8Array>() }, notes };
   }
   if (!payloads.length) throw new ReadError("no-card", "The CHARX archive has no card_v4.json or card.json.");
   if (member !== undefined) notes.push({ kind: "info", message: "This card carries a RisuAI module; import the .risum on its own to edit its lorebook." });
-  const assets: Record<string, Uint8Array> = {};
+  const assets = new NameMap<Uint8Array>();
   const pathKeys = new NameSet();
   const checked: { path: string; noted: boolean }[] = [];
   for (const [path, data] of members) {
     if (path === "card_v4.json" || path === "card.json" || path.endsWith("/")) continue;
-    assets[`embeded://${path}`] = data;
+    assets.set(`embeded://${path}`, data);
     const key = assetPathKey(path);
     const why = unsafeAssetPath(path) ?? (pathKeys.has(key) ? "is the same file as an earlier asset up to case and form" : null);
     if (why !== null) notes.push(unsafeNote(path, why));
@@ -361,7 +361,7 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions | null = {}): U
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
   if (bytes[0] === 111) {
     const payload: Payload = { location: { kind: "risum" }, json: readRisum(bytes) };
-    return { container: "risum", payloads: [payload], chosen: payload, binaries: { assets: {} }, notes: [] };
+    return { container: "risum", payloads: [payload], chosen: payload, binaries: { assets: new NameMap<Uint8Array>() }, notes: [] };
   }
   let read: { json: unknown; replaced?: true };
   try {
@@ -372,7 +372,7 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions | null = {}): U
   }
   const payload: Payload = { location: { kind: "json-file" }, ...read };
   const notes: UnpackNote[] = [];
-  return { container: "json", payloads: [payload], chosen: chosenWithNote([payload], notes), binaries: { assets: {} }, notes };
+  return { container: "json", payloads: [payload], chosen: chosenWithNote([payload], notes), binaries: { assets: new NameMap<Uint8Array>() }, notes };
 }
 
 /** One item of a file (phase 7 §2.4): a character's or book's id and name inside a file that holds several. */

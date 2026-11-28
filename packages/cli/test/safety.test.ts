@@ -95,7 +95,7 @@ describe("--force replaces only earlier ccedit outputs", () => {
     const w = await workspace();
     const g = await guardInputs([w.files.plain]);
     const out = join(w.root, "plain.v4.json");
-    await writeFile(out, writeV4(blankCard(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
+    await writeFile(out, writeV4(blankCard(), { assets: new Map() }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
     const keep = await readFile(out);
     expect(await isEarlierOutput(out, "card")).toBe(false);
     expect(await isEarlierOutput(out, "card", "plain.json")).toBe(false);

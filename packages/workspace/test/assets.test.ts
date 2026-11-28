@@ -36,10 +36,10 @@ describe("addAsset", () => {
     await ws.addAsset("id-1", { name: "smile.png", bytes: bytes(1, 2), type: "emotion" });
     const uri = "embeded://assets/emotion/images/smile.png";
     expect(await at(ws, "id-1", "/data/assets")).toEqual([ICON, { type: "emotion", uri, name: "smile", ext: "png" }]);
-    expect((await store.getBinaries("id-1")).assets[uri]).toEqual(bytes(1, 2));
+    expect((await store.getBinaries("id-1")).assets.get(uri)).toEqual(bytes(1, 2));
     await ws.undo("id-1");
     expect(await at(ws, "id-1", "/data/assets")).toEqual([ICON]);
-    expect((await store.getBinaries("id-1")).assets[uri]).toEqual(bytes(1, 2));
+    expect((await store.getBinaries("id-1")).assets.get(uri)).toEqual(bytes(1, 2));
     await ws.redo("id-1");
     expect(await at(ws, "id-1", "/data/assets/1/uri")).toBe(uri);
   });
@@ -109,7 +109,7 @@ describe("removeAsset and exports", () => {
     expect(await charxNames(ws, "id-1")).toContain("assets/emotion/images/smile.png");
     await ws.removeAsset("id-1", 1);
     expect(await at(ws, "id-1", "/data/assets")).toEqual([ICON]);
-    expect((await store.getBinaries("id-1")).assets[uri]).toEqual(bytes(1));
+    expect((await store.getBinaries("id-1")).assets.get(uri)).toEqual(bytes(1));
     expect(await charxNames(ws, "id-1")).not.toContain("assets/emotion/images/smile.png");
     const preview = (await ws.previewExport("id-1", { format: "charx", target: "v4" })).filter((c) => c.step === "write.released");
     expect(preview.map((c) => [c.step, c.kind, c.path])).toEqual([["write.released", "loss", uri]]);
@@ -148,7 +148,7 @@ describe("replaceAssetFile", () => {
     const second = "embeded://assets/emotion/images/smile-2.png";
     expect(await at(ws, "id-1", "/data/assets/1/uri")).toBe(second);
     const all = (await store.getBinaries("id-1")).assets;
-    expect([all[first], all[second]]).toEqual([bytes(1), bytes(2)]);
+    expect([all.get(first), all.get(second)]).toEqual([bytes(1), bytes(2)]);
     expect(released(await ws.previewExport("id-1", { format: "json", target: "v4" }))).toEqual([first]);
     await ws.undo("id-1");
     expect(await at(ws, "id-1", "/data/assets/1/uri")).toBe(first);
@@ -213,10 +213,10 @@ describe("fix round 1", () => {
     const uris = ((await at(ws, "id-1", "/data/assets")) as JsonObject[]).map((a) => a.uri);
     expect(new Set(uris).size).toBe(3);
     const files = (await store.getBinaries("id-1")).assets;
-    expect(uris.slice(1).map((u) => files[u as string]![0]).sort()).toEqual([1, 2]);
+    expect(uris.slice(1).map((u) => files.get(u as string)![0]).sort()).toEqual([1, 2]);
     await ws.undo("id-1");
     await ws.undo("id-1");
-    expect(Object.values((await store.getBinaries("id-1")).assets).map((b) => b[0]).sort()).toEqual([1, 2]);
+    expect([...(await store.getBinaries("id-1")).assets.values()].map((b) => b[0]).sort()).toEqual([1, 2]);
   });
 
   test("a crash after the binary write leaves an orphan the export lets go of", async () => {
@@ -236,7 +236,7 @@ describe("fix round 1", () => {
     ws.pauseWrites();
     await expect(ws.addAsset("id-1", { name: "a.png", bytes: bytes(1), type: "icon" })).rejects.toThrow(/Writes are paused/);
     await expect(ws.replaceAssetFile("id-2", 0, makePng())).rejects.toThrow(/Writes are paused/);
-    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect([...(await store.getBinaries("id-1")).assets.keys()]).toEqual([]);
     expect(await at(ws, "id-1", "/data/assets")).toEqual([ICON]);
   });
 

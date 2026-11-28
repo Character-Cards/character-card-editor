@@ -37,7 +37,7 @@ const filePath = (key: string): string =>
 function hashes(binaries: Binaries): Map<string, string> {
   const files = new Map<string, string>();
   if (binaries.image) files.set("picture.png", sha256(binaries.image));
-  for (const [key, bytes] of Object.entries(binaries.assets)) files.set(filePath(key), sha256(bytes));
+  for (const [key, bytes] of binaries.assets) files.set(filePath(key), sha256(bytes));
   return files;
 }
 

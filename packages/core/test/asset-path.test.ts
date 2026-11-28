@@ -7,6 +7,7 @@ import { writeV4 } from "../src/write/write.ts";
 import { WriteError } from "../src/errors.ts";
 import { runInNewContext } from "node:vm";
 import { bytesView, isBytes } from "../src/asset-path.ts";
+import type { Binaries } from "../src/model.ts";
 
 const CASES = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/spec/write/charx-paths.json", import.meta.url)), "utf8")) as { path: string; refused: boolean }[];
 
@@ -33,20 +34,20 @@ function card(uris: string[]) {
 describe("every writer refuses an unsafe asset", () => {
   for (const format of ["json", "png", "charx"] as const) {
     test(`${format}: an unsafe path`, () => {
-      expect(() => writeV4(card(["embeded://../x.png"]), { assets: {} }, format)).toThrow(WriteError);
+      expect(() => writeV4(card(["embeded://../x.png"]), { assets: new Map() }, format)).toThrow(WriteError);
     });
     test(`${format}: embeded: with a %`, () => {
-      expect(() => writeV4(card(["embeded://a%2fb.png"]), { assets: {} }, format)).toThrow(/a%2fb/);
+      expect(() => writeV4(card(["embeded://a%2fb.png"]), { assets: new Map() }, format)).toThrow(/a%2fb/);
     });
     test(`${format}: embeded in capitals, no //`, () => {
-      expect(() => writeV4(card(["EMBEDED:/x.png"]), { assets: {} }, format)).toThrow(WriteError);
+      expect(() => writeV4(card(["EMBEDED:/x.png"]), { assets: new Map() }, format)).toThrow(WriteError);
     });
   }
   test("charx: paths equal after NFC and A-Z folding", () => {
     const a = "embeded://a.png", b = "embeded://A.png";
-    expect(() => writeV4(card([a, b]), { assets: { [a]: new Uint8Array([1]), [b]: new Uint8Array([2]) } }, "charx")).toThrow(WriteError);
+    expect(() => writeV4(card([a, b]), { assets: new Map(Object.entries({ [a]: new Uint8Array([1]), [b]: new Uint8Array([2]) })) }, "charx")).toThrow(WriteError);
     const c = "embeded://é.png", d = "embeded://é.png";
-    expect(() => writeV4(card([c, d]), { assets: { [c]: new Uint8Array([1]), [d]: new Uint8Array([2]) } }, "charx")).toThrow(WriteError);
+    expect(() => writeV4(card([c, d]), { assets: new Map(Object.entries({ [c]: new Uint8Array([1]), [d]: new Uint8Array([2]) })) }, "charx")).toThrow(WriteError);
   });
 });
 
@@ -120,7 +121,7 @@ describe("the first problem is the reference's (checkedAssets)", () => {
   const bytes = new Uint8Array([1]);
   const firstOf = (uris: string[]) => {
     const doc = card(uris);
-    const e = catchError(() => writeV4(doc, { assets: Object.fromEntries(uris.map((u) => [u, bytes])) }, "charx")) as WriteError;
+    const e = catchError(() => writeV4(doc, { assets: new Map(uris.map((u) => [u, bytes])) }, "charx")) as WriteError;
     const r = catchError(() => ref.checkedAssets(uris.map((u) => ({ path: u.slice("embeded://".length), bytes })), ["card_v4.json", "card.json"])) as Error;
     return { e, r };
   };
@@ -145,23 +146,23 @@ describe("the first problem is the reference's (checkedAssets)", () => {
     const uri = "embeded://a.png";
     const bytes = new Uint8Array([1]);
     let n = 0;
-    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Record<string, Uint8Array>;
+    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Binaries["assets"]; // the old object form (assetEntries)
     const written = writeV4(card([uri]), { assets }, "charx");
-    expect(unpack(written.bytes).binaries.assets[uri]).toEqual(bytes);
+    expect(unpack(written.bytes).binaries.assets.get(uri)).toEqual(bytes);
     expect(written.changes.filter((c) => c.kind === "loss")).toEqual([]);
   });
   test("the same getter, written as JSON with two assets at one URI, loses neither file", () => {
     const uri = "embeded://a.png";
     const bytes = new Uint8Array([1]);
     let n = 0;
-    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Record<string, Uint8Array>;
+    const assets = { get [uri]() { return n++ === 0 ? bytes : undefined; } } as unknown as Binaries["assets"]; // the old object form (assetEntries)
     const written = writeV4(card([uri, uri]), { assets }, "json");
     expect(written.changes.filter((c) => c.kind === "loss")).toEqual([]);
   });
   test("an asset whose bytes are no typed array, DataView or ArrayBuffer is refused: an asset is {path, bytes}", () => {
     const uri = "embeded://a.png";
     for (const bad of [undefined, "abc", [1, 2], null, { length: 1 }, { [Symbol.toStringTag]: "ArrayBuffer" }]) {
-      const assets = { [uri]: bad } as unknown as Record<string, Uint8Array>;
+      const assets = new Map([[uri, bad]]) as unknown as Binaries["assets"];
       const thrown = catchError(() => writeV4(card([uri]), { assets }, "charx"));
       expect(thrown).toBeInstanceOf(WriteError);
       expect((thrown as Error).message).toContain("an asset is {path, bytes}");
@@ -173,7 +174,7 @@ describe("the first problem is the reference's (checkedAssets)", () => {
     const spoof = new DataView(new Uint8Array([5]).buffer);
     Object.defineProperty(spoof, Symbol.toStringTag, { value: "Uint8Array" });
     for (const view of [spoof, new DataView(new Uint8Array([5]).buffer), new Float32Array(1)]) {
-      const assets = { [uri]: view } as unknown as Record<string, Uint8Array>;
+      const assets = new Map([[uri, view]]) as unknown as Binaries["assets"];
       for (const format of ["json", "charx"] as const) expect(catchError(() => writeV4(card([uri]), { assets }, format))).toBeUndefined();
       expect(catchError(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeUndefined();
       expect(isBytes(view)).toBe(false);
@@ -211,7 +212,7 @@ describe("writers and readers apply the clash and the new key", () => {
   const bytes = new Uint8Array([1]);
   const withAssets = (uris: string[]) => {
     const c = card(uris);
-    return { doc: c, binaries: { assets: Object.fromEntries(uris.map((u) => [u, bytes])) } };
+    return { doc: c, binaries: { assets: new Map(uris.map((u) => [u, bytes])) } };
   };
   test.each([["embeded://a", "embeded://a/b.png"], ["embeded://a/b.png", "embeded://a"], ["embeded://card.json/x.png"]])("CHARX write refuses %j", (...uris) => {
     const { doc, binaries } = withAssets(uris);
@@ -240,7 +241,7 @@ describe("writers and readers apply the clash and the new key", () => {
     const notes = u.notes.map((n) => n.message);
     expect(notes.some((m) => m.includes('"a/b.png"'))).toBe(true);
     expect(notes.some((m) => m.includes('"card.json/x.png"'))).toBe(true);
-    expect(Object.keys(u.binaries.assets)).toHaveLength(3);
+    expect([...u.binaries.assets.keys()]).toHaveLength(3);
   });
 });
 
@@ -258,7 +259,7 @@ describe("8.3 names of the card files and # in an embeded:// path", () => {
   });
   test("every writer refuses them, and the folder writer", () => {
     for (const uri of ["embeded://a#b.png", "embeded://CARD~1.JSO"]) {
-      const assets = { [uri]: new Uint8Array([1]) };
+      const assets = new Map([[uri, new Uint8Array([1])]]);
       for (const format of ["json", "png", "charx"] as const) {
         const e = catchError(() => writeV4(card([uri]), { assets, image: makePng() }, format));
         expect(e, `${format} ${uri}`).toBeInstanceOf(WriteError);
@@ -275,7 +276,7 @@ describe("8.3 names of the card files and # in an embeded:// path", () => {
     const j = new TextEncoder().encode(JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N" } }));
     const u = unpack(storedZip([["card.json", j], ["CARD~1.JSO", new Uint8Array([1])]]));
     expect(u.notes.some((n) => n.message.includes('"CARD~1.JSO"'))).toBe(true);
-    expect(Object.keys(u.binaries.assets)).toStrictEqual(["embeded://CARD~1.JSO"]);
+    expect([...u.binaries.assets.keys()]).toStrictEqual(["embeded://CARD~1.JSO"]);
   });
 });
 
@@ -310,7 +311,7 @@ describe("the path checks are index loops: a 400 KB adversarial path checks in u
     const deepPath = `${"a/".repeat(N / 2 - 4)}x.png`;
     const uri = `embeded://${deepPath}`;
     expect(timed(() => expect(unsafeEmbeddedUri(uri)).toBeNull())).toBeLessThan(100);
-    const assets = { [uri]: new Uint8Array([1]) };
+    const assets = new Map([[uri, new Uint8Array([1])]]);
     // JSON: a ZIP name holds at most 65,535 bytes.
     expect(timed(() => writeV4(card([uri]), { assets }, "json"))).toBeLessThan(1000);
     expect(timed(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeLessThan(1000);

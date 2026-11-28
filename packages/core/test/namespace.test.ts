@@ -22,9 +22,9 @@ describe("a source that already carries extensions.ccedit", () => {
     const { doc } = liftJson(v4({ extensions: { ccedit: { source: { fileName: "old.json" } } } }));
     expect(ext(doc.data as JsonObject).ccedit).toBeUndefined();
     const provenance = { sha256: "ab", fileName: "new.json", form: "v4" as const, converter: "0.1.0" };
-    const written = writeV4(doc, { assets: {} }, "json", { provenance });
+    const written = writeV4(doc, { assets: new Map() }, "json", { provenance });
     expect(ext(written.doc.data as JsonObject).ccedit).toEqual({ source: provenance });
-    expect(ext(writeV4(doc, { assets: {} }, "json").doc.data as JsonObject).ccedit).toBeUndefined();
+    expect(ext(writeV4(doc, { assets: new Map() }, "json").doc.data as JsonObject).ccedit).toBeUndefined();
   });
   test("a non-object ccedit is kept as a loss, not replaced silently", () => {
     const lifted = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "C", extensions: { ccedit: "mine", talkativeness: "lots" } } });

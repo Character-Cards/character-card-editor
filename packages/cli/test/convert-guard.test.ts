@@ -83,7 +83,7 @@ describe("--force and the skip rule need the provenance to name the input", () =
   test("--force never replaces a document made in the editor (provenance with an origin and no fileName)", async () => {
     const w = await workspace();
     const authored = join(w.inDir, "plain.v4.json");
-    await writeFile(authored, writeV4(blankCard(), { assets: {} }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
+    await writeFile(authored, writeV4(blankCard(), { assets: new Map() }, "json", { provenance: authoredProvenance("new", "v4") }).bytes);
     const keep = await readFile(authored, "utf8");
     const r = await cliKeeping([...all(w), authored], "upgrade", w.files.plain, "-o", w.inDir, "--force");
     expect(r.out).toMatch(/not an earlier ccedit output of plain\.json; not replaced/);

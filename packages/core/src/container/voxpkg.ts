@@ -102,7 +102,7 @@ export { setVoxtaContext, voxtaContext };
 
 interface Holder {
   extra: JsonObject;
-  binaries: Binaries;
+  binaries: { image?: Uint8Array; assets: NameMap<Uint8Array> };
   assets: Json[];
   uris: Uris;
 }
@@ -111,7 +111,7 @@ interface Holder {
  * made from. */
 function addAsset(holder: Holder, name: string, rel: string, data: Uint8Array): void {
   const uri = holder.uris.take(rel);
-  holder.binaries.assets[uri] = data;
+  holder.binaries.assets.set(uri, data);
   holder.assets.push({ type: "other", uri, name, ext: extOf(name) });
 }
 
@@ -184,7 +184,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
   const labelOf = (json: JsonObject, id: string) => (typeof json.Name === "string" && json.Name.trim() !== "" ? json.Name : id);
 
   for (const [i, c] of characters.entries()) {
-    const holder: Holder = { extra: {}, binaries: { assets: {} }, assets: [], uris: new Uris() };
+    const holder: Holder = { extra: {}, binaries: { assets: new NameMap<Uint8Array>() }, assets: [], uris: new Uris() };
     const prefix = c.path.slice(0, c.path.length - "character.json".length);
     const mine = paths.filter((p) => p !== c.path && p.startsWith(prefix) && !used.has(p));
     const thumbs = mine.filter((p) => THUMBNAIL.test(p.slice(prefix.length)));
@@ -198,7 +198,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
       } else {
         const ext = extOf(thumb);
         const uri = holder.uris.take(`thumbnail.${ext}`);
-        holder.binaries.assets[uri] = data;
+        holder.binaries.assets.set(uri, data);
         holder.assets.push({ type: "icon", uri, name: "main", ext });
       }
     }
@@ -228,7 +228,7 @@ export function voxtaItems(members: ReadonlyMap<string, Uint8Array>): VoxtaItem[
     out.push({ json: c.json, binaries: holder.binaries, item: { id, label: labelOf(c.json, id) }, path: c.path, holder });
   }
   for (const b of books) {
-    const holder: Holder = { extra: {}, binaries: { assets: {} }, assets: [], uris: new Uris() };
+    const holder: Holder = { extra: {}, binaries: { assets: new NameMap<Uint8Array>() }, assets: [], uris: new Uris() };
     if (pkg) holder.extra.package = pkg;
     if (!characters.length && out.length === 0) {
       holder.extra.scenarios = scenarios;

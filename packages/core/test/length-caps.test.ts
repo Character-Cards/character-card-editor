@@ -83,7 +83,7 @@ describe("the pointers to numbers that are not finite: at most 1,000,000 charact
     const doc = v4Card(many(over));
     expect(() => v4AsV3(doc, "card", { extras: false })).toThrow(WriteError);
     expect(() => v4AsV3(doc, "card", { extras: false })).toThrow(TOO_MANY_NON_FINITE);
-    expect(() => writeCard(doc, { assets: {} }, "json", { target: "v31" })).toThrow(WriteError);
+    expect(() => writeCard(doc, { assets: new Map() }, "json", { target: "v31" })).toThrow(WriteError);
     expect(exportV3(doc).error).toBe(REF_TOO_MANY_NON_FINITE);
     expect(timed(() => v4AsV3(doc, "card", { extras: false }))).toBeLessThan(1000);
 
@@ -110,9 +110,9 @@ describe("the pointers to numbers that are not finite: at most 1,000,000 charact
   test("the writers refuse either, with the reference's message", () => {
     for (const len of [under, over]) {
       const doc = v4Card(many(len));
-      expect(() => writeV4(doc, { assets: {} }, "json")).toThrow(NOT_FINITE_WRITE);
+      expect(() => writeV4(doc, { assets: new Map() }, "json")).toThrow(NOT_FINITE_WRITE);
       expect(() => refWriteJson(doc)).toThrow(NOT_FINITE_WRITE);
-      expect(timed(() => writeV4(doc, { assets: {} }, "json"))).toBeLessThan(1000);
+      expect(timed(() => writeV4(doc, { assets: new Map() }, "json"))).toBeLessThan(1000);
     }
   });
 });

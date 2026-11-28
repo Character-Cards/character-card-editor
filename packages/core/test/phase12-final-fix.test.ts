@@ -12,7 +12,7 @@ const icons = liftJson({ spec: "chara_card_v4", spec_version: "4.0", data: {
 } }).doc;
 
 test("1. the main-icon rename is an info change per rename", () => {
-  const written = writeCard(icons, { assets: {}, image: makePng() }, "png", { target: "v31" });
+  const written = writeCard(icons, { assets: new Map(), image: makePng() }, "png", { target: "v31" });
   const renames = written.changes.filter((c) => c.step === "down.assets" && c.kind === "info");
   expect(renames.map((c) => [c.path, c.before, c.after])).toStrictEqual([
     ["/data/assets/0/name", "portrait", "main"],
@@ -21,15 +21,15 @@ test("1. the main-icon rename is an info change per rename", () => {
 });
 
 test("2. specLosses reach the CardPlan and Written", () => {
-  const plan = planCard(icons, { assets: {}, image: makePng() }, "png", { target: "v31" });
+  const plan = planCard(icons, { assets: new Map(), image: makePng() }, "png", { target: "v31" });
   const expected = [
     { pointer: "/data/assets/0/name", kind: "changed", rule: expect.any(String) },
     { pointer: "/data/assets/1/variant_of", kind: "changed", rule: expect.any(String) },
   ];
   expect(plan.specLosses).toMatchObject(expected);
-  const written = writeCard(icons, { assets: {}, image: makePng() }, "png", { target: "v31" });
+  const written = writeCard(icons, { assets: new Map(), image: makePng() }, "png", { target: "v31" });
   expect(written.specLosses).toMatchObject(expected);
-  expect(writeCard(icons, { assets: {}, image: makePng() }, "png", { target: "v4" }).specLosses).toStrictEqual([]);
+  expect(writeCard(icons, { assets: new Map(), image: makePng() }, "png", { target: "v4" }).specLosses).toStrictEqual([]);
 });
 
 test("3. a compressed asset chunk stripped from the picture is a loss", () => {

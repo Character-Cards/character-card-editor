@@ -128,9 +128,9 @@ function cceditFile(c: ExportFileCase): () => Uint8Array {
   const input = c.input as JsonObject;
   if (e.kind === "png") {
     const image = e.picture === undefined ? makePng() : pictureWith(e.picture);
-    return () => writeCard(input, { image, assets: {} }, "png", { target: "v4+v31", extras: false }).bytes;
+    return () => writeCard(input, { image, assets: new Map() }, "png", { target: "v4+v31", extras: false }).bytes;
   }
-  const assets = Object.fromEntries((e.assets ?? []).map((path) => [`embeded://${path}`, assetBytes(path)]));
+  const assets = new Map((e.assets ?? []).map((path) => [`embeded://${path}`, assetBytes(path)]));
   return () => writeCard(input, { assets }, "charx", { target: "v4+v31", extras: false }).bytes;
 }
 

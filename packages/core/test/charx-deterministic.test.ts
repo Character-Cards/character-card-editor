@@ -22,10 +22,10 @@ const doc = liftJson({
 }).doc;
 const binaries = () => ({
   image: makePng(),
-  assets: {
+  assets: new Map(Object.entries({
     "embeded://assets/emotion/images/b.png": new Uint8Array([2, 2]),
     "embeded://assets/emotion/images/a.png": new Uint8Array([1]),
-  },
+  })),
 });
 
 interface Local { name: string; method: number; time: number; date: number; packed: number; size: number }
@@ -86,7 +86,7 @@ describe("deterministic CHARX", () => {
   test("an integer-like asset path keeps its place after the card file", () => {
     const d = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N",
       assets: [{ type: "x", uri: "embeded://z.png", name: "z", ext: "png" }, { type: "x", uri: "embeded://5", name: "five", ext: "png" }] } }).doc;
-    const bytes = writeV4(d, { assets: { "embeded://z.png": new Uint8Array([3]), "embeded://5": new Uint8Array([5]) } }, "charx").bytes;
+    const bytes = writeV4(d, { assets: new Map(Object.entries({ "embeded://z.png": new Uint8Array([3]), "embeded://5": new Uint8Array([5]) })) }, "charx").bytes;
     expect(locals(bytes)[0]!.name).toBe("card_v4.json");
   });
 
@@ -98,7 +98,7 @@ describe("deterministic CHARX", () => {
     expect(r.assets.map((a) => a.path)).toStrictEqual(["assets/emotion/images/b.png", "assets/emotion/images/a.png", "assets/icon/images/main.png"]);
     const own = unpack(w.bytes);
     expect(withoutOwn(own.chosen.json as JsonObject)).toStrictEqual(withoutOwn(w.doc));
-    expect(Object.keys(own.binaries.assets).sort()).toStrictEqual([
+    expect([...own.binaries.assets.keys()].sort()).toStrictEqual([
       "embeded://assets/emotion/images/a.png", "embeded://assets/emotion/images/b.png", "embeded://assets/icon/images/main.png",
     ]);
   });
@@ -106,8 +106,8 @@ describe("deterministic CHARX", () => {
   test("a non-ASCII path is written as UTF-8 and read back", () => {
     const d = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N",
       assets: [{ type: "x", uri: "embeded://assets/x/é.png", name: "e", ext: "png" }] } }).doc;
-    const bytes = writeV4(d, { assets: { "embeded://assets/x/é.png": new Uint8Array([9]) } }, "charx").bytes;
+    const bytes = writeV4(d, { assets: new Map(Object.entries({ "embeded://assets/x/é.png": new Uint8Array([9]) })) }, "charx").bytes;
     expect(read(bytes).assets.map((a) => a.path)).toStrictEqual(["assets/x/é.png"]);
-    expect(Object.keys(unpack(bytes).binaries.assets)).toStrictEqual(["embeded://assets/x/é.png"]);
+    expect([...unpack(bytes).binaries.assets.keys()]).toStrictEqual(["embeded://assets/x/é.png"]);
   });
 });

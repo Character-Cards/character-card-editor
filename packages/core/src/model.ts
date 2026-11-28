@@ -47,8 +47,13 @@ export interface UpgradeReport {
 export interface Binaries {
   /** The source PNG/APNG with every card and legacy asset chunk removed; image data untouched. */
   image?: Uint8Array;
-  /** Asset files by URI: `embeded://path` from CHARX, `__asset:path` from legacy PNG chunks. */
-  assets: Record<string, Uint8Array>;
+  /**
+   * Asset files by URI: `embeded://path` from CHARX, `__asset:path` from legacy PNG chunks, in the file's order. A map,
+   * not an object (phase 19): V8 hashes a property name longer than 16,383 characters by its length alone, so an
+   * object of many long names costs their number squared. The readers give a NameMap (name-map.ts), where a name costs
+   * its length; a caller may pass any map, and the writers read it once, in order.
+   */
+  assets: ReadonlyMap<string, Uint8Array>;
 }
 
 export type Severity = "error" | "warning" | "info";

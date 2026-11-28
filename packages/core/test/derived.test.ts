@@ -14,7 +14,7 @@ const cceditOf = (holder: JsonObject) => extOf(holder).ccedit as JsonObject | un
 const entriesOf = (doc: JsonObject) => (dataOf(doc).character_book as JsonObject).entries as JsonObject[];
 const down = (doc: JsonObject) => v4AsV3(doc, "card");
 const json = (bytes: Uint8Array): JsonObject => JSON.parse(new TextDecoder().decode(bytes)) as JsonObject;
-const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: {} }, "json", { target: "v31" }).bytes);
+const v31 = (doc: JsonObject) => json(writeCard(doc, { assets: new Map() }, "json", { target: "v31" }).bytes);
 
 const risuCard = () => v3({ extensions: { risuai: { defaultVariables: "a=1\nb=2", utilityBot: false } } });
 /** Two SillyTavern entries: the first placed at depth 2 as a user message, the second with a 40% chance and a delay. */

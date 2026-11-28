@@ -30,7 +30,7 @@ describe("reset", () => {
     const originalBefore = await store.getOriginal("id-1");
     await ws.edit("id-1", [{ op: "replace", path: NAME, value: "Kay" }], "Rename");
     await ws.accept("id-1", "tags-rating:/data/rating");
-    await store.replaceCard((await store.getRecord("id-1"))!, { assets: {} }); // binaries lost somehow
+    await store.replaceCard((await store.getRecord("id-1"))!, { assets: new Map() }); // binaries lost somehow
     await ws.reset("id-1");
     const fresh = liftFile(png, "kaylee.png");
     const r = (await ws.card("id-1"))!;

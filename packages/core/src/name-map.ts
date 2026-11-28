@@ -94,6 +94,18 @@ export class NameMap<V> implements ReadonlyMap<string, V> {
   }
 }
 
+/**
+ * The entries of a caller's `Binaries.assets`, read once in order. Typed as a map; a JavaScript caller that still
+ * passes an object of the old type (before phase 19) is read too, its own enumerable keys as `Object.entries` gives
+ * them. A key may be any value here: the caller checks it is a string.
+ */
+export function assetEntries(assets: ReadonlyMap<string, unknown> | Readonly<Record<string, unknown>>): [unknown, unknown][] {
+  if (typeof (assets as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
+    return [...(assets as Iterable<unknown>)].map((e) => Array.isArray(e) ? [e[0], e[1]] : [undefined, e]);
+  }
+  return Object.entries(assets);
+}
+
 /** A `Map` keyed on any value, as a `Map` keys it (SameValueZero), where a string goes through a NameMap: for a key
  * read from a file that may be a string or something else (an asset's `name`). It does not iterate. */
 export class ValueMap<V> {

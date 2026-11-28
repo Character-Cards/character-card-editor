@@ -10,7 +10,7 @@ describe("reading keeps an unsafe asset and notes it", () => {
   const json = new TextEncoder().encode(JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N" } }));
   test("a CHARX member", () => {
     const u = unpack(zipSync({ "card.json": json, "a/..b.png": new Uint8Array([1]), "C:x.png": new Uint8Array([2]), "x.png": new Uint8Array([3]), "X.png": new Uint8Array([4]) }));
-    expect(Object.keys(u.binaries.assets)).toContain("embeded://C:x.png");
+    expect([...u.binaries.assets.keys()]).toContain("embeded://C:x.png");
     const notes = u.notes.filter((n) => n.kind === "info").map((n) => n.message);
     expect(notes.some((m) => m.includes('"C:x.png"'))).toBe(true);
     expect(notes.some((m) => m.includes('"X.png"'))).toBe(true);
@@ -19,7 +19,7 @@ describe("reading keeps an unsafe asset and notes it", () => {
   test("a PNG asset chunk", () => {
     const png = makePng([cardChunk("ccv3", { spec: "chara_card_v3", spec_version: "3.0", data: { name: "N" } }), textChunk("chara-ext-asset_:../x.png", "AQ==")]);
     const u = unpack(png);
-    expect(u.binaries.assets["__asset:../x.png"]).toBeDefined();
+    expect(u.binaries.assets.get("__asset:../x.png")).toBeDefined();
     expect(u.notes.some((n) => n.kind === "info" && n.message.includes('"../x.png"'))).toBe(true);
   });
 });

@@ -61,7 +61,7 @@ describe("CHARX, locating", () => {
       const bytes = buildZip(entries, { zip64: true, ...(prefix ? { prefix } : {}) });
       expect(ours(bytes)).toStrictEqual(card("Sixty-four"));
       expect(refRead(bytes).card).toStrictEqual(card("Sixty-four"));
-      expect(Object.keys(unpack(bytes).binaries.assets)).toStrictEqual(["embeded://x.txt"]);
+      expect([...unpack(bytes).binaries.assets.keys()]).toStrictEqual(["embeded://x.txt"]);
     }
   });
   test("the end record is searched for over at most the last 65,557 bytes (22 + a 65,535-byte comment)", () => {
@@ -113,7 +113,7 @@ describe("CHARX, entries", () => {
     const members = unzipMembers(bytes, 1e9);
     expect([...members.keys()]).toStrictEqual(["card.json", "__proto__"]);
     const u = unpack(bytes);
-    expect(Object.hasOwn(u.binaries.assets, "embeded://__proto__")).toBe(true);
+    expect(u.binaries.assets.has("embeded://__proto__")).toBe(true);
     expect(refRead(bytes).assets.map((a) => a.path)).toStrictEqual(["__proto__"]);
   });
 });
@@ -157,7 +157,7 @@ describe("Base64", () => {
   });
   test("a legacy asset chunk is read the same way", () => {
     const u = unpack(makePng([cardChunk("ccv3", card("A")), textChunk("chara-ext-asset_:a.png", "UElY\n")]));
-    expect(new TextDecoder().decode(u.binaries.assets["__asset:a.png"])).toBe("PIX");
+    expect(new TextDecoder().decode(u.binaries.assets.get("__asset:a.png"))).toBe("PIX");
   });
 });
 
@@ -165,8 +165,8 @@ describe("Assets in PNG", () => {
   test("chara-ext-asset_{path} without a colon reads as __asset:{path}, as the colon form does", () => {
     const bytes = makePng([cardChunk("ccv3", card("A")), textChunk("chara-ext-asset_smile.png", btoa("ONE")), textChunk("chara-ext-asset_:frown.png", btoa("TWO"))]);
     const assets = unpack(bytes).binaries.assets;
-    expect(Object.keys(assets)).toStrictEqual(["__asset:smile.png", "__asset:frown.png"]);
-    expect(new TextDecoder().decode(assets["__asset:smile.png"])).toBe("ONE");
+    expect([...assets.keys()]).toStrictEqual(["__asset:smile.png", "__asset:frown.png"]);
+    expect(new TextDecoder().decode(assets.get("__asset:smile.png"))).toBe("ONE");
     expect(refRead(bytes).assets.map((a) => a.path)).toStrictEqual(["__asset:smile.png", "__asset:frown.png"]);
   });
 });

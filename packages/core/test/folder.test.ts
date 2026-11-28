@@ -8,6 +8,7 @@ import { liftFile } from "../src/lift/file.ts";
 import { writeV4 } from "../src/write/write.ts";
 import type { Json, JsonObject } from "../src/json.ts";
 import type { Binaries } from "../src/model.ts";
+import type { NameMap } from "../src/name-map.ts";
 import {
   FOLDER_META, FolderError, folderDigest, packFolder, unpackCard,
   type FolderFiles, type FolderMeta, type FolderProblemCode,
@@ -26,12 +27,12 @@ const ICON = "embeded://assets/icon/images/main.png";
 
 /** The card's binaries with a small file for every embedded asset it points to. */
 function filesFor(doc: JsonObject, image?: Uint8Array): Binaries {
-  const assets: Record<string, Uint8Array> = {};
+  const assets = new Map<string, Uint8Array>();
   const list = (doc.data as JsonObject).assets;
   if (Array.isArray(list)) {
     list.forEach((a, i) => {
       const uri = (a as JsonObject).uri;
-      if (typeof uri === "string" && uri.startsWith("embeded://")) assets[uri] = new Uint8Array([i, 1, 2, 3]);
+      if (typeof uri === "string" && uri.startsWith("embeded://")) assets.set(uri, new Uint8Array([i, 1, 2, 3]));
     });
   }
   return image ? { image, assets } : { assets };
@@ -82,7 +83,7 @@ describe("golden cards: unpack → pack is exact", () => {
       const written = writeV4(doc, filesFor(doc, makePng()), "charx");
       const again = liftFile(written.bytes, "x.charx");
       const files = roundTrip(again.doc, "card", again.binaries, { container: "charx" });
-      for (const [uri, bytes] of Object.entries(again.binaries.assets)) expect(files.get(`assets/${uri.slice("embeded://".length)}`)).toEqual(bytes);
+      for (const [uri, bytes] of [...again.binaries.assets]) expect(files.get(`assets/${uri.slice("embeded://".length)}`)).toEqual(bytes);
     });
   }
 });
@@ -92,7 +93,7 @@ describe("layout (§2)", () => {
     description: "Kaylee.", first_mes: "Hi!\n", alternate_greetings: ["One", "Two"], group_only_greetings: [],
     character_book: { name: "Book", extensions: {}, entries: [entry({ id: "ship", content: "Serenity" }), entry({ id: "a b", content: "x" })], scan_depth: 2 },
   });
-  const files = unpackCard(doc, "card", { image: makePng(), assets: {} }, { container: "png", source: { fileName: "kaylee.png", sha256: "00" } });
+  const files = unpackCard(doc, "card", { image: makePng(), assets: new Map() }, { container: "png", source: { fileName: "kaylee.png", sha256: "00" } });
 
   test("the files", () => {
     const hashed = folderOf("a b");
@@ -139,27 +140,27 @@ describe("layout (§2)", () => {
   test("__proto__ keys survive as data", () => {
     const doc = JSON.parse('{"spec":"chara_card_v4","spec_version":"4.0","data":{"__proto__":{"a":1},"description":"d","extensions":{"__proto__":2},'
       + '"character_book":{"__proto__":3,"entries":[{"id":"__proto__","content":"c","__proto__":{"b":2}}]}}}') as JsonObject;
-    roundTrip(doc, "card", { assets: {} }, { container: "json" });
+    roundTrip(doc, "card", { assets: new Map() }, { container: "json" });
   });
 
   test("a folder written for a card made in the editor has no source", () => {
-    expect(json(unpackCard(card(), "card", { assets: {} }, { container: "json" }), FOLDER_META)).toEqual({ format: 1, kind: "card", container: "json" });
+    expect(json(unpackCard(card(), "card", { assets: new Map() }, { container: "json" }), FOLDER_META)).toEqual({ format: 1, kind: "card", container: "json" });
   });
 
   test("whole-number ids name their folder; odd ids are hashed", () => {
-    const f = unpackCard(card({ character_book: { extensions: {}, entries: [entry({ id: 7 }), entry({ id: "x/y" }), entry({ id: "z".repeat(65) })] } }), "card", { assets: {} }, { container: "json" });
+    const f = unpackCard(card({ character_book: { extensions: {}, entries: [entry({ id: 7 }), entry({ id: "x/y" }), entry({ id: "z".repeat(65) })] } }), "card", { assets: new Map() }, { container: "json" });
     expect(json(f, "lorebook/book.json").order).toEqual([7, "x/y", "z".repeat(65)]);
     expect(f.has("lorebook/entries/7/entry.json")).toBe(true);
     expect(f.has(`lorebook/entries/${folderOf("x/y")}/entry.json`)).toBe(true);
     expect(f.has(`lorebook/entries/${folderOf("z".repeat(65))}/entry.json`)).toBe(true);
-    roundTrip(card({ character_book: { extensions: {}, entries: [entry({ id: 7 }), entry({ id: "x/y" })] } }), "card", { assets: {} }, { container: "json" });
+    roundTrip(card({ character_book: { extensions: {}, entries: [entry({ id: 7 }), entry({ id: "x/y" })] } }), "card", { assets: new Map() }, { container: "json" });
   });
 });
 
 describe("pictures and files", () => {
   test("embedded assets go under assets/, legacy __asset: keys under assets/__asset/", () => {
     const doc = card({ assets: [{ type: "emotion", uri: "embeded://assets/emotion/images/a.png", name: "a", ext: "png" }, { type: "x", uri: "__asset:old", name: "old", ext: "png" }] });
-    const binaries = { assets: { "embeded://assets/emotion/images/a.png": new Uint8Array([1]), "__asset:old": new Uint8Array([2]), "embeded://module.risum": new Uint8Array([3]) } };
+    const binaries = { assets: new Map(Object.entries({ "embeded://assets/emotion/images/a.png": new Uint8Array([1]), "__asset:old": new Uint8Array([2]), "embeded://module.risum": new Uint8Array([3]) })) };
     const files = roundTrip(doc, "card", binaries, { container: "charx" });
     expect(files.get("assets/assets/emotion/images/a.png")).toEqual(new Uint8Array([1]));
     expect(files.get("assets/__asset/old")).toEqual(new Uint8Array([2]));
@@ -169,8 +170,8 @@ describe("pictures and files", () => {
   test("a CHARX card's main icon is an asset file, byte for byte", () => {
     const doc = liftJson({ spec: "chara_card_v3", data: { name: "C", assets: [{ type: "icon", uri: "ccdefault:", name: "main", ext: "png" }] } }).doc;
     const icon = makePng([], { apng: true });
-    const again = liftFile(writeV4(doc, { image: icon, assets: {} }, "charx").bytes, "c.charx");
-    expect(again.binaries.assets[ICON]).toEqual(icon);
+    const again = liftFile(writeV4(doc, { image: icon, assets: new Map() }, "charx").bytes, "c.charx");
+    expect(again.binaries.assets.get(ICON)).toEqual(icon);
     const files = roundTrip(again.doc, "card", again.binaries, { container: "charx" });
     expect(files.get("assets/assets/icon/images/main.png")).toEqual(icon);
     expect(files.has("picture.png")).toBe(false);
@@ -179,7 +180,7 @@ describe("pictures and files", () => {
   test("data: URI assets stay in card.json", () => {
     const uri = "data:image/png;base64,AAAA";
     const doc = card({ assets: [{ type: "icon", uri, name: "main", ext: "png" }] });
-    const files = roundTrip(doc, "card", { assets: {} }, { container: "json" });
+    const files = roundTrip(doc, "card", { assets: new Map() }, { container: "json" });
     expect(((json(files, "card.json").data as JsonObject).assets as JsonObject[])[0]!.uri).toBe(uri);
     expect([...files.keys()].some((p) => p.startsWith("assets/"))).toBe(false);
   });
@@ -189,7 +190,7 @@ describe("standalone lorebooks", () => {
   const lore = book(entry({ id: "a", content: "A" }), entry({ id: "b", content: "B" }));
 
   test("ccedit-folder.json, book.json and entries/ at the root; no card.json", () => {
-    const files = roundTrip(lore, "lorebook", { assets: {} }, { container: "json" });
+    const files = roundTrip(lore, "lorebook", { assets: new Map() }, { container: "json" });
     expect([...files.keys()].sort()).toEqual([FOLDER_META, "book.json", "entries/a/content.md", "entries/a/entry.json", "entries/b/content.md", "entries/b/entry.json"].sort());
     expect(json(files, FOLDER_META).kind).toBe("lorebook");
     const b = json(files, "book.json");
@@ -198,7 +199,7 @@ describe("standalone lorebooks", () => {
   });
 
   test("the order in book.json is the order pack gives", () => {
-    const files = unpackCard(lore, "lorebook", { assets: {} }, { container: "json" });
+    const files = unpackCard(lore, "lorebook", { assets: new Map() }, { container: "json" });
     files.set("book.json", enc.encode(JSON.stringify({ ...json(files, "book.json"), data: { extensions: {}, order: ["b", "a"] } })));
     const entries = ((packFolder(files).doc.data as JsonObject).entries as JsonObject[]).map((e) => e.id);
     expect(entries).toEqual(["b", "a"]);
@@ -207,20 +208,20 @@ describe("standalone lorebooks", () => {
 
 describe("a picture in a lorebook folder", () => {
   test("is a stray file: a lorebook has no picture, so pack must not drop it silently", () => {
-    const files = unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: {} }, { container: "json" });
+    const files = unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: new Map() }, { container: "json" });
     files.set("picture.png", makePng([]));
     expect(() => packFolder(files)).toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: "picture.png", code: "stray-file" })] }));
   });
 
   test("unpackCard refuses a lorebook that has a picture, so core never writes such a folder", () => {
-    expect(() => unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: {}, image: makePng([]) }, { container: "png" }))
+    expect(() => unpackCard(book(entry({ id: "a", content: "A" })), "lorebook", { assets: new Map(), image: makePng([]) }, { container: "png" }))
       .toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: "image", code: "bad-marker" })] }));
   });
 });
 
 describe("text files", () => {
   const doc = card({ description: "line one\r\nline two" });
-  const unpacked = () => unpackCard(doc, "card", { assets: {} }, { container: "json" });
+  const unpacked = () => unpackCard(doc, "card", { assets: new Map() }, { container: "json" });
   const description = (files: FolderFiles) => (packFolder(files).doc.data as JsonObject).description;
 
   test("an editor's added final newline changes nothing", () => {
@@ -244,11 +245,11 @@ describe("text files", () => {
   });
 
   test("a byte order mark is part of the string", () => {
-    roundTrip(card({ description: "﻿BOM" }), "card", { assets: {} }, { container: "json" });
+    roundTrip(card({ description: "﻿BOM" }), "card", { assets: new Map() }, { container: "json" });
   });
 
   test("a string with a lone surrogate stays in card.json", () => {
-    const files = roundTrip(card({ description: "x\ud800y" }), "card", { assets: {} }, { container: "json" });
+    const files = roundTrip(card({ description: "x\ud800y" }), "card", { assets: new Map() }, { container: "json" });
     expect(files.has("text/description.md")).toBe(false);
   });
 
@@ -282,7 +283,7 @@ describe("fast-check: unpack → pack is exact for generated V4 cards and lorebo
       fc.option(entries, { nil: undefined }), extras, fc.option(bytes, { nil: undefined }), assetPaths, fc.constantFrom<FolderMeta["container"]>("json", "png", "charx"),
       (fields, list, extensions, image, paths, container) => {
         const filtered = paths.filter((p) => !paths.some((q) => q.startsWith(`${p.slice(0, -4)}/`)));
-        const assets = Object.fromEntries(filtered.map((p, i) => [`embeded://${p}`, new Uint8Array([i])]));
+        const assets = new Map(filtered.map((p, i) => [`embeded://${p}`, new Uint8Array([i])]));
         const doc = card({
           ...fields, extensions: { ...extensions },
           ...(list ? { character_book: { extensions: {}, entries: list } } : {}),
@@ -295,7 +296,7 @@ describe("fast-check: unpack → pack is exact for generated V4 cards and lorebo
 
   test("lorebooks", () => {
     fc.assert(fc.property(entries, extras, (list, extensions) => {
-      roundTrip({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "B", extensions, entries: list } }, "lorebook", { assets: {} }, { container: "json" });
+      roundTrip({ spec: "lorebook_v4", spec_version: "4.0", data: { name: "B", extensions, entries: list } }, "lorebook", { assets: new Map() }, { container: "json" });
     }));
   });
 
@@ -306,28 +307,28 @@ describe("fast-check: unpack → pack is exact for generated V4 cards and lorebo
       if (order !== undefined) data.order = order;
       const doc = { spec: "lorebook_v4", spec_version: "4.0", data };
       if (order !== undefined) {
-        expect(() => unpackCard(doc, "lorebook", { assets: {} }, { container: "json" })).toThrow(FolderError);
-      } else roundTrip(doc, "lorebook", { assets: {} }, { container: "json" });
+        expect(() => unpackCard(doc, "lorebook", { assets: new Map() }, { container: "json" })).toThrow(FolderError);
+      } else roundTrip(doc, "lorebook", { assets: new Map() }, { container: "json" });
     }));
   });
 });
 
 describe("packFolder problems", () => {
-  const base = (): FolderFiles => unpackCard(
+  const base = (): NameMap<Uint8Array> => unpackCard(
     card({ description: "D", alternate_greetings: ["G"], character_book: { extensions: {}, entries: [entry({ id: "a", content: "A" }), entry({ id: "b", content: "B" })] } }),
-    "card", { image: makePng(), assets: { "embeded://x/y.png": new Uint8Array([1]) } }, { container: "png" },
+    "card", { image: makePng(), assets: new Map(Object.entries({ "embeded://x/y.png": new Uint8Array([1]) })) }, { container: "png" },
   );
-  const setJson = (files: FolderFiles, path: string, v: Json): FolderFiles => {
+  const setJson = (files: NameMap<Uint8Array>, path: string, v: Json): NameMap<Uint8Array> => {
     files.set(path, enc.encode(JSON.stringify(v)));
     return files;
   };
-  const withCardData = (fn: (data: JsonObject) => void): FolderFiles => {
+  const withCardData = (fn: (data: JsonObject) => void): NameMap<Uint8Array> => {
     const files = base();
     const c = json(files, "card.json");
     fn(c.data as JsonObject);
     return setJson(files, "card.json", c);
   };
-  const withBook = (fn: (b: JsonObject) => void): FolderFiles => {
+  const withBook = (fn: (b: JsonObject) => void): NameMap<Uint8Array> => {
     const files = base();
     const b = json(files, "lorebook/book.json");
     fn(b);
@@ -354,7 +355,7 @@ describe("packFolder problems", () => {
   });
 
   test("stray-file: a lorebook folder with card.json", () => {
-    const files = unpackCard(book(entry({ id: "a" })), "lorebook", { assets: {} }, { container: "json" });
+    const files = unpackCard(book(entry({ id: "a" })), "lorebook", { assets: new Map() }, { container: "json" });
     expect(codes(files.set("card.json", enc.encode("{}")))).toEqual(["stray-file"]);
   });
 
@@ -474,7 +475,7 @@ describe("packFolder problems", () => {
 describe("dot entries (.git/, .DS_Store, swap files)", () => {
   test("are ignored by pack: the folder packs identically", () => {
     const doc = card({ description: "D", character_book: { extensions: {}, entries: [entry({ id: "x", content: "X" })] } });
-    const binaries = { image: makePng(), assets: { "embeded://a/b.png": new Uint8Array([1]) } };
+    const binaries = { image: makePng(), assets: new Map(Object.entries({ "embeded://a/b.png": new Uint8Array([1]) })) };
     const files = unpackCard(doc, "card", binaries, { container: "png" });
     files.set(".git/config", enc.encode("[core]"));
     files.set(".DS_Store", new Uint8Array([0, 0, 0, 1]));
@@ -487,12 +488,12 @@ describe("dot entries (.git/, .DS_Store, swap files)", () => {
 
   test("are never written by unpack: an asset path with a dot segment is refused", () => {
     for (const key of ["embeded://.hidden/x.png", "embeded://a/.x", "__asset:.x"]) {
-      expect(() => unpackCard(card(), "card", { assets: { [key]: new Uint8Array() } }, { container: "charx" })).toThrow(FolderError);
+      expect(() => unpackCard(card(), "card", { assets: new Map(Object.entries({ [key]: new Uint8Array() })) }, { container: "charx" })).toThrow(FolderError);
     }
   });
 
   test("a marker pointing at a dot file is malformed", () => {
-    const files = unpackCard(card({ description: "D" }), "card", { assets: {} }, { container: "json" });
+    const files = unpackCard(card({ description: "D" }), "card", { assets: new Map() }, { container: "json" });
     const c = json(files, "card.json");
     (c.data as JsonObject).description = { $file: "text/.description.md" };
     files.set("card.json", enc.encode(JSON.stringify(c)));
@@ -503,21 +504,21 @@ describe("dot entries (.git/, .DS_Store, swap files)", () => {
 describe("case-insensitive file systems", () => {
   test("ids equal ignoring case both get hashed folders, and round-trip", () => {
     const doc = card({ character_book: { extensions: {}, entries: [entry({ id: "A", content: "1" }), entry({ id: "a", content: "2" }), entry({ id: "b" })] } });
-    const files = roundTrip(doc, "card", { assets: {} }, { container: "json" });
+    const files = roundTrip(doc, "card", { assets: new Map() }, { container: "json" });
     const folders = [...files.keys()].filter((p) => p.endsWith("/entry.json")).map((p) => p.split("/")[2]).sort();
     expect(folders).toEqual([hashed("A"), hashed("a"), "b"].sort());
     expect(folders.filter((f) => f!.startsWith("e-"))).toHaveLength(2);
   });
 
   test("asset paths equal ignoring case are refused on unpack", () => {
-    const binaries = { assets: { "embeded://img/X.png": new Uint8Array([1]), "embeded://img/x.png": new Uint8Array([2]) } };
+    const binaries = { assets: new Map(Object.entries({ "embeded://img/X.png": new Uint8Array([1]), "embeded://img/x.png": new Uint8Array([2]) })) };
     expect(() => unpackCard(card(), "card", binaries, { container: "charx" })).toThrow(/ignores case/);
-    expect(() => unpackCard(card(), "card", { assets: { "embeded://IMG": new Uint8Array(), "embeded://img/a": new Uint8Array() } }, { container: "charx" })).toThrow(FolderError);
+    expect(() => unpackCard(card(), "card", { assets: new Map(Object.entries({ "embeded://IMG": new Uint8Array(), "embeded://img/a": new Uint8Array() })) }, { container: "charx" })).toThrow(FolderError);
   });
 });
 
 describe("unpackCard refuses what a folder can't hold exactly", () => {
-  const refused = (doc: JsonObject, kind: "card" | "lorebook" = "card", binaries: Binaries = { assets: {} }): FolderProblemCode[] => {
+  const refused = (doc: JsonObject, kind: "card" | "lorebook" = "card", binaries: Binaries = { assets: new Map() }): FolderProblemCode[] => {
     try {
       unpackCard(doc, kind, binaries, { container: "json" });
     } catch (e) {
@@ -536,13 +537,13 @@ describe("unpackCard refuses what a folder can't hold exactly", () => {
   });
   test("a path with a control character", () => {
     for (const key of ["embeded://a\u0000b", "embeded://a\nb.png", "embeded://a\u007f", "__asset:x\u001f"]) {
-      expect(refused(card(), "card", { assets: { [key]: new Uint8Array() } })).toEqual(["bad-marker"]);
+      expect(refused(card(), "card", { assets: new Map(Object.entries({ [key]: new Uint8Array() })) })).toEqual(["bad-marker"]);
     }
   });
   test("two paths equal after Unicode normalization", () => {
-    const binaries = { assets: { "embeded://café.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) } };
+    const binaries = { assets: new Map(Object.entries({ "embeded://café.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) })) };
     expect(refused(card(), "card", binaries)).toEqual(["bad-marker"]);
-    expect(refused(card(), "card", { assets: { "embeded://cafÉ.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) } })).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: new Map(Object.entries({ "embeded://cafÉ.png": new Uint8Array([1]), "embeded://café.png": new Uint8Array([2]) })) })).toEqual(["bad-marker"]);
   });
   test("an entry with no usable id", () => expect(refused(card({ character_book: { extensions: {}, entries: [entry({ id: true })] } }))).toEqual(["entry-id-mismatch"]));
   test("two entries with one id or one folder", () => {
@@ -553,20 +554,20 @@ describe("unpackCard refuses what a folder can't hold exactly", () => {
     expect(refused(card({ assets: [{ type: "icon", uri: "embeded://gone.png", name: "main", ext: "png" }] }))).toEqual(["missing-file"]);
   });
   test("a binary with no safe path", () => {
-    expect(refused(card(), "card", { assets: { "embeded://../x": new Uint8Array() } })).toEqual(["bad-marker"]);
-    expect(refused(card(), "card", { assets: { "embeded://__asset/x": new Uint8Array() } })).toEqual(["bad-marker"]);
-    expect(refused(card(), "card", { assets: { "other:x": new Uint8Array() } })).toEqual(["bad-marker"]);
-    expect(refused(card(), "card", { assets: { "embeded://a": new Uint8Array(), "embeded://a/b": new Uint8Array() } })).toEqual(["bad-marker", "bad-marker"]); // the file that is a folder, and the clash named too
+    expect(refused(card(), "card", { assets: new Map(Object.entries({ "embeded://../x": new Uint8Array() })) })).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: new Map(Object.entries({ "embeded://__asset/x": new Uint8Array() })) })).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: new Map(Object.entries({ "other:x": new Uint8Array() })) })).toEqual(["bad-marker"]);
+    expect(refused(card(), "card", { assets: new Map(Object.entries({ "embeded://a": new Uint8Array(), "embeded://a/b": new Uint8Array() })) })).toEqual(["bad-marker", "bad-marker"]); // the file that is a folder, and the clash named too
   });
   test("a book whose entries aren't a list stays whole in book.json", () => {
     const doc = { spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries: "none" } };
-    const files = roundTrip(doc, "lorebook", { assets: {} }, { container: "json" });
+    const files = roundTrip(doc, "lorebook", { assets: new Map() }, { container: "json" });
     expect([...files.keys()].sort()).toEqual([FOLDER_META, "book.json"].sort());
   });
 });
 
 describe("folderDigest", () => {
-  const files = (): FolderFiles => new Map([["b.md", enc.encode("b")], ["a.md", enc.encode("a")]]);
+  const files = (): Map<string, Uint8Array> => new Map([["b.md", enc.encode("b")], ["a.md", enc.encode("a")]]);
   test("is sha256 hex, independent of insertion order", async () => {
     const d = await folderDigest(files());
     expect(d).toMatch(/^[0-9a-f]{64}$/);
@@ -589,7 +590,7 @@ describe("folderDigest", () => {
 describe("unpackCard applies the asset path rule", () => {
   const bytes = new Uint8Array([1, 2, 3]);
   const run = (keys: string[]) =>
-    unpackCard(card(), "card", { assets: Object.fromEntries(keys.map((k) => [k, bytes])) }, { container: "json" });
+    unpackCard(card(), "card", { assets: new Map(keys.map((k) => [k, bytes])) }, { container: "json" });
   test.each(["embeded://assets/aux.png", "embeded://assets/a:b.png", "embeded://assets/x./y.png"])("refuses %s, naming it", (key) => {
     expect(() => run([key])).toThrow(expect.objectContaining({ problems: [expect.objectContaining({ path: key, code: "bad-marker" })] }));
   });

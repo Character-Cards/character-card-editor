@@ -50,7 +50,7 @@ describe("png", () => {
     const png = makePng([cardChunk("ccv3", v3), textChunk("chara-ext-asset_:smile.png", btoa("PIX")), textChunk("Software", "x")]);
     const u = unpack(png);
     expect(readChunks(u.binaries.image!).map((c) => c.type)).toEqual(["IHDR", "IDAT", "tEXt", "IEND"]);
-    expect(new TextDecoder().decode(u.binaries.assets["__asset:smile.png"])).toBe("PIX");
+    expect(new TextDecoder().decode(u.binaries.assets.get("__asset:smile.png"))).toBe("PIX");
   });
   test("apng", () => {
     expect(unpack(makePng([cardChunk("ccv3", v3)], { apng: true })).container).toBe("apng");
@@ -70,7 +70,7 @@ describe("charx", () => {
     );
     expect(u.container).toBe("charx");
     expect(u.chosen.location).toEqual({ kind: "charx-file", path: "card_v4.json" });
-    expect(Object.keys(u.binaries.assets)).toEqual(["embeded://assets/icon/images/main.png"]);
+    expect([...u.binaries.assets.keys()]).toEqual(["embeded://assets/icon/images/main.png"]);
   });
   test("card.json alone", () => {
     const u = unpack(zip({ "card.json": JSON.stringify({ spec: "chara_card_v3", data: {} }) }));

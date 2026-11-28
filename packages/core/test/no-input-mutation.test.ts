@@ -42,7 +42,7 @@ describe("no converter changes its input", () => {
     for (const format of ["json", "png", "charx"] as const) {
       for (const target of ["v4", "v4+v31", "v31"] as const) {
         try {
-          writeCard(frozenDoc, format === "png" ? { assets: {}, image: new Uint8Array() } : { assets: {} }, format, { target });
+          writeCard(frozenDoc, format === "png" ? { assets: new Map(), image: new Uint8Array() } : { assets: new Map() }, format, { target });
         } catch (e) {
           // A refusal (no picture, a card the target can't hold) is fine; a write to a frozen object is not.
           expect(String(e)).not.toMatch(/read only|not extensible|frozen|Cannot (assign|add|delete|define)/i);

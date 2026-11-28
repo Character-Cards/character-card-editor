@@ -39,7 +39,7 @@ describe("PNG reading: chunk limits", () => {
   });
   test("100,000 asset chunks are read; 100,001 are refused, as the reference refuses them", () => {
     const most = pngOf(100_000, (i) => textChunk(`chara-ext-asset_${i}`, ""));
-    expect(Object.keys(liftFile(most, "a.png").binaries.assets)).toHaveLength(100_000);
+    expect([...liftFile(most, "a.png").binaries.assets.keys()]).toHaveLength(100_000);
     expect(read(most).assets).toHaveLength(100_000);
     const over = pngOf(100_001, (i) => textChunk(`chara-ext-asset_${i}`, ""));
     expect(refusal(() => liftFile(over, "a.png"))).toEqual({ name: "ReadError", message: "bad PNG: more than 100000 asset chunks" });
@@ -116,7 +116,7 @@ describe("PNG reading: an over-long keyword is no keyword", () => {
 
 describe("PNG writing", () => {
   const doc = liftJson(CARD).doc;
-  const write = (image: Uint8Array) => writeCard(doc, { image, assets: {} }, "png", { target: "v4+v31" });
+  const write = (image: Uint8Array) => writeCard(doc, { image, assets: new Map() }, "png", { target: "v4+v31" });
   const keywords = (png: Uint8Array) => readPng(png).chunks.map((c) => textKeyword(c)).filter((k) => k !== null);
   test("card chunks in any letter case are removed, as the reference removes them", () => {
     const picture = makePng([
@@ -134,7 +134,7 @@ describe("PNG writing", () => {
   test("every asset chunk that reaches the picture and is removed on write is reported, for every target", () => {
     const lossesFor = (image: Uint8Array, keyword: string) => {
       for (const target of ["v4", "v4+v31", "v31"] as const) {
-        const w = writeCard(doc, { image, assets: {} }, "png", { target });
+        const w = writeCard(doc, { image, assets: new Map() }, "png", { target });
         expect(keywords(w.bytes).includes(keyword), target).toBe(false);
         const lost = w.changes.filter((c) => c.step === "write.png" && c.kind === "loss" && c.before === keyword);
         expect(lost.map((c) => c.message), target).toEqual([
@@ -145,7 +145,7 @@ describe("PNG writing", () => {
     // An asset chunk longer than the text limit is not read as an asset; it stays in the picture (unpack's note).
     const big = makePng([textChunk("ccv3", cardText), textChunk("chara-ext-asset_:big.png", "QUFB".repeat(cardText.length))]);
     const lifted = liftFile(big, "big.png", { maxPngText: cardText.length + 10 });
-    expect(Object.keys(lifted.binaries.assets)).toEqual([]);
+    expect([...lifted.binaries.assets.keys()]).toEqual([]);
     lossesFor(lifted.binaries.image!, "chara-ext-asset_:big.png");
     // An --image picture keeps a `chara-ext-asset_x` chunk (the CLI strips only `chara-ext-asset_:`).
     lossesFor(makePng([textChunk("chara-ext-asset_x", "QQ==")]), "chara-ext-asset_x");
@@ -181,8 +181,8 @@ describe("PNG writing", () => {
   test("the picture is checked after the card and its asset URIs, as the reference checks it", () => {
     const noIhdr = writeChunks(readPng(makePng()).chunks.slice(1));
     const unsafe = liftJson({ ...CARD, data: { name: "P", assets: [{ type: "icon", name: "x", ext: "png", uri: "embeded://../x.png" }] } }).doc;
-    expect(refusal(() => writeCard(unsafe, { image: noIhdr, assets: {} }, "png", { target: "v4+v31" }))?.name).toBe("WriteError");
-    expect((() => { try { writeCard(unsafe, { image: noIhdr, assets: {} }, "png", { target: "v4+v31" }); } catch (e) { return (e as WriteError).code; } })()).toBe("bad-path");
+    expect(refusal(() => writeCard(unsafe, { image: noIhdr, assets: new Map() }, "png", { target: "v4+v31" }))?.name).toBe("WriteError");
+    expect((() => { try { writeCard(unsafe, { image: noIhdr, assets: new Map() }, "png", { target: "v4+v31" }); } catch (e) { return (e as WriteError).code; } })()).toBe("bad-path");
     let refErr: unknown;
     try { writePngWithV3(unsafe as never, noIhdr); } catch (e) { refErr = e; }
     expect(refErr).toBeInstanceOf(CardError);

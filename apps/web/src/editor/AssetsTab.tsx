@@ -122,7 +122,7 @@ function usePreviews(id: CardId, assets: readonly JsonObject[], imageRev: number
         const picture = uri === "ccdefault:" && a.type === "icon";
         const type = picture ? "image/png" : mediaType(a.ext);
         if (!type.startsWith("image/")) return undefined;
-        const file = picture ? binaries.image : binaries.assets[uri];
+        const file = picture ? binaries.image : binaries.assets.get(uri);
         if (!file) return undefined;
         const url = URL.createObjectURL(new Blob([file as Uint8Array<ArrayBuffer>], { type }));
         made.push(url);

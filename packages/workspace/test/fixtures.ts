@@ -34,7 +34,7 @@ export const v3Lorebook = (): JsonObject => ({
 });
 
 /** A StoredCard built by hand, for store tests (no lift involved). */
-export function storedCard(id: CardId, opts: { sha256?: string; name?: string; image?: boolean; assets?: Record<string, Uint8Array>; item?: ItemRef } = {}): StoredCard {
+export function storedCard(id: CardId, opts: { sha256?: string; name?: string; image?: boolean; assets?: ReadonlyMap<string, Uint8Array>; item?: ItemRef } = {}): StoredCard {
   const name = opts.name ?? `Card ${id}`;
   const record: CardRecord = {
     id,
@@ -57,7 +57,7 @@ export function storedCard(id: CardId, opts: { sha256?: string; name?: string; i
   return {
     record,
     original,
-    binaries: { ...(opts.image ? { image: new Uint8Array([137, 80, 78, 71]) } : {}), assets: opts.assets ?? {} },
+    binaries: { ...(opts.image ? { image: new Uint8Array([137, 80, 78, 71]) } : {}), assets: opts.assets ?? new Map() },
   };
 }
 

@@ -1,4 +1,4 @@
-import type { Binaries } from "@ccedit/core";
+import { NameMap, type Binaries } from "@ccedit/core";
 import { binariesFrom, binaryEntries, IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import type { CardId, CardRecord, CardSummary, OriginalRecord, StoredCard } from "./types.ts";
 
@@ -10,7 +10,7 @@ export class MemoryStore implements Store {
   readonly fallback: StoreFallback | undefined;
   readonly #records = new Map<CardId, CardRecord>();
   readonly #originals = new Map<CardId, OriginalRecord>();
-  readonly #binaries = new Map<CardId, Map<string, Uint8Array>>();
+  readonly #binaries = new Map<CardId, NameMap<Uint8Array>>();
 
   constructor(options: { fallback?: StoreFallback } = {}) {
     this.fallback = options.fallback;
@@ -46,12 +46,13 @@ export class MemoryStore implements Store {
 
   async putCard(card: StoredCard): Promise<void> {
     // Clone everything before changing anything: a value that can't be stored fails the whole card.
-    const { record, original, binaries } = structuredClone(card);
+    // The binaries as entries: a structured clone keeps a Map but not a NameMap (Binaries.assets is any map).
+    const { record, original, entries } = structuredClone({ record: card.record, original: card.original, entries: binaryEntries(card.binaries) });
     const id = record.id;
     this.#records.set(id, record);
     if (original) this.#originals.set(id, original);
     else this.#originals.delete(id);
-    this.#binaries.set(id, new Map(binaryEntries(binaries)));
+    this.#binaries.set(id, new NameMap(entries));
   }
 
   async putRecord(record: CardRecord): Promise<void> {
@@ -59,14 +60,14 @@ export class MemoryStore implements Store {
   }
 
   async replaceCard(record: CardRecord, binaries: Binaries): Promise<void> {
-    const copy = structuredClone({ record, binaries });
+    const copy = structuredClone({ record, entries: binaryEntries(binaries) });
     this.#records.set(record.id, copy.record);
-    this.#binaries.set(record.id, new Map(binaryEntries(copy.binaries)));
+    this.#binaries.set(record.id, new NameMap(copy.entries));
   }
 
   async putBinary(id: CardId, key: string, bytes: Uint8Array | undefined): Promise<void> {
     const copy = bytes && structuredClone(bytes);
-    const map = this.#binaries.get(id) ?? new Map<string, Uint8Array>();
+    const map = this.#binaries.get(id) ?? new NameMap<Uint8Array>();
     if (copy) map.set(key, copy);
     else map.delete(key);
     this.#binaries.set(id, map);

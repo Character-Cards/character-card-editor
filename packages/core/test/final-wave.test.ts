@@ -56,10 +56,10 @@ describe("zip members that would be lost", () => {
     });
   }
   test("a __proto__ member of a CHARX is an asset, of a module CHARX a reported file", () => {
-    expect(Object.hasOwn(unpack(withProto(cases[0]![1])).binaries.assets, "embeded://__proto__")).toBe(true);
+    expect(unpack(withProto(cases[0]![1])).binaries.assets.has("embeded://__proto__")).toBe(true);
     expect(unpack(withProto(cases[1]![1])).notes.map((n) => n.message).join(" ")).toContain("__proto__");
     const items = liftFileItems(withProto(cases[3]![1]), "p.voxpkg");
-    expect(items.flatMap((i) => Object.keys(i.binaries.assets)).some((k) => k.endsWith("__proto__"))).toBe(true);
+    expect(items.flatMap((i) => [...i.binaries.assets.keys()]).some((k) => k.endsWith("__proto__"))).toBe(true);
   });
   test("the same zip without the clash reads", () => {
     expect(code(() => unpack(zipSync({ "card.json": card, "aaa.png": makePng() })))).toBe("none");
@@ -107,7 +107,7 @@ describe("Voxta fixes of the final wave", () => {
     const started = performance.now();
     const [many] = voxtaItems(new Map(Object.entries(unzipSync(zipSync(files)))));
     expect(performance.now() - started).toBeLessThan(20_000); // only has to catch the old super-linear behaviour, which took minutes; load can slow it
-    const uris = Object.keys(many!.binaries.assets);
+    const uris = [...many!.binaries.assets.keys()];
     expect(new Set(uris).size).toBe(10_000);
     expect(uris[0]).toBe("embeded://Assets/a_b.png");
     expect(uris[9_999]).toBe("embeded://Assets/a_b-10000.png");

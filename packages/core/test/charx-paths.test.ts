@@ -15,7 +15,7 @@ function outcome(path: string): string {
   const uri = `embeded://${path}`;
   const doc = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N", assets: [{ type: "x", uri, name: "a", ext: "png" }] } }).doc;
   try {
-    writeV4(doc, { assets: { [uri]: new Uint8Array([1]) } }, "charx");
+    writeV4(doc, { assets: new Map(Object.entries({ [uri]: new Uint8Array([1]) })) }, "charx");
     return "written";
   } catch (e) {
     return e instanceof WriteError && e.code === "bad-path" ? "refused" : `threw ${String(e)}`;

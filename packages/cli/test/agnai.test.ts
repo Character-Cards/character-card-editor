@@ -54,7 +54,7 @@ test("the data: avatar is the CHARX's main icon and the PNG's picture", async ()
   expect(charx.code).toBe(0);
   const again = liftFile(new Uint8Array(await readFile(join(w.outDir, "character-wpp.v4+v31.charx"))), "character-wpp.v4+v31.charx");
   expect(again.source.payloads.map((p) => p.location)).toEqual(["charx-file:card_v4.json", "charx-file:card.json"]);
-  expect(again.binaries.assets["embeded://assets/icon/images/main.png"]).toEqual(PNG);
+  expect(again.binaries.assets.get("embeded://assets/icon/images/main.png")).toEqual(PNG);
   expect((again.doc.data as JsonObject).assets).toEqual([{ type: "icon", uri: "embeded://assets/icon/images/main.png", name: "main", ext: "png" }]);
   const png = await cliKeeping([wpp], "upgrade", wpp, "-o", w.outDir, "--format", "png", "--guesses", "accept");
   expect(png.code).toBe(0);

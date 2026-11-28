@@ -38,7 +38,7 @@ describe("open", () => {
     expect(await ws.usage()).toEqual({ used: 7, quota: 70 });
     expect(await (await setup()).ws.usage()).toBeUndefined();
     expect(ws.saveState("nope")).toBe("saved");
-    expect(await ws.binaries("nope")).toEqual({ assets: {} });
+    expect(await ws.binaries("nope")).toEqual({ assets: new Map() });
   });
 });
 
@@ -70,7 +70,7 @@ describe("importFiles", () => {
 
   test("a V4 card with no changes gets no sidecar", async () => {
     const { ws } = await setup();
-    const v4 = writeV4(liftJson(v3Card()).doc, { assets: {} }, "json").bytes;
+    const v4 = writeV4(liftJson(v3Card()).doc, { assets: new Map() }, "json").bytes;
     await ws.importFiles([{ name: "kaylee.v4.json", bytes: v4 }]);
     const record = await ws.card("id-1");
     expect(record?.upgrade).toBeUndefined();

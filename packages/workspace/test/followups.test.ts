@@ -395,7 +395,7 @@ describe("reset runs after the card's asset operations", () => {
     store.release();
     await Promise.all([adding, resetting]);
     await ws.flush();
-    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect([...(await store.getBinaries("id-1")).assets.keys()]).toEqual([]);
     expect((await store.getRecord("id-1"))?.assetFiles).toBeUndefined();
   });
 });
@@ -441,7 +441,7 @@ describe("round 2: queue per card, restore timeout, shared pictures", () => {
     await resetting;
     const outcome = await adding;
     await ws.flush();
-    const keys = Object.keys((await store.getBinaries("id-1")).assets);
+    const keys = [...(await store.getBinaries("id-1")).assets.keys()];
     const card = (await store.getRecord("id-1"))!;
     const listed = JSON.stringify(card.card);
     if (outcome === "ok") for (const k of keys) expect(listed).toContain(k);
@@ -530,7 +530,7 @@ describe("restore and remove wait for the card's running writes", () => {
     await Promise.all([adding, restoring]);
     await ws.flush();
     expect(nameOf((await store.getRecord("id-1"))?.card)).toBe("BackedUp");
-    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect([...(await store.getBinaries("id-1")).assets.keys()]).toEqual([]);
     expect((await store.getRecord("id-1"))?.assetFiles).toBeUndefined();
   });
 
@@ -550,7 +550,7 @@ describe("restore and remove wait for the card's running writes", () => {
     await ws.flush();
     expect(await store.getRecord("id-1")).toBeUndefined();
     expect(await store.getOriginal("id-1")).toBeUndefined();
-    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect([...(await store.getBinaries("id-1")).assets.keys()]).toEqual([]);
     await ws.reload();
     expect(await ws.summaries()).toEqual([]);
     expect((await ws.backup()).bytes.length).toBeGreaterThan(0);
@@ -596,7 +596,7 @@ describe("restore and remove wait for the card's running writes", () => {
     expect(await Promise.all([resetting, addingToo, undoing])).toEqual(["rejected", "rejected", "rejected"]);
     await ws.flush();
     expect(await store.getRecord("id-1")).toBeUndefined();
-    expect(Object.keys((await store.getBinaries("id-1")).assets)).toEqual([]);
+    expect([...(await store.getBinaries("id-1")).assets.keys()]).toEqual([]);
     expect(ws.openCount).toBe(0);
     await ws.reload();
     expect(await ws.summaries()).toEqual([]);

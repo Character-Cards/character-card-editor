@@ -22,6 +22,7 @@ export { liftFile, liftFileItems, applyGuesses, type LiftedFile, type LiftedItem
 export { quickFix, validate, RULES, type LintRule, type ValidateOptions } from "./validate/index.ts";
 export * from "./diff.ts";
 export * from "./names.ts";
+export { NameMap, NameSet } from "./name-map.ts";
 export { blankCard, blankLorebook } from "./blank.ts";
 export * from "./decisions.ts";
 export { freshEntryId } from "./lift/entry.ts";

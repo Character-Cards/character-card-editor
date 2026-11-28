@@ -332,7 +332,7 @@ describe("CHOICES row: Writing, PNG chunk (phase 11 Task 1)", () => {
     // Each source chunk is found again: its name and its bytes.
     expect(assetChunks.map((t) => [...Uint8Array.fromBase64(t.text)])).toStrictEqual(Object.values(files).map((f) => [...f]));
     const back = liftFile(written.bytes, "back.png");
-    expect(Object.values(back.binaries.assets).map((f) => [...f])).toStrictEqual(Object.values(files).map((f) => [...f]));
+    expect([...back.binaries.assets.values()].map((f) => [...f])).toStrictEqual(Object.values(files).map((f) => [...f]));
     expect(refRead(written.bytes).source).toBe("ccv3");
   });
 

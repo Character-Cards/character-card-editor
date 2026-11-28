@@ -16,7 +16,7 @@ describe("lift(write(lift(x))) = what was written", () => {
     for (const format of FORMATS) {
       test(`${file} as ${format}`, () => {
         const first = liftJson(JSON.parse(readFileSync(new URL(file, root), "utf8")));
-        const written = writeV4(first.doc, { image: makePng(), assets: {} }, format);
+        const written = writeV4(first.doc, { image: makePng(), assets: new Map() }, format);
         const again = liftFile(written.bytes, `x.${format}`);
         // written.doc differs from first.doc only where writing had to (data: URIs, the CHARX default icon).
         expect(again.doc).toEqual(written.doc);
@@ -37,7 +37,7 @@ describe("with embedded assets", () => {
         ] },
       });
       const icon = makePng();
-      const binaries = { assets: { "embeded://assets/icon/images/main.png": icon, "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2, 3]) } };
+      const binaries = { assets: new Map(Object.entries({ "embeded://assets/icon/images/main.png": icon, "embeded://assets/emotion/images/a.png": new Uint8Array([1, 2, 3]) })) };
       const written = writeV4(first.doc, binaries, format);
       const again = liftFile(written.bytes, `x.${format}`);
       expect(again.doc).toEqual(written.doc);
@@ -56,7 +56,7 @@ test("unknown keys survive", () => {
         data: { name: "U", ...dataExtra, extensions: { ...extExtra }, character_book: { entries: [{ keys: ["a"], content: "c", ...entryExtra }] } },
       };
       const first = liftJson(input);
-      const again = liftJson(JSON.parse(new TextDecoder().decode(writeV4(first.doc, { assets: {} }, "json").bytes)));
+      const again = liftJson(JSON.parse(new TextDecoder().decode(writeV4(first.doc, { assets: new Map() }, "json").bytes)));
       const data = again.doc.data as JsonObject;
       for (const [k, v] of Object.entries(dataExtra)) expect(data[k]).toEqual(v);
       for (const [k, v] of Object.entries(extExtra)) expect((data.extensions as JsonObject)[k]).toEqual(v);
