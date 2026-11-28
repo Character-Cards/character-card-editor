@@ -81,11 +81,12 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
    member, an offset or a directory of 4 GiB or more is refused.
 8. The CHARX writer keeps refusing more than 65,535 files or 4 GiB, as the reference's `charx.js` does; ccedit reads a
    CHARX of up to 100,000 entries. A backup of more than 100,000 files or more than 2 GiB of files
-   (`BACKUP_MAX_EXPANDED`, the limit restore reads with) is refused when it is made (Task 5), so nothing is written that can't be restored.
+   (`BACKUP_MAX_EXPANDED`, the limit restore reads with) is refused when it is made (Task 5), so nothing is written
+   that can't be restored.
 9. A sidecar's pending change ids are kept in a `NameSet` when undo and redo put review state back (Task 5): a crafted
    backup's ids aren't length-capped.
 10. Tests that passed alone but timed out under the machine's load (10 to 14 from other sessions) have explicit
-    timeouts, 4 to 6 times their solo time and at least 20 s; each keeps its own speed assertion (Task 5).
+    timeouts of at least 20 s; each keeps its own speed assertion (Task 5).
 11. Parked, pre-existing: `{spec: NaN, data}` with no name is refused as "looks like a card's data" where the reference
     returns it unchanged; a value given in code to `liftJson` past the depth limit gets the budget's error, not
     `TOO_DEEP`, which a file can't reach; ccedit's PNG reader words its messages differently from the reference's (the
@@ -94,3 +95,12 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
     schema or fixture change) waits for the next re-copy; phase 19 stays at `70658ea`.
 13. User decision carried from phase 18: merging phase 19 needs asking again ("merge on green" was given for phase 18
     only).
+14. Final review M3 was fixed though it predates phase 19: Accept all of a step asked the pending array once per change
+    (`pendingInStep`, and each decision's undo record), so a lorebook of 50,000 judgements of one step cost their
+    number squared. The pending ids go in one `NameSet` per call, as §1's "nothing quadratic" binds. M1 (the decisions
+    file's pending ids) and M2 (the multi-card export's output names) are name sets too.
+15. Parked (Task 5 review M2): `withDecisionStates` still sets and deletes on its decisions object, keyed by change ids,
+    one lookup per undo step. A crafted backup's long keys make each lookup cost their number, but the steps are
+    bounded by the history's length.
+16. A backup that one card alone puts past 100,000 files or 2 GiB, or whose encoded member name passes 65,535 bytes, is
+    refused with a `BackupError` that names the card, not "back up fewer cards" (final review N1, N4).

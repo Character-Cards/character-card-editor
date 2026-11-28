@@ -654,8 +654,9 @@ design.*
     converters, imports and the V3 export refuse more than 50,000 lorebook entries or assets and hold losses to a
     budget; the V3 export writes one `main` icon; the 8.3 card file names and `#` in `embeded://` paths are refused;
     JSON depth is measured on the text; the depth, clone and equality walks keep one frame per level, and names from a
-    file are kept in name maps, so a name costs its length, except in `Binaries.assets`, a known limit (BEYOND-SPEC).
-    The core uses fflate only in its tests; the workspace, and so the web app, still uses it to write zips.
+    file are kept in name maps, so a name costs its length, except in `Binaries.assets` (removed in phase 19). The
+    core uses fflate only in its tests; the workspace, and so the web app, writes its zips with its own `zipEntries`
+    (phase 19) and uses fflate only to deflate backup and export members.
 19. **The seventh audit.** (Phase 19, `2026-11-28-ccedit-phase19-design.md`.) ccedit follows character-card-specs at
     `70658ea`: a CHARX holds at most 100,000 entries, a PNG reader keeps at most 100,000 card chunks, and a ZIP member
     with more compressed data than its declared size allows is refused; the writers build both card texts before

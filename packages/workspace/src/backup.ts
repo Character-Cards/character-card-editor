@@ -62,28 +62,67 @@ export const STORED: ZipOptions = { level: 0 };
 
 const json = (value: unknown): Uint8Array => strToU8(`${JSON.stringify(value, null, 2)}\n`);
 
+/** The most bytes a ZIP member name holds (its 16-bit length field). */
+const MAX_MEMBER_NAME = 0xffff;
+
+/** A card as a refusal names it: its list name (cut short) and its id. */
+const cardLabel = (record: CardRecord): string => {
+  const name = record.summary.name;
+  return `The card ${JSON.stringify(name.length > 80 ? `${name.slice(0, 80)}…` : name)} (${record.id})`;
+};
+
 /** The backup zip of spec §4.4. Card ids must be plain ids (they name folders). */
 export function backupZip(cards: readonly StoredCard[], created: string): Uint8Array {
   // Member paths hold asset URIs, which a file supplies and may make long: they are kept in a NameMap and zipped from
   // a list (zipEntries), never as an object's keys (phase 19). A path set twice keeps its first place, as before.
   const files = new NameMap<Uint8Array | [Uint8Array, ZipOptions]>();
   const manifest: BackupManifest = { format: BACKUP_FORMAT, created, cards: cards.map((c) => c.record.id) };
-  files.set(MANIFEST, json(manifest));
+  const manifestBytes = json(manifest);
+  files.set(MANIFEST, manifestBytes);
+  const encoder = new TextEncoder();
   for (const { record, original, binaries } of cards) {
     if (!ID.test(record.id)) throw new BackupError(`The card id ${JSON.stringify(record.id)} can't name a folder.`);
     const dir = `cards/${record.id}/`;
     const { upgrade, ...plain } = record;
+    const before = files.size;
+    let cardBytes = 0;
+    const add = (path: string, v: Uint8Array | [Uint8Array, ZipOptions]): void => {
+      files.set(path, v);
+      cardBytes += (Array.isArray(v) ? v[0] : v).length;
+    };
     if (original) {
       const { bytes, ...meta } = original;
-      files.set(`${dir}card.json`, json({ record: plain, original: meta } satisfies CardFile));
+      add(`${dir}card.json`, json({ record: plain, original: meta } satisfies CardFile));
       // PNG and CHARX originals, pictures and assets are compressed already: store them (level 0), which keeps the
       // main thread's zipping short.
-      files.set(`${dir}original/${originalName(original.fileName)}`, original.container === "json" ? bytes : [bytes, STORED]);
+      const path = `${dir}original/${originalName(original.fileName)}`;
+      const size = encoder.encode(path).length;
+      if (size > MAX_MEMBER_NAME) {
+        throw new BackupError(`${cardLabel(record)} has an original file name of ${size} bytes in the backup, more than the ${MAX_MEMBER_NAME} a ZIP member name holds; it can't be backed up.`);
+      }
+      add(path, original.container === "json" ? bytes : [bytes, STORED]);
     } else {
-      files.set(`${dir}card.json`, json({ record: plain } satisfies CardFile));
+      add(`${dir}card.json`, json({ record: plain } satisfies CardFile));
     }
-    if (upgrade) files.set(`${dir}sidecar.json`, json(upgrade));
-    for (const [key, data] of binaryEntries(binaries)) files.set(`${dir}binaries/${encodeKey(key)}`, [data, STORED]);
+    if (upgrade) add(`${dir}sidecar.json`, json(upgrade));
+    for (const [key, data] of binaryEntries(binaries)) {
+      // encodeKey writes ASCII only, so the path's length is its size in bytes. A key that reads short can encode long:
+      // "/" takes 3 bytes and a 3-byte UTF-8 character 9.
+      const path = `${dir}binaries/${encodeKey(key)}`;
+      if (path.length > MAX_MEMBER_NAME) {
+        throw new BackupError(`${cardLabel(record)} has an asset whose name takes ${path.length} bytes in the backup, more than the ${MAX_MEMBER_NAME} a ZIP member name holds; it can't be backed up.`);
+      }
+      add(path, [data, STORED]);
+    }
+    // One card past a limit on its own (with the manifest, as a backup of it alone holds) can't be backed up in any
+    // set of cards: the refusal names it, rather than saying to back up fewer cards.
+    const own = files.size - before;
+    if (1 + own > MAX_ZIP_ENTRIES) {
+      throw new BackupError(`${cardLabel(record)} has ${own} files to back up: with the backup's own list, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with, so it can't be backed up.`);
+    }
+    if (manifestBytes.length + cardBytes > BACKUP_MAX_EXPANDED) {
+      throw new BackupError(`${cardLabel(record)} has ${cardBytes} bytes of files to back up: with the backup's own list, more than the ${BACKUP_MAX_EXPANDED} a backup can be read back with, so it can't be backed up.`);
+    }
   }
   // A reader takes at most MAX_ZIP_ENTRIES members (core's unzipMembers, as readBackup reads it): a larger backup is
   // refused here, where it is made, rather than written and found unreadable at restore.

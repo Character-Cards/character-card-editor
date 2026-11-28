@@ -11,6 +11,6 @@ export { Autosave, type Timers } from "./autosave.ts";
 export { Workspace, LOCK_WAIT_MS, CardReloadedError, ExtractError, NoOriginalError, NotEditorError, ReadOnlyWorkspaceError, WorkspaceError, type DecisionsApplied, type ImportResult, type ExportResult, type WorkspaceEvent, type WorkspaceOptions } from "./workspace.ts";
 export { canonicalJson, decisionKey, decisionsFileOf, encodeDecisions, type DecisionsFile } from "./decisions.ts";
 export { editPath, pendingInStep } from "./review.ts";
-export { exportCards, itemOutput, previewChanges, uniqueName, EXPORT_ZIP, type ExportItem, type ExportOptions } from "./export.ts";
+export { exportCards, itemOutput, previewChanges, uniqueName, EXPORT_ZIP, type ExportItem, type TakenNames, type ExportOptions } from "./export.ts";
 export { backupZip, readBackup, checkSidecar, encodeKey, decodeKey, withId, BackupError, BACKUP_FORMAT, MANIFEST, type BackupManifest, type BackupCard } from "./backup.ts";
 export { EditorLock, type LockChannel, type LockState, type EditorLockOptions } from "./lock.ts";

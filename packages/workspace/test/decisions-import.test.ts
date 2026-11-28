@@ -3,7 +3,8 @@ import { DecisionsFileError, getAt, type JsonObject } from "@ccedit/core";
 import { MemoryStore } from "../src/memory-store.ts";
 import { ReadOnlyWorkspaceError, Workspace } from "../src/workspace.ts";
 import { FlakyStore } from "./flaky-store.ts";
-import { jsonFile, stCard, v3Card } from "./fixtures.ts";
+import { jsonFile, stCard, storedCard, v3Card } from "./fixtures.ts";
+import type { UpgradeSidecar } from "../src/types.ts";
 
 const RATING = "tags-rating:/data/rating";
 const ENTRY0 = "appendix-f.sillytavern-entry:/data/character_book/entries/0";
@@ -108,3 +109,32 @@ describe("applyDecisionsFile (§3.5)", () => {
     expect(result).toEqual({ applied: 2, total: 3, cards: 2, unmatched: 1, failed: [] });
   });
 });
+
+// Phase 19 final review M1: #applyDecisions kept the sidecar's pending ids in a Set. A crafted backup's ids aren't
+// length-capped, and a Set hashes a string longer than 16,383 characters by its length alone, so 3,000 such ids cost
+// their number squared (5.7 s, where 750 took 0.14 s). They are kept in a name set, as withDecisionStates keeps them.
+test("applyDecisionsFile is linear in long pending ids", async () => {
+  const bytes = encoder.encode(JSON.stringify({ tool: "ccedit", version: 1, decisions: { "nothing/data/nowhere": { kind: "accept" } } }));
+  const run = async (n: number): Promise<number> => {
+    // Fresh strings each run, as a restored backup's JSON gives them: V8 keeps what it learns about a string it compared.
+    const ids: string[] = JSON.parse(JSON.stringify(Array.from({ length: n }, (_, i) => "c".repeat(16_392) + String(i).padStart(8, "0"))));
+    const changes = ids.map((id) => ({ id, step: "s", kind: "judgement" as const, path: "/data/name", before: undefined, after: 1, specRef: "", message: "" }));
+    const upgrade: UpgradeSidecar = { report: { form: "v3", specVersion: [3, 0], changes, specLosses: [] }, pending: JSON.parse(JSON.stringify(ids)), decisions: {} };
+    const stored = storedCard("c1");
+    const store = new MemoryStore();
+    await store.putCard({ ...stored, record: { ...stored.record, upgrade } });
+    const ws = await Workspace.open({ store });
+    await ws.card("c1"); // opened before the clock starts
+    const t = performance.now();
+    const result = await ws.applyDecisionsFile(["c1"], bytes);
+    const took = performance.now() - t;
+    expect(result).toEqual({ applied: 0, total: 1, cards: 0, unmatched: 1, failed: [] });
+    return took;
+  };
+  const best = async (n: number): Promise<number> => Math.min(await run(n), await run(n), await run(n));
+  const tSmall = await best(750);
+  const tBig = await best(3000);
+  // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
+  expect(tBig).toBeLessThan(10_000);
+  expect(tBig).toBeLessThan(8 * tSmall + 50);
+}, 120_000);

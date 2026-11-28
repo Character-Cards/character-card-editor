@@ -3,8 +3,8 @@ import { unzipSync } from "fflate";
 import { liftFile, type JsonObject } from "@ccedit/core";
 import { Workspace } from "../src/workspace.ts";
 import { MemoryStore } from "../src/memory-store.ts";
-import { uniqueName } from "../src/export.ts";
-import { cardChunk, jsonFile, makePng, v3Card, v3Lorebook } from "./fixtures.ts";
+import { exportCards, uniqueName, type ExportItem } from "../src/export.ts";
+import { cardChunk, jsonFile, makePng, storedCard, v3Card, v3Lorebook } from "./fixtures.ts";
 
 async function setup() {
   let n = 0;
@@ -73,3 +73,35 @@ test("uniqueName", () => {
   expect([uniqueName("a.v4.png", taken), uniqueName("a.v4.png", taken), uniqueName("a.v4.png", taken), uniqueName("noext", taken), uniqueName("noext", taken)])
     .toEqual(["a.v4.png", "a.v4-2.png", "a.v4-3.png", "noext", "noext-2"]);
 });
+
+// Phase 19 final review M2: the multi-card export kept its output names in a Set. An original's file name isn't
+// length-capped (a crafted backup's card.json), and a Set hashes a name longer than 16,383 characters by its length
+// alone, so 3,000 such names cost their number squared (5.4 s, where 750 took 0.2 s). They are kept in a name set.
+test("exportCards is linear in long original file names", () => {
+  const card = { spec: "chara_card_v4", spec_version: "4.0", data: { name: "a" } };
+  const itemsOf = (n: number): ExportItem[] => {
+    // Fresh strings each run: V8 keeps what it learns about a string it compared.
+    const names: string[] = JSON.parse(JSON.stringify(Array.from({ length: n }, (_, i) => `${"k".repeat(16_392)}${String(i).padStart(8, "0")}.json`)));
+    const { original, binaries } = storedCard("c1");
+    return names.map((fileName, i) => ({ id: `c${i}`, name: "a", kind: "card", card, binaries, original: { ...original!, fileName } }));
+  };
+  const run = (n: number): number => {
+    const items = itemsOf(n);
+    const t = performance.now();
+    // One requested: the files themselves, not zipped, so the names are what is measured beside the writes.
+    const { files, failed } = exportCards(items, 1, { format: "json", provenance: false });
+    const took = performance.now() - t;
+    expect([files.length, failed.length]).toEqual([n, 0]);
+    return took;
+  };
+  const best = (n: number): number => Math.min(run(n), run(n), run(n));
+  const tSmall = best(750);
+  const tBig = best(3000);
+  // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
+  expect(tBig).toBeLessThan(10_000);
+  expect(tBig).toBeLessThan(8 * tSmall + 50);
+  // Names given twice still get -2.
+  const twice = itemsOf(1);
+  const { files } = exportCards([...twice, { ...twice[0]!, id: "c9" }], 1, { format: "json", provenance: false });
+  expect(files.map((f) => f.name.slice(16_392))).toEqual(["00000000.v4.json", "00000000.v4-2.json"]);
+}, 120_000);

@@ -113,21 +113,58 @@ describe("more members than a 16-bit count holds", () => {
     expect(card.ok ? card.card.binaries.assets.size : card.reason).toBe(70_000);
   }, 120_000);
   it("a backup past the reader's 100,000 members is refused when made, not written unreadable", () => {
-    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets: many(MAX_ZIP_ENTRIES) })], "2026-11-28T00:00:00.000Z"))
-      .toThrow(new BackupError(`The backup would hold ${MAX_ZIP_ENTRIES + 3} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`));
+    // Two cards of 50,000 binaries: each fits a backup of its own, so the refusal says to back up fewer.
+    const two = [storedCard("c1", { sha256: SHA, assets: many(50_000) }), storedCard("c2", { sha256: SHA, assets: many(50_000) })];
+    expect(() => backupZip(two, "2026-11-28T00:00:00.000Z"))
+      .toThrow(new BackupError(`The backup would hold ${2 * 50_002 + 1} files, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with; back up fewer cards at a time.`));
+  }, 120_000);
+  // Final review N1: one card past the limit on its own can't be backed up in any smaller set, so the refusal names it.
+  it("one card past the 100,000 members on its own is refused by name", () => {
+    // The manifest, card.json, the original and 99,998 binaries: 100,001 files. One binary fewer fits.
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, name: "Big", assets: many(MAX_ZIP_ENTRIES - 2) })], "2026-11-28T00:00:00.000Z"))
+      .toThrow(new BackupError(`The card "Big" (c1) has ${MAX_ZIP_ENTRIES} files to back up: with the backup's own list, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with, so it can't be backed up.`));
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets: many(MAX_ZIP_ENTRIES - 3) })], "2026-11-28T00:00:00.000Z")).not.toThrow();
   }, 120_000);
   it("a backup past the reader's 2 GiB of files is refused when made, not written unreadable", () => {
-    // 2,049 binaries that share one MiB of bytes: 2,049 MiB in all, one MiB allocated.
+    // Binaries that share one MiB of bytes: 2,050 MiB in all over two cards, one MiB allocated.
     const mib = new Uint8Array(1024 * 1024);
-    const assets = new NameMap(Array.from({ length: 2049 }, (_, i): [string, Uint8Array] => [`embeded://assets/other/f${i}.bin`, mib]));
-    const t = performance.now();
-    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets })], "2026-11-28T00:00:00.000Z"))
+    const assets = (n: number) => new NameMap(Array.from({ length: n }, (_, i): [string, Uint8Array] => [`embeded://assets/other/f${i}.bin`, mib]));
+    let t = performance.now();
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, assets: assets(1025) }), storedCard("c2", { sha256: SHA, assets: assets(1025) })], "2026-11-28T00:00:00.000Z"))
       .toThrow(/^The backup would hold \d+ bytes of files, more than the 2147483648 a backup can be read back with; back up fewer cards at a time\.$/);
     // Refused before anything is zipped.
+    expect(performance.now() - t).toBeLessThan(2_000);
+    // One card of 2,049 MiB: refused by name (final review N1).
+    t = performance.now();
+    expect(() => backupZip([storedCard("c1", { sha256: SHA, name: "Big", assets: assets(2049) })], "2026-11-28T00:00:00.000Z"))
+      .toThrow(/^The card "Big" \(c1\) has \d+ bytes of files to back up: with the backup's own list, more than the 2147483648 a backup can be read back with, so it can't be backed up\.$/);
     expect(performance.now() - t).toBeLessThan(2_000);
     // The limit is readBackup's own.
     expect(BACKUP_MAX_EXPANDED).toBe(2 * 1024 * 1024 * 1024);
   }, 60_000);
+  // Final review N4: a binaries key is encoded for its member name (encodeKey), which can make a name that reads fine
+  // longer than a ZIP member name holds. That was a plain Error from the zip writer; it is a BackupError naming the
+  // card.
+  it("an asset whose encoded name is too long for a ZIP member is refused by name, as a BackupError", () => {
+    const key = `embeded://assets/other/${"語".repeat(11_000)}`; // 33,000 UTF-8 bytes, 99,000 encoded
+    const card = storedCard("c1", { sha256: SHA, name: "Long", assets: new NameMap([[key, Uint8Array.of(1)]]) });
+    const size = `cards/c1/binaries/${encodeKey(key)}`.length;
+    expect(size).toBeGreaterThan(0xffff);
+    expect(() => backupZip([card], "2026-11-28T00:00:00.000Z"))
+      .toThrow(new BackupError(`The card "Long" (c1) has an asset whose name takes ${size} bytes in the backup, more than the 65535 a ZIP member name holds; it can't be backed up.`));
+    let caught: unknown;
+    try {
+      backupZip([card], "2026-11-28T00:00:00.000Z");
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(BackupError);
+    // An original file name past the limit is refused the same way.
+    const named = storedCard("c2", { sha256: SHA, name: "Long" });
+    named.original!.fileName = `${"é".repeat(33_000)}.json`;
+    expect(() => backupZip([named], "2026-11-28T00:00:00.000Z"))
+      .toThrow(new BackupError(`The card "Long" (c2) has an original file name of ${"cards/c2/original/".length + 66_005} bytes in the backup, more than the 65535 a ZIP member name holds; it can't be backed up.`));
+  });
   it("an export zip of more than 65,535 files is read back whole", () => {
     const zip = zipEntries(Array.from({ length: 70_000 }, (_, i): [string, Uint8Array] => [`c${i}.json`, strToU8("{}")]));
     expect(unzipMembers(zip, 1e9).size).toBe(70_000);

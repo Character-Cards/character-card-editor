@@ -1,6 +1,6 @@
 import { zipEntries, type ZipEntry } from "./zip.ts";
 import { STORED } from "./backup.ts";
-import { authoredProvenance, baseNameFor, isObject, itemFileName, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
+import { authoredProvenance, baseNameFor, isObject, itemFileName, NameSet, outputName, planCard, provenanceOf, writeCard, type Binaries, type Change, type WriteCardOptions, type JsonObject, type OutputFormat, type Provenance, type Target } from "@ccedit/core";
 import { authoredForm, type CardId, type OriginalRecord } from "./types.ts";
 import type { ExportResult } from "./workspace.ts";
 
@@ -33,8 +33,14 @@ function baseOf(item: ExportItem): string {
   return baseNameFor(typeof data.name === "string" ? data.name : "");
 }
 
+/** The names uniqueName has given: a Set or, for names that may be long, a NameSet. */
+export interface TakenNames {
+  has(name: string): boolean;
+  add(name: string): unknown;
+}
+
 /** `name`, or `name` with -2, -3, … before its extension, whichever is not yet in `taken` (which it joins). */
-export function uniqueName(name: string, taken: Set<string>): string {
+export function uniqueName(name: string, taken: TakenNames): string {
   let out = name;
   if (taken.has(out)) {
     const dot = name.lastIndexOf(".");
@@ -89,7 +95,9 @@ export function previewChanges(item: ExportItem, options: ExportOptions): Change
 export function exportCards(items: readonly ExportItem[], requested: number, options: ExportOptions): ExportResult {
   const written: { name: string; bytes: Uint8Array }[] = [];
   const failed: ExportResult["failed"] = [];
-  const taken = new Set<string>();
+  // An original's file name isn't length-capped (a crafted backup's card.json): a Set hashes a name longer than 16,383
+  // characters by its length alone, so the names are kept in a name set (phase 19).
+  const taken = new NameSet();
   for (const item of items) {
     const { format, target } = itemOutput(item.kind, options.format, options.target ?? "v4");
     try {

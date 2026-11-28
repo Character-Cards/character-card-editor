@@ -221,7 +221,7 @@ converter version), unless you pass `--no-provenance`.
   repair notes or 32,000,000 characters of their pointers). A CHARX whose deflate data is damaged is refused as
   zlib refuses it. A PNG with more than 100,000 card chunks or more than 100,000 asset chunks is refused, and a
   picture given to the PNG writer must start with a 13-byte IHDR chunk and hold at most 1,000,000 chunks. Writing a
-  CHARX of more than 65,535 files (the card file and its assets), or one that would reach 4 GiB, is refused, as the
+  CHARX of more than 65,535 files (the card files and its assets), or one that would reach 4 GiB, is refused, as the
   reference refuses it: neither writes ZIP64, though ccedit reads a CHARX of up to 100,000 entries. Asset paths
   also refuse the 8.3 names of the card files (`card~1.jso` and the like), and an `embeded://` path refuses `#`. A
   language tag longer than 255 characters is no tag. JSON nested more than 1,000 levels deep is measured on the text
@@ -516,6 +516,10 @@ app is the same page with the same IndexedDB data.
   reports it as cancelled. A backup from a newer version of the editor is refused with a message.
 - A backup holds at most 100,000 files and 2 GiB of them in all, the most a backup is restored with; a larger one is
   refused when it is made, with a message to back up fewer cards at a time, not written and found unreadable later.
+  A card that passes a limit on its own (about 99,997 asset files or more beside its card, original and review files,
+  or 2 GiB of them) can't be backed up in any set, and the message names it. So does an asset or original name that
+  takes more than 65,535 bytes as a backup's member name (a key is percent-encoded there: `/` takes 3 bytes, and a
+  character of 3 UTF-8 bytes takes 9).
 - Restore checks what it reads instead of trusting it: each card's list entry (name, error and pending counts,
   picture) is worked out again from the card, and a card whose review data has the wrong shape fails on its own
   with the reason.

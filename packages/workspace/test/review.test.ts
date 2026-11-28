@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { applyPatch, getAt, liftJson, type JsonObject } from "@ccedit/core";
 import { ReadOnlyWorkspaceError, Workspace } from "../src/workspace.ts";
+import { decisionSteps, pendingInStep } from "../src/review.ts";
+import type { UpgradeSidecar } from "../src/types.ts";
 import { FlakyStore } from "./flaky-store.ts";
 import { MemoryStore } from "../src/memory-store.ts";
 import { jsonFile, stCard, v3Card } from "./fixtures.ts";
@@ -177,3 +179,30 @@ describe("fix round 1", () => {
     expect(r.upgrade?.decisions[ENTRY1]).toEqual({ kind: "accept" });
   });
 });
+
+// Phase 19 final review M3: pendingInStep asked the pending array (includes) once per change, and each decision's undo
+// record asked it again, so accepting a step of n judgements cost n squared: a lorebook of 50,000 entries whose
+// settings each give an appendix-f.sillytavern-entry judgement took 2.3 s, where 12,500 took 0.16 s. One name set now.
+test("Accept all of a step is linear in its judgements", () => {
+  const STEP = "appendix-f.sillytavern-entry";
+  const sidecarOf = (n: number): UpgradeSidecar => {
+    const changes = Array.from({ length: n }, (_, i) => ({ id: `${STEP}:/data/character_book/entries/${i}`, step: STEP, kind: "judgement" as const, path: `/data/character_book/entries/${i}`, before: undefined, after: 1, specRef: "", message: "" }));
+    // Other string objects than the report's, as a stored sidecar gives them.
+    return { report: { form: "v3", specVersion: [3, 0], changes, specLosses: [] }, pending: JSON.parse(JSON.stringify(changes.map((c) => c.id))), decisions: {} };
+  };
+  const run = (n: number): number => {
+    const sidecar = sidecarOf(n);
+    const t = performance.now();
+    const ids = pendingInStep(sidecar, STEP);
+    const steps = decisionSteps(sidecar, ids.map((changeId) => ({ changeId, decision: { kind: "accept" } })));
+    const took = performance.now() - t;
+    expect([ids.length, steps.length, steps[n - 1]!.before.pending]).toEqual([n, n, true]);
+    return took;
+  };
+  const best = (n: number): number => Math.min(run(n), run(n), run(n));
+  const tSmall = best(12_500);
+  const tBig = best(50_000);
+  // A guard against a collapse only; the ratio is the check (quadratic: 16 times the small run, linear: 4).
+  expect(tBig).toBeLessThan(5_000);
+  expect(tBig).toBeLessThan(8 * tSmall + 50);
+}, 120_000);

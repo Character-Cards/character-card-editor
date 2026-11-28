@@ -8,7 +8,7 @@ import { exportCards, previewChanges, type ExportItem } from "./export.ts";
 import { History, HISTORY_BYTES, HISTORY_CAP, applyWithInverse, withDecisionStates, type DecisionStep, type HistoryEntry } from "./history.ts";
 import { openStore } from "./open.ts";
 import { liftOriginal, originalOf, recordOf, takeOps } from "./original-ops.ts";
-import { decisionStep, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
+import { decisionSteps, judgementOf, pendingInStep, rejectOps, requirePending } from "./review.ts";
 import { IMAGE_KEY, type Store, type StoreFallback } from "./store.ts";
 import { summarize } from "./summary.ts";
 import { authoredForm, originOf, type CardId, type Origin, type CardRecord, type CardSummary, type Decision, type OriginalRecord, type SaveState, type StorageMode, type StoredCard, type UpgradeSidecar } from "./types.ts";
@@ -798,7 +798,7 @@ export class Workspace {
 
   /** Record decisions (and apply `ops`) as one undoable step. */
   #decide(id: CardId, w: Working, sidecar: UpgradeSidecar, decided: { changeId: string; decision: Decision }[], ops: PatchOp[], label: string): void {
-    const steps: DecisionStep[] = decided.map((d) => decisionStep(sidecar, d.changeId, d.decision));
+    const steps: DecisionStep[] = decisionSteps(sidecar, decided);
     const { doc, inverse } = applyWithInverse(w.record.card, ops);
     this.#change(id, w, doc, withDecisionStates(sidecar, steps, "after"), { ops: [...ops], inverse, label, decisions: steps });
   }
@@ -900,7 +900,8 @@ export class Workspace {
   #applyDecisions(id: CardId, w: Working, decisions: Readonly<Record<string, Decision>>): string[] {
     const sidecar = w.record.upgrade;
     if (!sidecar) return [];
-    const pending = new Set(sidecar.pending);
+    // A crafted backup's ids aren't length-capped: a name set, as withDecisionStates keeps them (phase 19).
+    const pending = new NameSet(sidecar.pending);
     const decided: { changeId: string; decision: Decision }[] = [];
     const used: string[] = [];
     const ops: PatchOp[] = [];

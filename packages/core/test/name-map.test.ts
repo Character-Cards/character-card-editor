@@ -189,18 +189,30 @@ describe("long names of one length cost their length", () => {
     expect(best(2, () => unzipMembers(z, 1e9))).toBeLessThan(2000);
   }, 60_000);
   it("a CHARX and a JSON write of 1,500 asset URIs of 16,400 characters (were 2.9 s and 0.5 s)", () => {
-    const paths = longNames(1500, 16_400, "assets/other/").map((p) => `${p}.png`);
-    const doc = {
-      spec: "chara_card_v4", spec_version: "4.0",
-      data: { name: "a", assets: paths.map((p, i) => ({ type: "other", uri: `embeded://${p}`, name: `n${i}`, ext: "png" })) },
+    const cardOf = (n: number) => {
+      const paths = longNames(n, 16_400, "assets/other/").map((p) => `${p}.png`);
+      const doc = {
+        spec: "chara_card_v4", spec_version: "4.0",
+        data: { name: "a", assets: paths.map((p, i) => ({ type: "other", uri: `embeded://${p}`, name: `n${i}`, ext: "png" })) },
+      };
+      // A Map or an object of the caller's would cost the names' number squared (V8 hashes a long name by its length);
+      // a NameMap doesn't, and the writers don't add to it.
+      const assets = new NameMap<Uint8Array>();
+      for (const p of paths) assets.set(`embeded://${p}`, new Uint8Array([1]));
+      return { doc, assets };
     };
-    // A Map or an object of the caller's would cost the names' number squared (V8 hashes a long name by its length);
-    // a NameMap doesn't, and the writers don't add to it.
-    const assets = new NameMap<Uint8Array>();
-    for (const p of paths) assets.set(`embeded://${p}`, new Uint8Array([1]));
-    let changes = 0;
-    expect(best(2, () => { changes = writeV4(doc, { assets }, "charx").changes.length; })).toBeLessThan(1500);
-    expect(changes).toBe(0);
-    expect(best(2, () => writeV4(doc, { assets }, "json"))).toBeLessThan(1000);
-  }, 60_000);
+    const small = cardOf(375);
+    const big = cardOf(1500);
+    let changes = -1;
+    // Best of three each, small against large: the ratio is the check (quadratic: 16 times the small run, linear: 4),
+    // so load on the machine moves both. The absolute bounds only guard against a collapse.
+    for (const format of ["charx", "json"] as const) {
+      const tSmall = best(3, () => writeV4(small.doc, { assets: small.assets }, format));
+      const tBig = best(3, () => { changes = writeV4(big.doc, { assets: big.assets }, format).changes.length; });
+      expect(tBig).toBeLessThan(10_000);
+      expect(tBig).toBeLessThan(8 * tSmall + 50);
+      // The CHARX keeps every asset; the JSON can't hold them, and records each.
+      expect(changes).toBe(format === "charx" ? 0 : 1500);
+    }
+  }, 120_000);
 });

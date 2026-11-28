@@ -132,7 +132,9 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   once; the later listings are ignored.
 - **A backup is held to those limits when it is made** (phase 19): a backup of more than 100,000 files, or of more
   than 2 GiB of files in all (`BACKUP_MAX_EXPANDED`, the limit restore reads with), is refused with a `BackupError`
-  that says to back up fewer cards at a time, rather than written and found unreadable at restore.
+  that says to back up fewer cards at a time, rather than written and found unreadable at restore. A card that passes
+  either limit on its own, or whose asset or original name takes more than 65,535 bytes as a member name (encoded),
+  is refused by name, since no smaller set of cards helps (phase 19 final review).
 - **ccedit's own zip writer** (phase 19): backups and the multi-card export are written by the workspace's
   `zipEntries`, from a list of members, where they were written with fflate's `zipSync`, whose object of member paths
   cost the number of long paths squared. It writes what `zipSync` writes, and past 65,535 members adds the ZIP64 end
