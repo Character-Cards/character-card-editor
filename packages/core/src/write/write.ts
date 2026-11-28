@@ -2,11 +2,11 @@ import { clone, isObject, type JsonObject } from "../json.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { ReadError, WriteError } from "../errors.ts";
-import { assetPathKey, FOLDER_CLASH, isBytes, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
+import { assetPathKey, bytesView, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 import { isPng, readChunks, textChunk, textKeyword, writeChunks, type PngChunk } from "../container/png.ts";
 import { storedZip } from "../container/zip-write.ts";
 import { mediaType } from "../assets.ts";
-import { v4AsV3 } from "../down/down.ts";
+import { checkExportable, v4AsV3 } from "../down/down.ts";
 import { CORE_VERSION } from "../version.ts";
 import { BIGINT_WRITE, NOT_FINITE_WRITE, unwritable } from "../finite.ts";
 import { tidyDocMacros } from "../macro-tidy.ts";
@@ -193,20 +193,48 @@ export function checkTarget(kind: "card" | "lorebook", format: OutputFormat, tar
 
 
 /** Each asset's bytes read once, as the reference's checkedAssets reads them (a getter can't pass with one value and
- * be written with another), and refused when they aren't bytes. Own keys only; `__proto__` is an ordinary key. */
+ * be written with another), and refused when they aren't bytes; the picture too. Bytes are taken in every form the
+ * readers take (packages/CHOICES.md, "Byte inputs": bytesView), as the bytes they cover. Own keys only; `__proto__`
+ * is an ordinary key. */
 function readAssets(binaries: Binaries): Binaries {
   const assets: Record<string, Uint8Array> = {};
   for (const [uri, bytes] of Object.entries(binaries.assets)) {
-    if (!isBytes(bytes)) throw new WriteError("bad-path", `${uri}: its bytes are not a Uint8Array (an asset is {path, bytes})`);
-    Object.defineProperty(assets, uri, { value: bytes, enumerable: true, writable: true, configurable: true });
+    const view = bytesView(bytes);
+    if (view === undefined) throw new WriteError("bad-path", `${uri}: its bytes are not a typed array, DataView or ArrayBuffer (an asset is {path, bytes})`);
+    Object.defineProperty(assets, uri, { value: view, enumerable: true, writable: true, configurable: true });
   }
-  return { ...binaries, assets };
+  const given: unknown = binaries.image;
+  if (given === undefined) return { ...binaries, assets };
+  const image = bytesView(given);
+  if (image === undefined) throw new WriteError("bad-png", "the picture is not a PNG");
+  return { ...binaries, assets, image };
 }
 
-/** The V4 document with provenance and its assets laid out for the format, and the files the container holds. */
+/** A CHARX's asset files by archive path, from the binaries' `embeded://` keys, each checked on its own first (an unsafe
+ * path, a path that is another's up to case and form), then a path used as a file and as a folder, as the reference's
+ * checkedAssets does. The card files of the archive are files too: no asset may use one as a folder (`card.json/x.png`). */
+function archiveFiles(binaries: Binaries): [string, string, Uint8Array][] {
+  const keys = new Map<string, string>();
+  const taken: [string, string, Uint8Array][] = [];
+  for (const [uri, file] of Object.entries(binaries.assets)) {
+    if (!uri.startsWith(EMBEDDED)) continue;
+    taken.push([uri, archivePath(uri, keys), file]);
+  }
+  const cardFiles = ["card_v4.json", "card.json"];
+  const marks = folderClashes([...cardFiles, ...taken.map((t) => t[1])]);
+  const clashing = marks.findIndex(Boolean);
+  if (clashing >= 0) {
+    throw new WriteError("bad-path", `The asset ${JSON.stringify(taken[clashing - cardFiles.length]![0])} ${FOLDER_CLASH}, so the CHARX can't hold it.`);
+  }
+  return taken;
+}
+
+/** The V4 document with provenance and its assets laid out for the format, and the files the container holds. The
+ * checks come in the reference's order: the bytes, a CHARX's asset paths, then the card's URIs (its numbers are the
+ * caller's, after these). */
 function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: Map<string, Uint8Array>; inlined?: Inlined[] } {
-  checkNumbers(source);
   const binaries = readAssets(given);
+  const taken = format === "charx" ? archiveFiles(binaries) : [];
   const doc = clone(source);
   checkAssetUris(doc);
   if (options.provenance) withProvenance(doc, options.provenance);
@@ -237,21 +265,6 @@ function layout(source: JsonObject, given: Binaries, format: OutputFormat, optio
   }
   // A Map, so a path such as `__proto__` is an ordinary key and an integer-like path keeps its place.
   const files = new Map<string, Uint8Array>();
-  const keys = new Map<string, string>();
-  // Each asset is read once and checked on its own first (an unsafe path, a path that is another's up to case and form);
-  // a path used as a file and as a folder is reported after those, as the reference's checkedAssets does. The card
-  // files of the archive are files too: no asset may use one as a folder (`card.json/x.png`).
-  const taken: [string, string, Uint8Array][] = [];
-  for (const [uri, file] of Object.entries(binaries.assets)) {
-    if (!uri.startsWith(EMBEDDED)) continue;
-    taken.push([uri, archivePath(uri, keys), file]);
-  }
-  const cardFiles = ["card_v4.json", "card.json"];
-  const marks = folderClashes([...cardFiles, ...taken.map((t) => t[1])]);
-  const clashing = marks.findIndex(Boolean);
-  if (clashing >= 0) {
-    throw new WriteError("bad-path", `The asset ${JSON.stringify(taken[clashing - cardFiles.length]![0])} ${FOLDER_CLASH}, so the CHARX can't hold it.`);
-  }
   const held = new Set<string>();
   for (const [uri, path, file] of taken) {
     files.set(path, file);
@@ -366,11 +379,18 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   const kind = source.spec === "lorebook_v4" ? "lorebook" : "card";
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
+  // The reference's order: the V3 export's writers export the card first (Step 1's refusals), then check the bytes, a
+  // CHARX's asset paths and the card's URIs (layout); a number JSON can't hold is found as the card is written, after
+  // a V3 PNG's picture is read and before a V4 PNG's is.
+  const v3 = options.target !== "v4";
+  if (v3 && kind === "card") checkExportable(source);
   const { doc, image, files, inlined } = layout(source, binaries, format, options, rec);
-  const down = options.target === "v4" ? undefined : v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
-  // The picture is checked after the card and its URIs, as the reference's writers check it.
-  if (format === "png" && image) {
-    for (const c of pictureChunks(image)) {
+  const first = format === "png" && image && v3 ? pictureChunks(image) : undefined;
+  checkNumbers(source);
+  const picture = first ?? (format === "png" && image ? pictureChunks(image) : undefined);
+  const down = v3 ? v4AsV3(doc, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true }) : undefined;
+  if (picture) {
+    for (const c of picture) {
       const keyword = textKeyword(c);
       const removed = keyword === null ? null : removedChunk(keyword);
       // A card chunk (`ccv3`) is replaced by the card written, and the reader already noted one it skipped. Every

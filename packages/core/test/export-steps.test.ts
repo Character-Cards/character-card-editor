@@ -182,14 +182,14 @@ describe("V3 export steps 8 to 10, as the reference writes them", () => {
     same(card({ assets: [asset({ alt: "a", rating: "general", credit: "c", license: { id: "MIT" }, localizations: {}, extra: 1, later: null })] }));
   });
 
-  test.fails("[§ phase 18 T3] V3X step 10: lang and variant_of go to asset_info for the first asset of a (type, name) pair; later ones are dropped", () => {
+  test("V3X step 10: lang and variant_of go to asset_info for the first asset of a (type, name) pair; later ones are dropped", () => {
     same(card({ assets: [asset({ lang: "fr" }), asset({ lang: "de", variant_of: "main" }), asset({ name: "other", type: "background", variant_of: "x" })] }));
     same(card({ assets: [asset({ name: "a" }), asset({ name: "a", lang: "fr" }), asset({ name: "a", lang: "de", variant_of: "a" })] }));
     same(card({ assets: [asset({ lang: 5, variant_of: ["x"] }), asset({ name: "b", lang: "en" })] }));
     same(card({ assets: [asset({ type: "inline", name: "z", lang: "it" }), asset({ type: "x-risu-asset", name: "z", lang: "es" })] }));
   });
 
-  test.fails("[§ phase 18 T3] V3X step 10: the main icon is written main when 2+ icons, one not a variant, and no other is named main", () => {
+  test("V3X step 10: the main icon is written main when 2+ icons, one not a variant, and no other is named main", () => {
     same(card({ assets: [asset({ name: "face" }), asset({ name: "face-fr", lang: "fr", variant_of: "face" })] }));
     same(card({ assets: [asset({ name: "face-fr", lang: "fr", variant_of: "face" }), asset({ name: "face" }), asset({ name: "face-de", lang: "de", variant_of: "face" }), asset({ name: "o", lang: "x", variant_of: "other" })] }));
     same(card({ assets: [asset({ name: "face" }), asset({ name: "other" })] }));

@@ -95,18 +95,42 @@ function comparable(doc: JsonObject): JsonObject {
   const rated = [data.rating, ...(Array.isArray(data.assets) ? data.assets.map((a) => (a as JsonObject).rating) : [])]
     .filter((r): r is string => typeof r === "string" && RATINGS.includes(r));
   if (rated.length) data.rating = rated.reduce((a, b) => (RATINGS.indexOf(b) > RATINGS.indexOf(a) ? b : a));
-  // V3X step 10 writes the main icon `main` when the card has 2+ icons and one of them is not a variant, and the
-  // variants that name it follow (difference 10; reported `changed`).
+  // V3X step 10's main names (difference 10; packages/CHOICES.md, "V3 export, main names"; reported `changed`): of 2+
+  // icons exactly one is `main` (the one non-variant, else the first non-variant, else the first; the variants that
+  // named it follow, and a variant_of `main` that named no icon is dropped first), and of 2+ backgrounds named `main`
+  // the others take the first free `main2`, `main3`, …. The renames are not undone.
   if (Array.isArray(data.assets)) {
-    const icons = (data.assets as JsonObject[]).filter((a) => a.type === "icon");
+    const assets = (data.assets as JsonObject[]).map((a) => ({ ...a }));
+    const icons = assets.filter((a) => a.type === "icon");
     const variant = (a: JsonObject) => typeof a.lang === "string" && typeof a.variant_of === "string";
-    const mains = icons.filter((a) => !variant(a));
-    const main = mains[0];
-    if (icons.length >= 2 && mains.length === 1 && main && main.name !== "main" && !icons.some((a) => a !== main && a.name === "main")) {
-      const old = main.name;
-      data.assets = (data.assets as JsonObject[]).map((a) => (a === main ? { ...a, name: "main" }
-        : a.type === "icon" && variant(a) && a.variant_of === old ? { ...a, variant_of: "main" } : a));
+    const rename = (pick: JsonObject) => {
+      const old = pick.name;
+      for (const a of icons) if (a.variant_of === "main") delete a.variant_of;
+      pick.name = "main";
+      for (const a of icons) if (a !== pick && variant(a) && a.variant_of === old) a.variant_of = "main";
+    };
+    const oneMain = (group: JsonObject[]) => {
+      const named = group.filter((a) => a.name === "main");
+      if (named.length < 2) return;
+      const keep = named.find((a) => !variant(a)) ?? named[0]!;
+      const used = new Set([...group.map((a) => a.name), ...assets.map((a) => a.variant_of)]);
+      let k = 2;
+      for (const a of named) {
+        if (a === keep) continue;
+        while (used.has(`main${k}`)) k++;
+        a.name = `main${k}`;
+        used.add(a.name);
+      }
+    };
+    if (icons.length >= 2) {
+      const mains = icons.filter((a) => !variant(a));
+      const main = mains[0];
+      if (mains.length === 1 && main && main.name !== "main" && !icons.some((a) => a !== main && a.name === "main")) rename(main);
+      if (!icons.some((a) => a.name === "main")) rename(icons.find((a) => !variant(a)) ?? icons[0]!);
+      else oneMain(icons);
     }
+    oneMain(assets.filter((a) => a.type === "background"));
+    data.assets = assets;
   }
   const book = data.character_book as JsonObject | undefined;
   if (book && Array.isArray(book.entries)) {

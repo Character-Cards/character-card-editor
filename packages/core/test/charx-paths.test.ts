@@ -1,7 +1,6 @@
 // The CHARX asset paths the writer refuses (packages/CHOICES.md, "CHARX, asset paths"): every case of the vendored
 // fixtures/spec/write/charx-paths.json. The reserved card file names fold case A-Z only.
 import { describe, expect, test } from "vitest";
-import { SHORT_NAMES } from "./helpers/short-names.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { liftJson } from "../src/lift/lift.ts";
@@ -26,6 +25,6 @@ function outcome(path: string): string {
 describe("CHARX, asset paths (fixtures/spec/write/charx-paths.json)", () => {
   test("the fixture has its 74 cases", () => expect(CASES).toHaveLength(74));
   for (const c of CASES) {
-    (SHORT_NAMES.has(c.path) ? test.fails : test)(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(outcome(c.path)).toBe(c.refused ? "refused" : "written"));
+    test(`${JSON.stringify(c.path)} ${c.refused ? "is refused" : "is written"}`, () => expect(outcome(c.path)).toBe(c.refused ? "refused" : "written"));
   }
 });

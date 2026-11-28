@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { SHORT_NAMES } from "./helpers/short-names.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assetPathKey, unsafeAssetPath, unsafeEmbeddedUri } from "../src/asset-path.ts";
@@ -7,12 +6,12 @@ import { liftJson } from "../src/lift/lift.ts";
 import { writeV4 } from "../src/write/write.ts";
 import { WriteError } from "../src/errors.ts";
 import { runInNewContext } from "node:vm";
-import { isBytes } from "../src/asset-path.ts";
+import { bytesView, isBytes } from "../src/asset-path.ts";
 
 const CASES = JSON.parse(readFileSync(fileURLToPath(new URL("../../../fixtures/spec/write/charx-paths.json", import.meta.url)), "utf8")) as { path: string; refused: boolean }[];
 
 describe("unsafeAssetPath", () => {
-  for (const c of CASES) (SHORT_NAMES.has(c.path) ? test.fails : test)(JSON.stringify(c.path), () => expect(unsafeAssetPath(c.path) !== null).toBe(c.refused));
+  for (const c of CASES) test(JSON.stringify(c.path), () => expect(unsafeAssetPath(c.path) !== null).toBe(c.refused));
 });
 
 describe("unsafeEmbeddedUri", () => {
@@ -57,6 +56,7 @@ import { folderClashes } from "../src/asset-path.ts";
 import { unpackCard, FolderError } from "../src/folder/index.ts";
 import { unpack } from "../src/container/unpack.ts";
 import { storedZip } from "../src/container/zip-write.ts";
+import { makePng } from "./helpers/png.ts";
 
 const PATHS = ["a.png", "A.PNG", "é.png", "É.png", "é.png", "ς.png", "σ.png", "Σ.png", "ß.png", "SS.png", "ǆ.png", "ǅ.png", "İ.png", "ſ.png", "K.png", "K.png",
   "a", "a/b.png", "A/B.png", "card.json/x.png", "card.json", "CARD_V4.JSON", "conin$", "CONOUT$.x", "a/ConIn$ .png", "a<b", "a;b", "x/y?", "｜.png", "ａ＜ｂ.png", "．．／x", "ok/fine.png", "", "a//b"];
@@ -158,27 +158,47 @@ describe("the first problem is the reference's (checkedAssets)", () => {
     const written = writeV4(card([uri, uri]), { assets }, "json");
     expect(written.changes.filter((c) => c.kind === "loss")).toEqual([]);
   });
-  test("an asset whose bytes are not a Uint8Array is refused: an asset is {path, bytes}", () => {
+  test("an asset whose bytes are no typed array, DataView or ArrayBuffer is refused: an asset is {path, bytes}", () => {
     const uri = "embeded://a.png";
-    for (const bad of [undefined, "abc", [1, 2], null, { length: 1 }]) {
+    for (const bad of [undefined, "abc", [1, 2], null, { length: 1 }, { [Symbol.toStringTag]: "ArrayBuffer" }]) {
       const assets = { [uri]: bad } as unknown as Record<string, Uint8Array>;
       const thrown = catchError(() => writeV4(card([uri]), { assets }, "charx"));
       expect(thrown).toBeInstanceOf(WriteError);
       expect((thrown as Error).message).toContain("an asset is {path, bytes}");
-      expect((thrown as Error).message).toContain(`${uri}: its bytes are not a Uint8Array`);
+      expect((thrown as Error).message).toContain(`${uri}: its bytes are not a typed array, DataView or ArrayBuffer`);
     }
   });
-  test("a spoofed DataView, a plain DataView and a Float32Array are refused by every writer", () => {
+  test("a spoofed DataView, a plain DataView and a Float32Array are taken by every writer as the bytes they cover (bytesView)", () => {
     const uri = "embeded://a.png";
-    const spoof = new DataView(new ArrayBuffer(1));
+    const spoof = new DataView(new Uint8Array([5]).buffer);
     Object.defineProperty(spoof, Symbol.toStringTag, { value: "Uint8Array" });
-    for (const bad of [spoof, new DataView(new ArrayBuffer(1)), new Float32Array(1)]) {
-      const assets = { [uri]: bad } as unknown as Record<string, Uint8Array>;
-      for (const format of ["json", "charx"] as const) {
-        expect(catchError(() => writeV4(card([uri]), { assets }, format))).toBeInstanceOf(WriteError);
-      }
-      expect(catchError(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeInstanceOf(FolderError);
+    for (const view of [spoof, new DataView(new Uint8Array([5]).buffer), new Float32Array(1)]) {
+      const assets = { [uri]: view } as unknown as Record<string, Uint8Array>;
+      for (const format of ["json", "charx"] as const) expect(catchError(() => writeV4(card([uri]), { assets }, format))).toBeUndefined();
+      expect(catchError(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeUndefined();
+      expect(isBytes(view)).toBe(false);
+      expect(bytesView(view)).toStrictEqual(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
     }
+    expect(ref.bytesView(new Float32Array(1))).toStrictEqual(bytesView(new Float32Array(1)));
+  });
+  test("bytesView takes what the reference's takes, by internal slots", () => {
+    const buf = new Uint8Array([1, 2, 3, 4]).buffer;
+    const inputs: unknown[] = [new Uint8Array(buf, 1, 2), new Int16Array(buf, 2, 1), new DataView(buf, 1, 3), buf, new SharedArrayBuffer(2),
+      runInNewContext("new Uint16Array([1, 2])"), runInNewContext("new ArrayBuffer(3)"), Buffer.from([7]), [1], "x", null, 5, {}];
+    for (const x of inputs) {
+      const mine = bytesView(x);
+      const theirs = ref.bytesView(x);
+      expect(mine === undefined ? undefined : [...mine]).toStrictEqual(theirs === undefined ? undefined : [...theirs]);
+    }
+    // A Uint8Array, of this realm or another, is taken as it is (isBytes), not copied.
+    const own = new Uint8Array(2);
+    expect(bytesView(own)).toBe(own);
+    const other = runInNewContext("new Uint8Array([1])") as Uint8Array;
+    expect(bytesView(other)).toBe(other);
+    // A view's own `buffer` and `byteLength` properties don't change what it covers.
+    const lying = new DataView(new Uint8Array([9]).buffer);
+    Object.defineProperty(lying, "byteLength", { value: 50 });
+    expect([...bytesView(lying)!]).toStrictEqual([9]);
   });
   test("a Node Buffer and a cross-realm Uint8Array are bytes", () => {
     expect(isBytes(Buffer.from([1]))).toBe(true);
@@ -221,5 +241,73 @@ describe("writers and readers apply the clash and the new key", () => {
     expect(notes.some((m) => m.includes('"a/b.png"'))).toBe(true);
     expect(notes.some((m) => m.includes('"card.json/x.png"'))).toBe(true);
     expect(Object.keys(u.binaries.assets)).toHaveLength(3);
+  });
+});
+
+// Phase 18 Task 3: the reference's cbab27a rule (packages/CHOICES.md, "CHARX, asset paths").
+describe("8.3 names of the card files and # in an embeded:// path", () => {
+  const SHORT = ["CARD~1.JSO", "CARD_V~1.JSO", "card_v~12.jso", "card~1", "Card~9.x.y", "card_v~3"];
+  const NOT_SHORT = ["card~.jso", "card~a.jso", "a/card~1.jso", "card~1x", "cards~1.jso", "card_v4~1.jso", "card~1.jso/x.png", "card-1.jso"];
+  test.each([...SHORT, ...NOT_SHORT])("%j as the reference's rule says", (p) => {
+    expect(unsafeAssetPath(p) !== null).toBe(ref.unsafeAssetPath(p));
+    expect(unsafeAssetPath(p) !== null).toBe(SHORT.includes(p));
+  });
+  test.each(["embeded://card_v4.json#.png", "embeded://a#b", "embeded://a.png#", " embeded://x#y "])("%j is refused, as the reference refuses it", (u) => {
+    expect(ref.unsafeEmbeddedUri(u)).toBe(true);
+    expect(unsafeEmbeddedUri(u)).toContain("#");
+  });
+  test("every writer refuses them, and the folder writer", () => {
+    for (const uri of ["embeded://a#b.png", "embeded://CARD~1.JSO"]) {
+      const assets = { [uri]: new Uint8Array([1]) };
+      for (const format of ["json", "png", "charx"] as const) {
+        const e = catchError(() => writeV4(card([uri]), { assets, image: makePng() }, format));
+        expect(e, `${format} ${uri}`).toBeInstanceOf(WriteError);
+        expect((e as WriteError).code).toBe("bad-path");
+      }
+      const f = catchError(() => unpackCard(card([uri]), "card", { assets }, { container: "charx" }));
+      expect(f).toBeInstanceOf(FolderError);
+      expect((f as FolderError).problems.map((p) => p.path)).toContain(uri);
+    }
+  });
+  test("readers keep them, with a note: the card's uri, and a CHARX file of an 8.3 name", () => {
+    const lifted = liftJson({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N", assets: [{ type: "x", uri: "embeded://a#b.png", name: "a", ext: "png" }] } });
+    expect(lifted.report.changes.some((c) => c.path === "/data/assets/0/uri" && c.message.includes("#"))).toBe(true);
+    const j = new TextEncoder().encode(JSON.stringify({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "N" } }));
+    const u = unpack(storedZip([["card.json", j], ["CARD~1.JSO", new Uint8Array([1])]]));
+    expect(u.notes.some((n) => n.message.includes('"CARD~1.JSO"'))).toBe(true);
+    expect(Object.keys(u.binaries.assets)).toStrictEqual(["embeded://CARD~1.JSO"]);
+  });
+});
+
+describe("the path checks are index loops: a 400 KB adversarial path checks in under 100 ms", () => {
+  const N = 400_000;
+  const timed = (run: () => unknown): number => {
+    const t = performance.now();
+    run();
+    return performance.now() - t;
+  };
+  test("a long run of spaces inside a segment (the device-name trim)", () => {
+    const p = `a${" ".repeat(N)}b.png`;
+    expect(timed(() => expect(unsafeAssetPath(p)).toBeNull())).toBeLessThan(100);
+    expect(timed(() => expect(unsafeAssetPath(`con${" ".repeat(N)}.png`)).not.toBeNull())).toBeLessThan(100);
+  });
+  test("a long run of spaces and controls inside a uri (the URL parser's trim)", () => {
+    const u = `embeded://a${" ".repeat(N)}b.png`;
+    expect(timed(() => expect(unsafeEmbeddedUri(u)).toBeNull())).toBeLessThan(100);
+    const c = `embeded://a${"\u0001 ".repeat(N / 2)}b.png`;
+    expect(timed(() => expect(unsafeEmbeddedUri(c)).not.toBeNull())).toBeLessThan(100);
+  });
+  test("an 8.3-like name with a long run of digits", () => {
+    expect(timed(() => expect(unsafeAssetPath(`card~${"1".repeat(N)}x`)).toBeNull())).toBeLessThan(100);
+    expect(timed(() => expect(unsafeAssetPath(`card~${"1".repeat(N)}.${"j".repeat(N)}`)).not.toBeNull())).toBeLessThan(100);
+  });
+  test("many segments, in the writers and the folder writer", () => {
+    const deepPath = `${"a/".repeat(N / 2 - 4)}x.png`;
+    const uri = `embeded://${deepPath}`;
+    expect(timed(() => expect(unsafeEmbeddedUri(uri)).toBeNull())).toBeLessThan(100);
+    const assets = { [uri]: new Uint8Array([1]) };
+    // JSON: a ZIP name holds at most 65,535 bytes.
+    expect(timed(() => writeV4(card([uri]), { assets }, "json"))).toBeLessThan(1000);
+    expect(timed(() => unpackCard(card([uri]), "card", { assets }, { container: "json" }))).toBeLessThan(1000);
   });
 });

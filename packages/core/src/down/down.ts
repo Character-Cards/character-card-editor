@@ -2,10 +2,10 @@ import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { Recorder, keepOriginal, ownNamespace } from "../recorder.ts";
+import { Recorder, keepOriginal, ownNamespace, TOO_MANY_LOSSES } from "../recorder.ts";
 import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
-import { WriteError } from "../errors.ts";
-import { MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
+import { ReadError, WriteError } from "../errors.ts";
+import { exportItems, MAX_JSON_DEPTH, nestedTooDeep } from "../container/safe.ts";
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { writtenDepth, writtenTalkativeness } from "../written-v3.ts";
 import { splitV4 } from "../decorators.ts";
@@ -105,13 +105,15 @@ function inOrder(out: JsonObject, src: JsonObject): JsonObject {
 }
 
 class Down {
-  readonly rec = new Recorder();
+  /** Held to the loss budget (packages/CHOICES.md, "Loss reports"); with extras on, the changes count too. */
+  readonly rec: Recorder;
   readonly kept: JsonObject = {};
   readonly mode: "keep" | "drop";
   readonly extras: boolean;
   constructor(mode: "keep" | "drop", extras: boolean) {
     this.mode = mode;
     this.extras = extras;
+    this.rec = new Recorder({ budget: true, countChanges: extras });
   }
 
   /** A value the reference export leaves out (references/v3-export.md, "Losses"): its spec loss under `step`, and
@@ -632,8 +634,67 @@ function tagList(tags: Tag[], written: string | undefined, pov: Json | undefined
 /** An asset as Step 10 holds it while it works: its index in the input, and what is written. */
 interface Held { i: number; type: string; uri: string; name: string; ext: string; lang?: string; variant_of?: string }
 
+/** A variant has both `lang` and `variant_of` (3.1, "Language variants"). */
+const isVariant = (a: Held): boolean => a.lang !== undefined && a.variant_of !== undefined;
+
+/** Each `variant_of` of `group` that is `name`, which no asset of the group has: it named no asset and would come to
+ * name the one about to be renamed `name`, so it is dropped (the reference's dropDangling). A loss in both modes: the
+ * renames are not undone by V3.1 to V4 (the round trip's difference 10), so a kept `variant_of` would come back naming
+ * the renamed asset. */
+function dropDangling(group: readonly Held[], name: string, down: Down): void {
+  for (const a of group) {
+    if (a.variant_of !== name) continue;
+    const at = `/data/assets/${a.i}/variant_of`;
+    down.rec.specLoss(at, "dropped", rule(10));
+    down.rec.add({ step: "down.assets", kind: "loss", path: at, before: a.variant_of, after: undefined, specRef: SPEC_REF,
+      message: `The variant_of ${JSON.stringify(name)} named no asset, and in V3 it would name the icon renamed ${JSON.stringify(name)}, so it was left out.` });
+    delete a.variant_of;
+  }
+}
+
+/** One icon written `main` (reported changed), after each `variant_of` that was `main`, naming no asset, is dropped;
+ * the variants that named it by its old name follow it. */
+function renameMain(pick: Held, icons: readonly Held[], down: Down): void {
+  const old = pick.name;
+  dropDangling(icons, "main", down);
+  pick.name = "main";
+  down.rec.specLoss(`/data/assets/${pick.i}/name`, "changed", rule(10));
+  down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${pick.i}/name`, before: old, after: "main", specRef: SPEC_REF,
+    message: `The main icon ${JSON.stringify(old)} is written "main" in V3, as the reference export does.` });
+  for (const a of icons) {
+    if (a !== pick && isVariant(a) && a.variant_of === old) {
+      a.variant_of = "main";
+      down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
+      down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${a.i}/variant_of`, before: old, after: "main", specRef: SPEC_REF,
+        message: `The icon ${JSON.stringify(a.name)} is a variant of "main" in V3, the renamed main icon.` });
+    }
+  }
+}
+
+/** Of two or more assets of `group` named `main`, the first that isn't a variant (else the first) keeps the name and
+ * each other takes the first free `main2`, `main3`, …, reported changed. A name is free when no asset of the group has
+ * it and no asset of `list` names it in its `variant_of` (the reference's oneMain). */
+function oneMain(list: readonly Held[], group: readonly Held[], down: Down): void {
+  const named = group.filter((a) => a.name === "main");
+  if (named.length < 2) return;
+  const keep = named.find((a) => !isVariant(a)) ?? named[0]!;
+  const used = new Set(group.map((a) => a.name));
+  for (const a of list) if (a.variant_of !== undefined) used.add(a.variant_of);
+  let k = 2;
+  for (const a of named) {
+    if (a === keep) continue;
+    while (used.has(`main${k}`)) k++;
+    a.name = `main${k}`;
+    used.add(a.name);
+    const at = `/data/assets/${a.i}/name`;
+    down.rec.specLoss(at, "changed", rule(10));
+    down.rec.add({ step: "down.assets", kind: "info", path: at, before: "main", after: a.name, specRef: SPEC_REF,
+      message: `Another ${a.type} named "main" is written ${JSON.stringify(a.name)} in V3, which allows one.` });
+  }
+}
+
 /** V3X step 10: `assets` as `{type, uri, name, ext}`, the language variants in `extensions.asset_info`, and the
- * main icon written `main`. */
+ * main names (packages/CHOICES.md, "V3 export, main names"). */
 function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Down): void {
   const raw = get(src, "assets");
   if (!Array.isArray(raw)) {
@@ -676,25 +737,19 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
   // and no other is named `main`; the variants that name it follow.
   const icons = list.filter((a) => a.type === "icon");
   if (icons.length >= 2) {
-    const isVariant = (a: Held): boolean => a.lang !== undefined && a.variant_of !== undefined;
     const mains = icons.filter((a) => !isVariant(a));
     const main = mains[0];
     if (mains.length === 1 && main !== undefined && main.name !== "main" && !icons.some((a) => a !== main && a.name === "main")) {
-      const old = main.name;
-      main.name = "main";
-      down.rec.specLoss(`/data/assets/${main.i}/name`, "changed", rule(10));
-      down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${main.i}/name`, before: old, after: "main", specRef: SPEC_REF,
-        message: `The main icon ${JSON.stringify(old)} is written "main" in V3, as the reference export does.` });
-      for (const a of icons) {
-        if (isVariant(a) && a.variant_of === old) {
-          a.variant_of = "main";
-          down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
-          down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${a.i}/variant_of`, before: old, after: "main", specRef: SPEC_REF,
-            message: `The icon ${JSON.stringify(a.name)} is a variant of "main" in V3, the renamed main icon.` });
-        }
-      }
+      renameMain(main, icons, down);
     }
+    // V3 holds exactly one icon named `main` when it has two or more (packages/CHOICES.md, "V3 export, main names"):
+    // with none, the first icon that isn't a variant (else the first) is named `main`, and the variants that named it
+    // follow; with more, the first that isn't a variant (else the first) keeps it and the others are `main2`, ….
+    if (!icons.some((a) => a.name === "main")) renameMain(icons.find((a) => !isVariant(a)) ?? icons[0]!, icons, down);
+    else oneMain(list, icons, down);
   }
+  // 3.1 takes at most one background named `main`, variants counted; a card with none is valid, and none is named.
+  oneMain(list, list.filter((a) => a.type === "background"), down);
 
   // asset_info: the first asset of a (type, name) pair claims it; a later one's lang and variant_of are dropped.
   const info: Json[] = [];
@@ -719,13 +774,24 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
   data.assets = list.map((a) => ({ type: a.type, uri: a.uri, name: a.name, ext: a.ext }));
 }
 
-/** V3X step 1 (a card only; references/v3-export.md): the depth first, then the frame. Throws WriteError. */
+/** V3X step 1 (a card only; references/v3-export.md): the item limits first (packages/CHOICES.md, "Conversion, item
+ * limits": two lengths, read before anything else), then the depth, then the frame. Throws WriteError. */
 function check(doc: JsonObject): JsonObject {
+  const many = exportItems(doc);
+  if (many !== null) throw new WriteError("too-large", `The card can't be exported to V3: ${many}.`);
   if (nestedTooDeep(doc)) throw new WriteError("too-deep", `The card can't be exported to V3: nested deeper than ${MAX_JSON_DEPTH} levels.`);
   if (!isObject(doc) || get(doc, "spec") !== "chara_card_v4" || !isObject(get(doc, "data"))) {
     throw new WriteError("not-v4", "The card can't be exported to V3: not a V4 card.");
   }
   return doc.data as JsonObject;
+}
+
+/** Throws the WriteError v4AsV3 would throw for a card Step 1 refuses (the item limits, the depth, not V4, too many
+ * numbers that aren't finite), and nothing else: a writer asks first, as the reference's writers export the card
+ * before they check anything else. */
+export function checkExportable(doc: JsonObject): void {
+  check(doc);
+  if (finiteCopy(doc, () => undefined) === undefined) throw new WriteError("not-finite", `The card can't be exported to V3: ${TOO_MANY_NON_FINITE}.`);
 }
 
 function card(input: JsonObject, down: Down): JsonObject {
@@ -891,13 +957,21 @@ function lorebook(input: JsonObject, down: Down): JsonObject {
  * originals) rides along unchanged. The document passed in is not changed.
  *
  * A card follows the reference export (references/v3-export.md), step by step, with its loss report as `specLosses`;
- * all 15 steps (phase 12 Tasks 1 to 3; a standalone lorebook is not a card and keeps its own path). A card that Step 1 refuses (not a V4 card, or
- * nested deeper than 1000 levels) throws WriteError ("not-v4", "too-deep") with the reference's reason in its
- * message, as the reference's writers throw CardError; nothing is recorded. `extras` (default on) keeps ccedit's
+ * all 15 steps (phase 12 Tasks 1 to 3; a standalone lorebook is not a card and keeps its own path). A card that Step 1 refuses (more
+ * than 50,000 lorebook entries or assets, nested deeper than 1000 levels, or not a V4 card) throws WriteError
+ * ("too-large", "too-deep", "not-v4") with the reference's reason in its message, as the reference's writers throw
+ * CardError; nothing is recorded. So does a loss report past the budget (packages/CHOICES.md, "Loss reports"; "too-large"). `extras` (default on) keeps ccedit's
  * Appendix F forms of scripts and variables.
  */
 export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
   const down = new Down(options.v4Only ?? "keep", options.extras ?? true);
-  const out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
+  let out: JsonObject;
+  try {
+    out = kind === "lorebook" ? lorebook(doc, down) : card(doc, down);
+  } catch (e) {
+    // The record past its budget refuses the card with the reference's text, as the export's other refusals.
+    if (e instanceof ReadError && e.message === TOO_MANY_LOSSES) throw new WriteError("too-large", `The card can't be exported to V3: ${TOO_MANY_LOSSES}.`);
+    throw e;
+  }
   return { doc: out, changes: down.rec.changes, specLosses: kind === "card" ? down.rec.sortedSpecLosses() : [] };
 }

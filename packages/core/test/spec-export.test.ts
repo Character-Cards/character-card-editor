@@ -57,25 +57,9 @@ const roundTripWanted = (c: ExportCase): unknown =>
  * losses.json that ccedit's export doesn't report yet (every step reports). The task that fixes one removes it.
  */
 // Phase 15 Task 3 fixed the last one ("localizations-empty: roundtrip": the lift now reads a moved empty locales map as
-// an empty localizations, as toV4 does).
-const KNOWN: Record<string, string> = {
-  // Phase 18 Task 0 (character-card-specs cbab27a), all [§ phase 18 T3]: V3X step 10's main names.
-  "background-main-twice": "/data/assets/1/name",
-  "background-main-twice: losses": "/0",
-  "icon-main-none": "/data/assets/1/name",
-  "icon-main-none: losses": "/0",
-  "icon-main-none: roundtrip": "/data/assets/1/name",
-  "icon-main-twice": "/data/assets/1/name",
-  "icon-main-twice: losses": "/0/kind",
-  "icon-main-twice: roundtrip": "/data/assets/1/lang",
-  "background-main-twice: roundtrip": "/data/assets/1/name",
-  "icon-main-twice-variant-of: roundtrip": "/data/assets/1/name",
-  "icon-main-twice-variant-of": "/data/assets/1/name",
-  "icon-main-twice-variant-of: losses": "/0",
-  "icon-main-variant-of-main": "/data/assets/0/name",
-  "icon-main-variant-of-main: losses": "/0",
-  "icon-main-variant-of-main: roundtrip": "/data/assets/0/name",
-};
+// an empty localizations, as toV4 does). Phase 18 Task 3 fixed the 15 that character-card-specs cbab27a added (V3X step
+// 10's main names).
+const KNOWN: Record<string, string> = {};
 
 function check(name: string, actual: Json, expected: unknown): void {
   const pinned = Object.hasOwn(KNOWN, name) ? KNOWN[name] : undefined;

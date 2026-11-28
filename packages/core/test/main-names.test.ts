@@ -1,0 +1,237 @@
+// Phase 18 Task 3: the V3 export's main names (packages/CHOICES.md, "V3 export, main names"), its item limits and loss
+// budget ("Conversion, item limits", "Loss reports"), the writers' check order and the byte views they take ("Byte
+// inputs"), each against the vendored reference (character-card-specs cbab27a).
+import { describe, expect, test } from "vitest";
+import { v4AsV3, writeCard, WriteError, type Json, type JsonObject } from "../src/index.ts";
+import { exportV3, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.ts";
+import { withoutOwn } from "./helpers/without-own.ts";
+import { makePng } from "./helpers/png.ts";
+import { unpack } from "../src/container/unpack.ts";
+
+const card = (data: JsonObject, top: JsonObject = {}): JsonObject => ({ spec: "chara_card_v4", spec_version: "4.0", ...top, data: { name: "A", ...data } });
+const asset = (extra: JsonObject = {}): JsonObject => ({ type: "icon", uri: "ccdefault:", name: "main", ext: "png", ...extra });
+
+/** ccedit's card (its own keys removed) and spec losses, extras off, against the reference's; the input unchanged. */
+function same(input: JsonObject): void {
+  const before = structuredClone(input);
+  const ref = exportV3(structuredClone(input) as never);
+  expect(ref.error).toBeUndefined();
+  for (const v4Only of ["keep", "drop"] as const) {
+    const r = v4AsV3(input, "card", { extras: false, v4Only });
+    expect(withoutOwn(r.doc)).toStrictEqual(ref.card as Json);
+    expect(r.specLosses).toStrictEqual(ref.losses);
+  }
+  expect(input).toStrictEqual(before);
+}
+
+/** The error `run` throws (fails when it throws none). */
+function thrown(run: () => unknown): Error {
+  try {
+    run();
+  } catch (e) {
+    return e as Error;
+  }
+  throw new Error("expected a throw");
+}
+
+describe("V3 export, main names", () => {
+  test("two icons named main: the first that isn't a variant keeps it, the other is main2, reported changed", () => {
+    same(card({ assets: [asset(), asset({ uri: "embeded://b.png" })] }));
+    same(card({ assets: [asset({ lang: "fr", variant_of: "x" }), asset({ uri: "embeded://b.png" }), asset({ uri: "embeded://c.png" })] }));
+    same(card({ assets: [asset({ lang: "fr", variant_of: "x" }), asset({ lang: "de", variant_of: "x" })] }));
+  });
+  test("a mainN that an asset's name or variant_of takes is skipped", () => {
+    same(card({ assets: [asset(), asset({ name: "main2" }), asset({ uri: "embeded://c.png" }), asset({ name: "o", type: "background", lang: "x", variant_of: "main3" }), asset({ uri: "embeded://d.png" })] }));
+  });
+  test("backgrounds: two or more named main are renamed as the icons; none named main is valid and left so", () => {
+    same(card({ assets: [asset({ type: "background" }), asset({ type: "background", uri: "embeded://b.png" })] }));
+    same(card({ assets: [asset({ type: "background", lang: "fr", variant_of: "main" }), asset({ type: "background" }), asset({ type: "background", name: "main2" })] }));
+    same(card({ assets: [asset({ type: "background", name: "a" }), asset({ type: "background", name: "b" })] }));
+  });
+  test("icons and none named main: the first that isn't a variant is named main, and a variant_of main is dropped first", () => {
+    same(card({ assets: [asset({ name: "a" }), asset({ name: "b" })] }));
+    same(card({ assets: [asset({ name: "a", lang: "fr", variant_of: "q" }), asset({ name: "b", lang: "de", variant_of: "q" })] }));
+    same(card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" })] }));
+    same(card({ assets: [asset({ name: "a" }), asset({ name: "a-fr", lang: "fr", variant_of: "a" }), asset({ name: "b", lang: "de", variant_of: "main" })] }));
+  });
+  test("random asset lists give the reference's card and losses", () => {
+    let seed = 11;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+    const names = ["main", "main2", "main3", "a", "b"];
+    for (let t = 0; t < 400; t++) {
+      const assets = Array.from({ length: 1 + rnd(6) }, (_, i) => {
+        const a: JsonObject = { type: ["icon", "background", "other"][rnd(3)]!, uri: `embeded://f${i}.png`, name: names[rnd(names.length)]!, ext: "png" };
+        if (rnd(3) === 0) a.lang = "fr";
+        if (rnd(3) === 0) a.variant_of = names[rnd(names.length)]!;
+        return a;
+      });
+      same(card({ assets }));
+    }
+  });
+  test("each rename is an info change; a dropped variant_of is a loss in both modes, never kept to come back naming the renamed icon", () => {
+    const input = card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" }), asset({ type: "background" }), asset({ type: "background", uri: "embeded://b.png" })] });
+    for (const v4Only of ["keep", "drop"] as const) {
+      const r = v4AsV3(input, "card", { extras: false, v4Only });
+      const at = (p: string) => r.changes.filter((c) => c.path === p).map((c) => [c.kind, c.before, c.after]);
+      expect(at("/data/assets/0/name")).toStrictEqual([["info", "a", "main"]]);
+      expect(at("/data/assets/4/name")).toStrictEqual([["info", "main", "main2"]]);
+      expect(at("/data/assets/2/variant_of")).toStrictEqual([["loss", "main", undefined]]);
+      expect((((r.doc.data as JsonObject).extensions as JsonObject).ccedit as JsonObject | undefined)?.v4).toBeUndefined();
+    }
+  });
+});
+
+describe("V3 export, item limits and loss budget", () => {
+  const list = (n: number, item: Json = 0): Json[] => new Array<Json>(n).fill(item);
+  let deep: Json = 0;
+  for (let i = 0; i < 1100; i++) deep = [deep];
+  const cases: [string, JsonObject][] = [
+    ["more than 50,000 entries, null items counted", card({ character_book: { entries: list(50_001, null) } })],
+    ["more than 50,000 assets", card({ assets: list(50_001, {}) })],
+    ["the entries first", card({ character_book: { entries: list(50_001) }, assets: list(50_001) })],
+    ["before the depth and the numbers that aren't finite", card({ assets: list(50_001), extensions: { deep, bad: list(1001, Number.NaN) } })],
+  ];
+  for (const [name, input] of cases) {
+    test(`${name}: refused with the reference's text, in under a second, every writer too`, () => {
+      const reason = exportV3(input as never).error!;
+      expect(reason).toMatch(/^more than 50000 (lorebook entries|assets)$/);
+      const t = performance.now();
+      const e = thrown(() => v4AsV3(input, "card", { extras: false }));
+      expect(performance.now() - t).toBeLessThan(1000);
+      expect(e).toBeInstanceOf(WriteError);
+      expect(e.message).toContain(reason);
+      for (const format of ["json", "png", "charx"] as const) {
+        const w = thrown(() => writeCard(input, { assets: {}, image: makePng() }, format, { target: "v31" }));
+        expect(w).toBeInstanceOf(WriteError);
+        expect(w.message).toContain(reason);
+      }
+    });
+  }
+  test("at the limits the card is exported", () => {
+    expect(() => v4AsV3(card({ character_book: { entries: list(50_000, null) }, assets: list(50_000, null) }), "card", { extras: false })).not.toThrow();
+  });
+  test("a loss report past 16,000,000 characters of pointers refuses the export, extras on or off, with the reference's text", () => {
+    const input = card({}, { ["k".repeat(16_000_000)]: 1 });
+    const reason = exportV3(input as never).error!;
+    expect(reason).toBe("more than 1000000 losses, or more than 16000000 characters of loss pointers");
+    for (const extras of [false, true]) {
+      for (const v4Only of ["keep", "drop"] as const) {
+        const e = thrown(() => v4AsV3(input, "card", { extras, v4Only }));
+        expect(e).toBeInstanceOf(WriteError);
+        expect(e.message).toContain(reason);
+      }
+    }
+    expect(thrown(() => writeCard(input, { assets: {} }, "charx", { target: "v4+v31" })).message).toContain(reason);
+  });
+  test("more than 1,000,000 losses refuse it", { timeout: 60_000 }, () => {
+    const input = card({ tags: list(1_000_001, 0) });
+    const reason = exportV3(input as never).error!;
+    expect(reason).toBe("more than 1000000 losses, or more than 16000000 characters of loss pointers");
+    const e = thrown(() => v4AsV3(input, "card", { extras: false, v4Only: "drop" }));
+    expect(e).toBeInstanceOf(WriteError);
+    expect(e.message).toContain(reason);
+  });
+});
+
+describe("the writers' check order is the reference's", () => {
+  const bytes = new Uint8Array([1]);
+  test("the V3 export's refusal comes before the card's URIs", () => {
+    let deep: Json = 0;
+    for (let i = 0; i < 1100; i++) deep = [deep];
+    const inputs = [
+      card({ assets: [asset({ uri: "embeded://../x" })], extensions: { deep } }),
+      card({ assets: [asset({ uri: "embeded://../x" }), ...new Array<Json>(50_001).fill(null)] }),
+    ];
+    for (const input of inputs) {
+      const ref = thrown(() => writeCharxWithV3(input as never, []));
+      expect(thrown(() => writePngWithV3(input as never)).message).toBe(ref.message);
+      for (const format of ["json", "png", "charx"] as const) {
+        const e = thrown(() => writeCard(input, { assets: {}, image: makePng() }, format, { target: format === "json" ? "v31" : "v4+v31" }));
+        expect(e).toBeInstanceOf(WriteError);
+        expect(e.message).toContain(ref.message);
+      }
+    }
+  });
+  test("CHARX: the asset paths before the card's URIs", () => {
+    const input = card({ assets: [asset({ uri: "embeded://../x" }), asset({ uri: "embeded://a\\b.png", name: "b" })] });
+    const ref = thrown(() => writeCharxWithV3(input as never, [{ path: "a\\b.png", bytes }]));
+    expect(ref.message).toContain("unsafe asset path");
+    for (const target of ["v4", "v4+v31"] as const) {
+      const e = thrown(() => writeCard(input, { assets: { "embeded://a\\b.png": bytes } }, "charx", { target }));
+      expect(e).toBeInstanceOf(WriteError);
+      expect(e.message).toContain("a\\\\b.png");
+      expect(e.message).toContain("backslash");
+    }
+  });
+  test("the card's URIs before its numbers", () => {
+    const input = card({ assets: [asset({ uri: "embeded://../x" })], extensions: { n: Number.NaN } });
+    const ref = thrown(() => writeCharxWithV3(input as never, []));
+    expect(ref.message).toContain("unsafe asset uri");
+    for (const format of ["json", "charx"] as const) {
+      const e = thrown(() => writeCard(input, { assets: {} }, format, { target: "v4" }));
+      expect((e as WriteError).code).toBe("bad-path");
+    }
+  });
+  test("a V3 PNG: the picture before the numbers", () => {
+    const input = card({ extensions: { n: Number.NaN } });
+    const bad = makePng().slice(0, 8);
+    const iendOnly = new Uint8Array([...makePng().slice(0, 8), 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+    for (const picture of [bad, iendOnly]) {
+      const ref = thrown(() => writePngWithV3(input as never, picture));
+      expect(ref.message).not.toContain("not finite");
+      const e = thrown(() => writeCard(input, { assets: {}, image: picture }, "png", { target: "v4+v31" }));
+      expect((e as WriteError).code).toBe("bad-png");
+    }
+    // With a good picture the number is refused.
+    expect((thrown(() => writeCard(input, { assets: {}, image: makePng() }, "png", { target: "v4+v31" })) as WriteError).code).toBe("not-finite");
+  });
+});
+
+describe("the writers take bytes in every form the readers take", () => {
+  const uri = "embeded://a.png";
+  const doc = card({ assets: [asset({ uri, name: "a" })] });
+  const views = (): [string, unknown][] => {
+    const buf = new ArrayBuffer(4);
+    new Uint8Array(buf).set([9, 1, 2, 9]);
+    return [
+      ["a DataView", new DataView(buf, 1, 2)],
+      ["a Float32Array's bytes", new Uint8Array(new Float32Array([1]).buffer).slice(0, 2).buffer],
+      ["an Int16Array", new Int16Array(new Uint8Array([1, 2]).buffer)],
+      ["an ArrayBuffer", new Uint8Array([1, 2]).buffer],
+      ["a Uint8Array window", new Uint8Array(buf, 1, 2)],
+    ];
+  };
+  test.each(views())("%s is written as the bytes it covers", (_, view) => {
+    const expected = (() => {
+      const v = view as ArrayBufferView | ArrayBuffer;
+      return ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice() : new Uint8Array(v).slice();
+    })();
+    const w = writeCard(doc, { assets: { [uri]: view as Uint8Array } }, "charx", { target: "v4" });
+    expect(new Uint8Array(unpack(w.bytes).binaries.assets[uri]!)).toStrictEqual(expected);
+  });
+  test("a DataView with a spoofed tag is read by its own slots, not by properties it claims", () => {
+    const real = new DataView(new Uint8Array([7, 8]).buffer);
+    Object.defineProperty(real, Symbol.toStringTag, { value: "Uint8Array" });
+    Object.defineProperty(real, "byteLength", { value: 100 });
+    Object.defineProperty(real, "buffer", { value: new ArrayBuffer(100) });
+    const w = writeCard(doc, { assets: { [uri]: real as unknown as Uint8Array } }, "charx", { target: "v4" });
+    expect(new Uint8Array(unpack(w.bytes).binaries.assets[uri]!)).toStrictEqual(new Uint8Array([7, 8]));
+  });
+  test("an object that only claims to be an ArrayBuffer, an array and a string are refused", () => {
+    const fake = { [Symbol.toStringTag]: "ArrayBuffer", byteLength: 1 };
+    for (const bad of [fake, [1, 2], "ab", { length: 1 }]) {
+      const e = thrown(() => writeCard(doc, { assets: { [uri]: bad as unknown as Uint8Array } }, "charx", { target: "v4" }));
+      expect(e).toBeInstanceOf(WriteError);
+      expect(e.message).toContain("an asset is {path, bytes}");
+    }
+  });
+  test("a picture as an ArrayBuffer or a DataView is a picture", () => {
+    const png = makePng();
+    for (const picture of [png.slice().buffer, new DataView(png.slice().buffer)]) {
+      const w = writeCard(card({}), { assets: {}, image: picture as unknown as Uint8Array }, "png", { target: "v4+v31" });
+      expect(w.bytes.length).toBeGreaterThan(png.length);
+    }
+    const e = thrown(() => writeCard(card({}), { assets: {}, image: "png" as unknown as Uint8Array }, "png", { target: "v4" }));
+    expect(e).toBeInstanceOf(WriteError);
+  });
+});

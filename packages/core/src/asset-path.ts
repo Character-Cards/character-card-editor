@@ -16,11 +16,31 @@ function unsafeForm(path: string): string | null {
   for (const seg of path.split("/")) {
     if (seg === "" || seg === "." || seg === "..") return "has an empty, . or .. segment";
     if (seg.endsWith(".") || seg.endsWith(" ")) return "has a segment ending in a dot or a space";
-    if (DEVICE.test(seg.split(".")[0]!.replace(/ +$/, ""))) return "has a Windows device name";
+    // The part before the first `.`, less the spaces that end it, found with an index loop: `/ +$/` starts anew at
+    // every space of a run that isn't at the end, so a long run cost its length squared (the reference's audit6 H2).
+    const dot = seg.indexOf(".");
+    let end = dot < 0 ? seg.length : dot;
+    while (end > 0 && seg.charCodeAt(end - 1) === 0x20) end--;
+    // The longest device name, CONOUT$, has 7 characters.
+    if (end <= 7 && DEVICE.test(seg.slice(0, end))) return "has a Windows device name";
   }
   const lower = foldAscii(path);
   if (lower === "card.json" || lower === "card_v4.json") return "is a card file of the archive";
+  if (shortCardName(lower)) return "is a Windows short (8.3) name of a card file of the archive";
   return null;
+}
+
+const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+
+/** Whether a path (A to Z folded) is a card file's Windows short (8.3) name at the root, `card~1.jso` or `card_v~1.jso`:
+ * the reference's `^card(_v)?~[0-9]+(\.[^/]*)?$`, with an index loop (packages/CHOICES.md, "CHARX, asset paths"). */
+function shortCardName(lower: string): boolean {
+  let i = lower.startsWith("card_v~") ? 7 : lower.startsWith("card~") ? 5 : -1;
+  if (i < 0) return false;
+  const digits = i;
+  while (i < lower.length && isDigit(lower.charCodeAt(i))) i++;
+  if (i === digits) return false;
+  return i === lower.length || (lower.charCodeAt(i) === 0x2e && !lower.includes("/", i));
 }
 
 /** Why an asset path is refused, or null when it is accepted (the NFKC form is held to the same rule). */
@@ -86,12 +106,19 @@ export function folderClashes(paths: readonly string[]): boolean[] {
 }
 
 /** Why an asset `uri` is refused, or null: `embeded:` in any letter case must be `//` and a path that is accepted,
- * without a `%`. Any other value is not an embedded uri. The uri is checked as given and as a URL parser reads it
- * (leading and trailing C0 controls and spaces removed, every tab and line end removed); either refused is refused. */
+ * without a `%` or a `#`. Any other value is not an embedded uri. The uri is checked as given and as a URL parser
+ * reads it (leading and trailing C0 controls and spaces removed, every tab and line end removed); either refused is
+ * refused. */
 export function unsafeEmbeddedUri(uri: unknown): string | null {
   if (typeof uri !== "string") return null;
-  // eslint-disable-next-line no-control-regex
-  return unsafeUri(uri) ?? unsafeUri(uri.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, ""));
+  // The ends are found with index loops: `[\x00-\x20]+$` starts anew at every space of a run inside the uri, so a long
+  // run cost its length squared (the reference's audit6 H2).
+  let from = 0;
+  let to = uri.length;
+  while (from < to && uri.charCodeAt(from) <= 0x20) from++;
+  while (to > from && uri.charCodeAt(to - 1) <= 0x20) to--;
+  const parsed = uri.slice(from, to).replace(/[\t\n\r]/g, "");
+  return unsafeUri(uri) ?? (parsed === uri ? null : unsafeUri(parsed));
 }
 
 function unsafeUri(u: string): string | null {
@@ -99,6 +126,8 @@ function unsafeUri(u: string): string | null {
   const rest = u.slice("embeded:".length);
   if (!rest.startsWith("//")) return "is not embeded:// followed by a path";
   if (rest.includes("%")) return "has a % (an escape could decode to .. or /)";
+  // A URL parser ends the path at `#`: `embeded://card_v4.json#.png` would name the card file.
+  if (rest.includes("#")) return "has a # (a URL parser ends the path there)";
   return unsafeAssetPath(rest.slice(2));
 }
 
@@ -112,4 +141,38 @@ export function isBytes(x: unknown): x is Uint8Array {
   } catch {
     return false;
   }
+}
+
+/** A getter of a built-in prototype: it reads its receiver's internal slot, and throws for a value without one. */
+const slot = (proto: object, key: string): ((this: unknown) => unknown) => Object.getOwnPropertyDescriptor(proto, key)!.get! as (this: unknown) => unknown;
+const VIEWS = [Object.getPrototypeOf(Uint8Array.prototype) as object, DataView.prototype]
+  .map((p) => ({ buffer: slot(p, "buffer"), offset: slot(p, "byteOffset"), length: slot(p, "byteLength") }));
+const BUFFERS = [ArrayBuffer.prototype, ...(typeof SharedArrayBuffer === "function" ? [SharedArrayBuffer.prototype] : [])].map((p) => slot(p, "byteLength"));
+
+/**
+ * Bytes as the readers take them (packages/CHOICES.md, "Byte inputs"; the reference's bytesView): a Uint8Array (from
+ * any realm) as it is, another typed array or a DataView as the bytes it covers, an ArrayBuffer (shared too) whole;
+ * anything else is undefined. Each is told by its internal slots, read through the built-in getters, so neither a
+ * `Symbol.toStringTag` nor a `buffer` or `byteLength` property of its own can make a value pass or change what it covers
+ * (isBytes, phase 17).
+ */
+export function bytesView(x: unknown): Uint8Array | undefined {
+  if (typeof x !== "object" || x === null) return undefined;
+  if (isBytes(x)) return x;
+  for (const view of VIEWS) {
+    try {
+      return new Uint8Array(view.buffer.call(x) as ArrayBuffer, view.offset.call(x) as number, view.length.call(x) as number);
+    } catch {
+      // not this kind of view, or a detached one
+    }
+  }
+  for (const length of BUFFERS) {
+    try {
+      length.call(x);
+      return new Uint8Array(x as ArrayBuffer);
+    } catch {
+      // not this kind of buffer
+    }
+  }
+  return undefined;
 }

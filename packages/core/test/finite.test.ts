@@ -14,6 +14,7 @@ import { writeCard, writeV4 } from "../src/write/write.ts";
 import { v4AsV3 } from "../src/down/down.ts";
 import { atDepthLines } from "../src/lift/st-settings.ts";
 import type { Json, JsonObject } from "../src/json.ts";
+import { makePng } from "./helpers/png.ts";
 
 const FIXTURE = new URL("../../../fixtures/spec/convert/numbers-not-finite/", import.meta.url);
 const fixture = (name: string): Json => JSON.parse(readFileSync(new URL(name, FIXTURE), "utf8")) as Json;
@@ -175,7 +176,8 @@ describe("unwritable (phase 16 Task 3)", () => {
 });
 
 describe("writers", () => {
-  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+  // A picture the writers take (its first chunk a 13-byte IHDR): a V3 PNG writer reads it before the card's numbers.
+  const PNG = makePng();
   for (const format of ["json", "png", "charx"] as const) {
     for (const target of ["v4", "v4+v31", "v31"] as const) {
       if (format === "json" && target === "v4+v31") continue;

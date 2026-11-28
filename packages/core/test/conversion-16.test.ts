@@ -10,6 +10,7 @@ import { writeCard, type OutputFormat, type Target } from "../src/write/write.ts
 import { v4AsV3 } from "../src/down/down.ts";
 import { CardError, exportV3, refWriteCharx, refWriteJson, refWritePng, toV3, toV4, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
+import { makePng } from "./helpers/png.ts";
 
 const loss = (pointer: string, rule: string, kind: SpecLoss["kind"] = "dropped"): SpecLoss => ({ pointer, kind, rule });
 const at = (v: Json | undefined, ...path: (string | number)[]): Json | undefined =>
@@ -152,7 +153,8 @@ describe("V1 with data: data's required fields held to §2.3", () => {
 });
 
 describe("JSON and Writing, numbers: what no writer writes", () => {
-  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+  // A picture the writers take (its first chunk a 13-byte IHDR): a V3 PNG writer reads it before the card's numbers.
+  const PNG = makePng();
   const writers: [OutputFormat, Target][] = [["json", "v4"], ["json", "v31"], ["png", "v4"], ["png", "v4+v31"], ["png", "v31"],
     ["charx", "v4"], ["charx", "v4+v31"], ["charx", "v31"]];
   const thrown = (f: () => unknown): unknown => {

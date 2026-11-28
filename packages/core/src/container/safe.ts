@@ -108,6 +108,12 @@ export function tooManyItems(json: unknown): string | null {
   return isPlain(json) ? itemsOf(json, formOf(json)) : null;
 }
 
+/** The V3 export's item limits (packages/CHOICES.md, "Conversion, item limits"; the reference's export.ts
+ * tooManyItems): for a V4 card (its `spec`), the lorebook's entries, then the assets; null otherwise. */
+export function exportItems(json: unknown): string | null {
+  return isPlain(json) && json.spec === "chara_card_v4" ? cardItems(json.data) : null;
+}
+
 /** Throws ReadError("too-large") with the reference's text when `json` is past an item limit (tooManyItems). */
 export function checkItems<T>(json: T): T {
   const many = tooManyItems(json);

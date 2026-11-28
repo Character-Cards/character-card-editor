@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { liftJson } from "../src/lift/lift.ts";
 import { validate } from "../src/validate/index.ts";
 import type { JsonObject } from "../src/json.ts";
+import { refValidate } from "./helpers/reference.ts";
 
 const root = new URL("../../../fixtures/golden/inputs/", import.meta.url);
 const minimal = () => liftJson({ spec: "chara_card_v3", data: { name: "M", first_mes: "Hi." } }).doc;
@@ -111,4 +112,41 @@ describe("lint: entry ids", () => {
 
 test("lorebook schema", () => {
   expect(validate({ spec: "lorebook_v4", spec_version: "4.0", data: { extensions: {}, entries: [] } }, "lorebook")).toEqual([]);
+});
+
+// Phase 18 Task 3: packages/CHOICES.md, "Validation errors" (character-card-specs cbab27a, RESULT.audit6 L9).
+describe("uniqueItems: a long genders or targets list gets the short list past 100 items", () => {
+  const NOTE = "more errors are not listed: this list holds more items than it has distinct values";
+  const withData = (data: JsonObject): JsonObject => {
+    const doc = minimal();
+    Object.assign(doc.data as JsonObject, data);
+    return doc;
+  };
+  const schema = (doc: JsonObject) => validate(doc, "card").filter((d) => d.rule === "schema");
+  const script = (targets: unknown[]): JsonObject => ({ id: "s", name: "s", find: "a", replace: "b", targets } as JsonObject);
+  test("a 4-item genders gets every error, the reference's too", () => {
+    const doc = withData({ user_pov: { genders: ["male", "male", "female", "female"] }, name: 5 });
+    const ref = refValidate(doc as never, "v4");
+    expect(ref.errors.some((e) => e.message === NOTE)).toBe(false);
+    const errors = schema(doc);
+    expect(errors.some((d) => d.message === NOTE)).toBe(false);
+    expect(errors.some((d) => d.path === "/data/name")).toBe(true);
+    expect(errors.some((d) => d.path === "/data/user_pov/genders")).toBe(true);
+  });
+  test("at 100 items every error is listed", () => {
+    const errors = schema(withData({ user_pov: { genders: new Array(100).fill("male") }, name: 5 }));
+    expect(errors.some((d) => d.message === NOTE)).toBe(false);
+    expect(errors.some((d) => d.path === "/data/name")).toBe(true);
+  });
+  test.each([
+    ["genders", { user_pov: { genders: new Array(101).fill("male") } }, "/data/user_pov/genders"],
+    ["a script's targets", { scripts: [script(["display"]), script(new Array(101).fill({ "0": 0 }))] }, "/data/scripts/1/targets"],
+  ] as const)("past 100 items (%s): the first error and the note at that list, as the reference", (_, data, at) => {
+    const doc = withData(data as unknown as JsonObject);
+    const ref = refValidate(doc as never, "v4");
+    expect(ref.errors.at(-1)).toStrictEqual({ pointer: at, message: NOTE });
+    const errors = schema(doc);
+    expect(errors).toHaveLength(2);
+    expect(errors[1]).toMatchObject({ path: at, message: NOTE });
+  });
 });

@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { isIdLike, isObject, own, type Json, type JsonObject } from "../json.ts";
 import type { Binaries } from "../model.ts";
 import { pointer } from "../patch.ts";
-import { assetPathKey, FOLDER_CLASH, isBytes, folderClashes, unsafeAssetPath } from "../asset-path.ts";
+import { assetPathKey, bytesView, FOLDER_CLASH, folderClashes, unsafeAssetPath, unsafeEmbeddedUri } from "../asset-path.ts";
 
 /** A card folder (phase 5 §2): relative POSIX paths (no leading "/", no "..") to file contents. */
 export type FolderFiles = Map<string, Uint8Array>;
@@ -91,6 +91,24 @@ const notText = (path: string): boolean => [PICTURE, CARD_FILE, BOOK_FILE, FOLDE
 /** What a file system that ignores case and Unicode normalization (macOS, Windows) takes for the path's name. */
 const sameName = (p: string): string => p.normalize("NFC").toLowerCase().normalize("NFC");
 
+/** The paths whose name (sameName) is the name of a folder of another path: `a` of `A/b.png`. The names are sorted once
+ * with `/` lowest, so the paths under a folder come right after it, and each is compared with the next: the cost is
+ * a sort, not a string for each folder of each path, which a path of many segments made its length squared. */
+function folderNames(paths: readonly string[]): Set<string> {
+  // `/` becomes "\u0000\u0001" and a NUL "\u0000\u0002": an injective form in which a folder's separator sorts lowest.
+  const keys = paths.map((p) => sameName(p).replaceAll("\u0000", "\u0000\u0002").replaceAll("/", "\u0000\u0001"));
+  const order = keys.map((_, i) => i).sort((x, y) => (keys[x]! < keys[y]! ? -1 : keys[x]! > keys[y]! ? 1 : 0));
+  const out = new Set<string>();
+  for (let s = 0; s < order.length; ) {
+    const k = keys[order[s]!]!;
+    let e = s;
+    while (e < order.length && keys[order[e]!] === k) e++;
+    if (e < order.length && keys[order[e]!]!.startsWith(`${k}\u0000\u0001`)) for (let j = s; j < e; j++) out.add(paths[order[j]!]!);
+    s = e;
+  }
+  return out;
+}
+
 /** `obj` with `key` renamed to `as` and given `value`, every other key in place (own(): `__proto__` safe). */
 function replaceKey(obj: JsonObject, key: string, as: string, value: Json): JsonObject {
   const out: JsonObject = {};
@@ -102,7 +120,8 @@ function replaceKey(obj: JsonObject, key: string, as: string, value: Json): Json
 function assetPath(key: string): string | undefined {
   if (key.startsWith(EMBEDDED)) {
     const rel = key.slice(EMBEDDED.length);
-    return safeRelative(rel) && unsafeAssetPath(rel) === null && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
+    // The uri's rule, which refuses a `%` and a `#` too (packages/CHOICES.md, "CHARX, asset paths").
+    return safeRelative(rel) && unsafeEmbeddedUri(key) === null && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
   }
   if (key.startsWith(LEGACY)) {
     const rel = key.slice(LEGACY.length);
@@ -224,13 +243,19 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   }
 
   if (binaries.image && kind === "lorebook") problem("image", "bad-marker", "A lorebook has no picture, so a lorebook folder can't hold one (pack would not accept it).");
-  else if (binaries.image) files.set(PICTURE, binaries.image);
+  else if (binaries.image) {
+    const picture = bytesView(binaries.image);
+    if (picture === undefined) problem("image", "bad-marker", "The picture is not bytes, and a folder holds only bytes.");
+    else files.set(PICTURE, picture);
+  }
   const assetKeys = new Map<string, string>();
   const cardFiles = ["card_v4.json", "card.json"];
   const asked: { key: string; path: string }[] = [];
-  for (const [key, bytes] of Object.entries(binaries.assets)) {
-    if (!isBytes(bytes)) {
-      problem(key, "bad-marker", `The binary ${key} is not a Uint8Array, and a folder holds only bytes (an asset is {path, bytes}).`);
+  for (const [key, given] of Object.entries(binaries.assets)) {
+    // Bytes in every form the readers take (packages/CHOICES.md, "Byte inputs"), as the bytes they cover.
+    const bytes = bytesView(given);
+    if (bytes === undefined) {
+      problem(key, "bad-marker", `The binary ${key} is not a typed array, DataView or ArrayBuffer, and a folder holds only bytes (an asset is {path, bytes}).`);
       continue;
     }
     const path = assetPath(key);
@@ -248,13 +273,13 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
   }
   // Case-insensitive file systems: no two paths, and no file and folder, may be equal ignoring case.
   const lower = sameName;
-  const dirs = new Set([...files.keys()].flatMap((p) => p.split("/").slice(0, -1).map((_, i, segs) => lower(segs.slice(0, i + 1).join("/")))));
+  const dirs = folderNames([...files.keys()]);
   const seenPaths = new Map<string, string>();
   for (const path of files.keys()) {
     const earlier = seenPaths.get(lower(path));
     if (earlier !== undefined) problem(path, "bad-marker", `${path} and ${earlier} are one file on a file system that ignores case or Unicode normalization.`);
     else seenPaths.set(lower(path), path);
-    if (dirs.has(lower(path))) problem(path, "bad-marker", `${path} would be both a file and a folder.`);
+    if (dirs.has(path)) problem(path, "bad-marker", `${path} would be both a file and a folder.`);
   }
   // The check above sees a file that is a folder when plain case folding does; the asset path key (full Unicode
   // mappings) sees more. Each clash it finds is named, once: not when that same path is already reported.
