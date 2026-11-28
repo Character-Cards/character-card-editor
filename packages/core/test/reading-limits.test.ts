@@ -8,6 +8,7 @@ import { liftJson } from "../src/lift/lift.ts";
 import { readTextWithin, MAX_PNG_TEXT } from "../src/container/png.ts";
 import { MAX_ZIP_ENTRIES, unzipMembers } from "../src/container/safe.ts";
 import type { JsonObject } from "../src/json.ts";
+import { refReadCharx } from "./helpers/reference.ts";
 
 const u32 = (b: Uint8Array, i: number): number => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16)) + b[i + 3]! * 0x1000000;
 const put32 = (b: Uint8Array, i: number, n: number): void => { for (let k = 0; k < 4; k++) b[i + k] = (n >>> (8 * k)) & 0xff; };
@@ -117,23 +118,85 @@ describe("CHARX directory entry limit", () => {
     v.setUint16(56 + 20 + 10, 0xffff, true);
     return b;
   }
-  test("1,000,001 declared entries are refused without reading them", () => {
+  /** A ZIP64 archive of `count` empty stored files, `f0` to `f<count - 1>`. */
+  function emptyFiles(count: number): Uint8Array {
+    const names = Array.from({ length: count }, (_, i) => new TextEncoder().encode(`f${i}`));
+    let local = 0;
+    let central = 0;
+    for (const n of names) {
+      local += 30 + n.length;
+      central += 46 + n.length;
+    }
+    const b = new Uint8Array(local + central + 56 + 20 + 22);
+    const v = new DataView(b.buffer);
+    let at = 0;
+    let c = local;
+    for (const n of names) {
+      v.setUint32(at, 0x04034b50, true);
+      v.setUint16(at + 4, 20, true);
+      v.setUint16(at + 26, n.length, true);
+      b.set(n, at + 30);
+      v.setUint32(c, 0x02014b50, true);
+      v.setUint16(c + 4, 20, true);
+      v.setUint16(c + 6, 20, true);
+      v.setUint16(c + 28, n.length, true);
+      v.setUint32(c + 42, at, true);
+      b.set(n, c + 46);
+      at += 30 + n.length;
+      c += 46 + n.length;
+    }
+    v.setUint32(c, 0x06064b50, true);
+    v.setBigUint64(c + 4, 44n, true);
+    v.setUint16(c + 12, 45, true);
+    v.setUint16(c + 14, 45, true);
+    v.setBigUint64(c + 24, BigInt(count), true);
+    v.setBigUint64(c + 32, BigInt(count), true);
+    v.setBigUint64(c + 40, BigInt(central), true);
+    v.setBigUint64(c + 48, BigInt(local), true);
+    v.setUint32(c + 56, 0x07064b50, true);
+    v.setBigUint64(c + 56 + 8, BigInt(c), true);
+    v.setUint32(c + 56 + 16, 1, true);
+    const e = c + 76;
+    v.setUint32(e, 0x06054b50, true);
+    v.setUint16(e + 8, 0xffff, true);
+    v.setUint16(e + 10, 0xffff, true);
+    v.setUint32(e + 12, 0xffffffff, true);
+    v.setUint32(e + 16, 0xffffffff, true);
+    return b;
+  }
+  // The reference's MAX_ENTRIES at 70658ea (CHOICES "CHARX, size limit"): 100,000, down from 1,000,000.
+  test("100,001 declared entries are refused without reading them, under 1 s, as the reference refuses them", () => {
     const t = performance.now();
-    const err = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20));
-    expect(err.message).toBe("bad ZIP: more than 1000000 entries");
-    expect(MAX_ZIP_ENTRIES).toBe(1_000_000);
+    const err = refusal(() => unzipMembers(eocd64(100_001), 1 << 20));
     expect(performance.now() - t).toBeLessThan(1000);
+    expect(err.message).toBe("bad ZIP: more than 100000 entries");
+    expect(MAX_ZIP_ENTRIES).toBe(100_000);
+    expect(refReadCharx(eocd64(100_001))).toEqual({ ok: false, error: "bad ZIP: more than 100000 entries" });
   });
-  test("1,000,000 declared entries pass the limit and fail later on the missing directory", () => {
-    const err = refusal(() => unzipMembers(eocd64(1_000_000), 1 << 20));
+  test("100,000 declared entries pass the limit and fail later on the missing directory", () => {
+    const err = refusal(() => unzipMembers(eocd64(100_000), 1 << 20));
     expect(err.message).not.toContain("more than");
   });
+  test("an archive of 100,000 files is read in under 1 s, as the reference reads it; one of 100,001 is refused, as it refuses it", () => {
+    const most = emptyFiles(100_000);
+    const t = performance.now();
+    const files = unzipMembers(most, 1 << 20);
+    expect(performance.now() - t).toBeLessThan(1000);
+    expect(files.size).toBe(100_000);
+    const ref = refReadCharx(most);
+    expect(ref.ok ? ref.files.size : ref.error).toBe(100_000);
+    const over = emptyFiles(100_001);
+    const t2 = performance.now();
+    expect(refusal(() => unzipMembers(over, 1 << 20)).message).toBe("bad ZIP: more than 100000 entries");
+    expect(performance.now() - t2).toBeLessThan(1000);
+    expect(refReadCharx(over)).toEqual({ ok: false, error: "bad ZIP: more than 100000 entries" });
+  }, 30_000);
   test("the cap reports the caller's error code: a .risum is damaged, a CHARX bad-zip", () => {
-    const risum = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20, () => new ReadError("damaged", "damaged")));
+    const risum = refusal(() => unzipMembers(eocd64(100_001), 1 << 20, () => new ReadError("damaged", "damaged")));
     expect(risum.code).toBe("damaged");
-    const charx = refusal(() => unzipMembers(eocd64(1_000_001), 1 << 20));
+    const charx = refusal(() => unzipMembers(eocd64(100_001), 1 << 20));
     expect(charx.code).toBe("bad-zip");
-    expect(charx.message).toBe("bad ZIP: more than 1000000 entries");
+    expect(charx.message).toBe("bad ZIP: more than 100000 entries");
   });
 });
 

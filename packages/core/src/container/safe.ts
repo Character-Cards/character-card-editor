@@ -33,8 +33,14 @@ export function parseWithinDepth(text: string): unknown {
 /** The end of central directory record is at most this far from the end: 22 bytes and a comment of up to 65,535. */
 export const END_RECORD_WINDOW = 22 + 0xffff;
 
-/** The most entries a zip directory may declare; more is refused before any is read (packages/CHOICES.md, "CHARX, size limit"). */
-export const MAX_ZIP_ENTRIES = 1_000_000;
+/** The most entries a zip directory may declare; more is refused before any is read (packages/CHOICES.md, "CHARX, size
+ * limit"). The reference's MAX_ENTRIES: each entry costs its reader about 1.4 KB (character-card-specs 70658ea). */
+export const MAX_ZIP_ENTRIES = 100_000;
+
+/** The most bytes a deflated entry of the declared size `size` may be packed into; one with more is refused before
+ * anything is inflated (packages/CHOICES.md, "CHARX, size limit"; the reference's maxPacked): without it, an entry
+ * declaring 0 bytes could hold megabytes of empty blocks to decode. */
+export const maxPacked = (size: number): number => size + Math.floor(size / 4) + 1024;
 
 /** The most lorebook entries a World Info file or an Agnai character's book may hold (packages/CHOICES.md, "App readers, entry limit"). */
 export const MAX_LOREBOOK_ENTRIES = 50_000;
@@ -281,6 +287,7 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       const start = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28);
       if (start + packed > bytes.length) throw onError();
       if (method !== 0 && method !== 8) throw onError();
+      if (method === 8 && packed > maxPacked(size)) throw refusal(onError, `${name} has more compressed data than its declared size allows`);
       // A directory entry is never inflated, so its declared size doesn't count (the reference's charx.ts total).
       if (!name.endsWith("/")) expanded += method === 0 ? packed : size;
       if (expanded > maxExpanded) throw new ReadError("too-large", "The archive expands to more than the limit.");

@@ -179,16 +179,16 @@ describe("the writers' check order is the reference's", () => {
       expect((e as WriteError).code).toBe("bad-path");
     }
   });
-  // [§ phase 19 T1] the reference builds both card texts before it reads the picture.
-  test.fails("[§ phase 19 T1] a V3 PNG: the picture before the numbers", () => {
+  // The reference builds both card texts before it reads the picture (70658ea, "Seventh audit" X5; write-order.test.ts).
+  test("a V3 PNG: the numbers before the picture", () => {
     const input = card({ extensions: { n: Number.NaN } });
     const bad = makePng().slice(0, 8);
     const iendOnly = new Uint8Array([...makePng().slice(0, 8), 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
     for (const picture of [bad, iendOnly]) {
       const ref = thrown(() => writePngWithV3(input as never, picture));
-      expect(ref.message).not.toContain("not finite");
+      expect(ref.message).toContain("not finite");
       const e = thrown(() => writeCard(input, { assets: {}, image: picture }, "png", { target: "v4+v31" }));
-      expect((e as WriteError).code).toBe("bad-png");
+      expect((e as WriteError).code).toBe("not-finite");
     }
     // With a good picture the number is refused.
     expect((thrown(() => writeCard(input, { assets: {}, image: makePng() }, "png", { target: "v4+v31" })) as WriteError).code).toBe("not-finite");

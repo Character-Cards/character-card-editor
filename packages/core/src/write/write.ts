@@ -237,13 +237,15 @@ function readPicture(binaries: ReadBinaries, format: OutputFormat): ReadBinaries
 }
 
 /** The V4 document with provenance and its assets laid out for the format, and the files the container holds. The
- * checks come in the reference's order: the assets (bytes, then a CHARX's paths), the card's URIs, the picture's
- * bytes (its chunks and the card's numbers are the caller's, after these). */
-function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder): { doc: JsonObject; image?: Uint8Array; files?: NameMap<Uint8Array>; inlined?: Inlined[] } {
+ * checks come in the reference's order: the assets (bytes, then a CHARX's paths), the card's URIs, then, when
+ * `numbersFirst` (a V3 PNG writer, which builds both card texts before it reads the picture), the card's numbers, then
+ * the picture's bytes (its chunks, and the card's numbers otherwise, are the caller's, after these). */
+function layout(source: JsonObject, given: Binaries, format: OutputFormat, options: WriteOptions, rec: Recorder, numbersFirst = false): { doc: JsonObject; image?: Uint8Array; files?: NameMap<Uint8Array>; inlined?: Inlined[] } {
   const read = readAssets(given, format);
   const taken = read.taken;
   const doc = clone(source);
   checkAssetUris(doc);
+  if (numbersFirst) checkNumbers(source);
   const binaries = readPicture(read.binaries, format);
   if (options.provenance) withProvenance(doc, options.provenance);
   if (options.tidyMacros) tidyDocMacros(doc, doc.spec === "lorebook_v4" ? "lorebook" : "card", rec, "write");
@@ -389,18 +391,19 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
   checkTarget(kind, format, options.target);
   const rec = new Recorder();
   // The reference's order: the V3 export's writers export the card first, then check the assets (bytes, a CHARX's
-  // paths), the card's URIs and the picture (layout); a number JSON can't hold is found as the card is written, after a
-  // V3 PNG's picture is read and before a V4 PNG's is.
+  // paths), the card's URIs and the picture (layout); a number JSON can't hold is found as the card is written. The V3
+  // PNG writer builds both card texts before it takes the picture at all (character-card-specs 70658ea, "Seventh
+  // audit" X5); the V4 one (the core's writePng) after it takes the picture's bytes and before it reads its chunks.
   const v3 = options.target !== "v4";
   const exported = (d: JsonObject) => v4AsV3(d, kind, { v4Only: options.v4Only ?? "keep", extras: options.extras ?? true });
+  const numbersFirst = format === "png" && v3;
   let laid: ReturnType<typeof layout>;
   let picture: PngChunk[] | undefined;
   try {
-    laid = layout(source, binaries, format, options, rec);
+    laid = layout(source, binaries, format, options, rec, numbersFirst);
     const image = laid.image;
-    const first = format === "png" && image && v3 ? pictureChunks(image) : undefined;
-    checkNumbers(source);
-    picture = first ?? (format === "png" && image ? pictureChunks(image) : undefined);
+    if (!numbersFirst) checkNumbers(source);
+    picture = format === "png" && image ? pictureChunks(image) : undefined;
   } catch (e) {
     // ccedit's export reads the laid-out card, so it runs after these checks. When one refuses a card, the card as
     // given is exported: a refusal of the export (Step 1, or a loss report past its budget) is the first problem the

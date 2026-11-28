@@ -104,8 +104,12 @@ describe("the zip size limits still stop it mid-stream", () => {
     const bomb = deflateRawSync(new Uint8Array(256 * 1024 * 1024), { level: 9 });
     const started = performance.now();
     expect(inflateAtMost(bomb, 1000)).toBeNull();
-    expect(ours(deflated(bomb, 1000))).toBe("bad ZIP: a.bin is larger than its declared size");
+    // In an archive it is declared as large as it is packed, so the packed-size check (maxPacked) passes it.
+    expect(ours(deflated(bomb, bomb.length))).toBe("bad ZIP: a.bin is larger than its declared size");
     expect(performance.now() - started).toBeLessThan(200);
+    // Declared 1,000 bytes, it is refused before anything is inflated, as the reference refuses it.
+    expect(ours(deflated(bomb, 1000))).toBe("bad ZIP: a.bin has more compressed data than its declared size allows");
+    expect(theirs(deflated(bomb, 1000))).toBe(ours(deflated(bomb, 1000)));
   });
   test("the output grows by doubling up to the declared size, and is cut to what the stream holds", () => {
     const data = new Uint8Array(200_000).map((_, i) => (i * 7) & 255);
@@ -120,13 +124,18 @@ describe("empty dynamic blocks", () => {
   // One empty dynamic block is 90 bits, so four are these 45 bytes; then a last one (the reference's stream).
   const FOUR = Buffer.from("04c081000000000090ff6b100007020000000040feaf41001c080000000000f9bf060170200000000000e4ff1a", "hex");
   const LAST = Buffer.from("05c081000000000090ff6b00", "hex");
-  test("96 MB of them read in under 15 s", () => {
+  test("96 MB of them are decoded in under 15 s; in an archive declaring 0 bytes they are refused unread", () => {
     const groups = Math.ceil((96 * 1024 * 1024) / FOUR.length);
     const stream = Buffer.concat([Buffer.alloc(FOUR.length * groups, FOUR), LAST]);
-    const zip = deflated(stream, 0);
     const started = performance.now();
-    expect(ours(zip)).toEqual(new Uint8Array(0));
+    expect(inflateAtMost(stream, 0)).toEqual(new Uint8Array(0));
     expect(performance.now() - started).toBeLessThan(15_000);
+    // The reference's maxPacked (70658ea): 32 MB of them took it 7.8 s.
+    const zip = deflated(stream, 0);
+    const t = performance.now();
+    expect(ours(zip)).toBe("bad ZIP: a.bin has more compressed data than its declared size allows");
+    expect(performance.now() - t).toBeLessThan(1000);
+    expect(theirs(zip)).toBe(ours(zip));
   }, 60_000);
   test("a block that gives the codes of the block before uses them as they are, and an unlike one builds its own", () => {
     // Blocks ended with a sync flush: the same source twice (like codes), another, then the first again.
@@ -154,14 +163,38 @@ function random(seed: number): () => number {
 
 describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes or error", () => {
   const FUZZ = 2500;
-  // [§ phase 19 T1] the reference refuses a deflated entry whose packed size passes its declared size plus a quarter plus 1,024;
-  // ccedit does not yet. Rounds where the reference gives that refusal are known (counted, not compared); the rest are strict.
+  // The reference (70658ea, CHOICES "CHARX, size limit") refuses a deflated entry whose packed size passes its declared
+  // size plus a quarter plus 1,024, before anything is inflated. The decoder alone does not check it, so the rounds the
+  // archive refuses so are compared through the archive only.
   const PACKED = /more compressed data than its declared size/;
-  test.fails("[§ phase 19 T1] a packed size past the declared size plus a quarter plus 1,024 is refused, as the reference refuses it", () => {
+  test("a packed size past the declared size plus a quarter plus 1,024 is refused, as the reference refuses it", () => {
     const noise = new Uint8Array(5000).map((_, i) => (i * 2654435761) >>> 24);
     const zip = deflated(new Uint8Array(deflateRawSync(noise, { level: 0 })), 100);
     expect(ours(zip)).toEqual(theirs(zip));
-    expect(theirs(zip)).toMatch(PACKED);
+    expect(theirs(zip)).toBe("bad ZIP: a.bin has more compressed data than its declared size allows");
+  });
+  test("at the bound it is read; one byte past it is refused, as the reference reads and refuses them", () => {
+    for (const size of [0, 3, 100, 4096, 70_001]) {
+      const bound = size + Math.floor(size / 4) + 1024;
+      const src = new Uint8Array(size).map((_, i) => i % 7);
+      const stream = new Uint8Array(deflateRawSync(src));
+      // Bytes after the final block are not read: the stream is padded to the length wanted.
+      const padded = (n: number) => { const b = new Uint8Array(n); b.set(stream); return b; };
+      const at = deflated(padded(bound), size);
+      expect(ours(at)).toEqual(src);
+      expect(theirs(at)).toEqual(src);
+      const past = deflated(padded(bound + 1), size);
+      expect(ours(past)).toBe("bad ZIP: a.bin has more compressed data than its declared size allows");
+      expect(theirs(past)).toBe(ours(past));
+    }
+  });
+  test("a .risum's entry packed past the bound is damaged", () => {
+    // 300 empty stored blocks, then an empty final one: a whole stream of no bytes, 1,505 bytes packed.
+    const blocks = new Uint8Array(301 * 5);
+    for (let i = 0; i < 301; i++) blocks.set([i === 300 ? 1 : 0, 0, 0, 0xff, 0xff], i * 5);
+    const past = deflated(blocks, 0);
+    expect(theirs(past)).toBe("bad ZIP: a.bin has more compressed data than its declared size allows");
+    expect(() => unzipMembers(past, 1 << 20, () => new ReadError("damaged", "damaged"))).toThrow(expect.objectContaining({ code: "damaged" }));
   });
   test(`${FUZZ} seeded streams`, () => {
     const mismatches: string[] = [];
@@ -198,8 +231,8 @@ describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes 
       const mine = ours(zip);
       const ref = theirs(zip);
       kinds.set(typeof ref === "string" ? ref.replace(/^bad ZIP: /, "") : "read", (kinds.get(typeof ref === "string" ? ref.replace(/^bad ZIP: /, "") : "read") ?? 0) + 1);
-      if (typeof ref === "string" && PACKED.test(ref)) { packedRounds++; continue; }
       try { expect(mine, `round ${round}`).toEqual(ref); } catch (e) { mismatches.push((e as Error).message); }
+      if (typeof ref === "string" && PACKED.test(ref)) { packedRounds++; continue; }
       // The decoder itself, without the archive around it.
       let direct: Uint8Array | string | null;
       try { direct = inflateAtMost(stream, size); } catch (e) { direct = `bad ZIP: ${(e as Error).message}`; }
@@ -209,5 +242,7 @@ describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes 
     // Not vacuous: streams read, and several kinds of refusal came up.
     expect(kinds.get("read") ?? 0).toBeGreaterThan(200);
     expect([...kinds.keys()].length).toBeGreaterThan(6);
+    // The packed-size refusal came up, and was compared.
+    expect(packedRounds).toBeGreaterThan(0);
   }, 120_000);
 });

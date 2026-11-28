@@ -227,7 +227,7 @@ function readOriginal(files: BackupFiles, dir: string, value: unknown): Original
 export const BACKUP_MAX_EXPANDED = 2 * 1024 * 1024 * 1024;
 
 /** Read a backup zip. Throws BackupError when the file as a whole can't be used; a bad card fails only itself. The
- * archive is read with the core's zip reader and its limits (at most 1,000,000 entries; the declared sizes, checked
+ * archive is read with the core's zip reader and its limits (at most 100,000 entries; the declared sizes, checked
  * before anything is inflated, at most `maxExpanded` bytes in all; a member that inflates past its declared size is
  * damage), as every other archive is. A path given twice keeps the last bytes, as before. */
 export function readBackup(bytes: Uint8Array, maxExpanded: number = BACKUP_MAX_EXPANDED): { manifest: BackupManifest; cards: BackupCard[] } {

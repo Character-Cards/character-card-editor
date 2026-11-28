@@ -72,8 +72,9 @@ export function readChunks(bytes: Uint8Array, limits: PngLimits = "reader"): Png
 }
 
 /** The most card chunks (`chara`, `ccv3`, `ccv4`, in any text form) a reader keeps; a PNG with more is refused
- * (packages/CHOICES.md, "PNG chunks"): each kept chunk costs an object and its strings. */
-export const MAX_CARD_CHUNKS = 1_000_000;
+ * (packages/CHOICES.md, "PNG chunks"): each kept chunk costs an object and its strings. The reference's 100,000
+ * (character-card-specs 70658ea), down from 1,000,000; a writer's picture may still hold MAX_PICTURE_CHUNKS. */
+export const MAX_CARD_CHUNKS = 100_000;
 /** The most asset chunks (`chara-ext-asset_…`, in any text form) a reader keeps, counted apart from the card chunks. */
 export const MAX_ASSET_CHUNKS = 100_000;
 /** The most chunks of any kind in a picture a writer takes. */

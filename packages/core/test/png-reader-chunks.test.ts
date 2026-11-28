@@ -65,17 +65,18 @@ const count = (png: Uint8Array) => {
 };
 
 describe("readCardChunks's caps, counted apart (final fix wave, review-t5 4)", () => {
-  test("1,000,000 card chunks and 100,000 asset chunks are read", { timeout: 120_000 }, () => {
-    expect(count(repeated([cardRun(), 1_000_000], [assetRun(), 100_000]))).toEqual({ card: 1_000_000, asset: 100_000 });
+  // The card cap is 100,000 since the reference's 70658ea (CHOICES "PNG chunks").
+  test("100,000 card chunks and 100,000 asset chunks are read", { timeout: 60_000 }, () => {
+    expect(count(repeated([cardRun(), 100_000], [assetRun(), 100_000]))).toEqual({ card: 100_000, asset: 100_000 });
   });
-  test("1,000,001 card chunks are refused with the reference's text", { timeout: 120_000 }, () => {
-    expect(() => readCardChunks(repeated([cardRun(), 1_000_001]))).toThrow("bad PNG: more than 1000000 card chunks");
+  test("100,001 card chunks are refused with the reference's text", { timeout: 60_000 }, () => {
+    expect(() => readCardChunks(repeated([cardRun(), 100_001]))).toThrow("bad PNG: more than 100000 card chunks");
   });
   test("100,001 asset chunks are refused with the reference's text, though the card chunks are far fewer than theirs", { timeout: 60_000 }, () => {
     expect(() => readCardChunks(repeated([cardRun("tEXt"), 10], [assetRun(), 100_001]))).toThrow("bad PNG: more than 100000 asset chunks");
   });
-  test("card chunks don't count toward the asset cap: 100,001 card chunks with 100,000 asset chunks are read", { timeout: 60_000 }, () => {
-    expect(count(repeated([cardRun(), 100_001], [assetRun(), 100_000]))).toEqual({ card: 100_001, asset: 100_000 });
+  test("card chunks don't count toward the asset cap, nor asset chunks toward the card cap: 100,000 of each are read", { timeout: 60_000 }, () => {
+    expect(count(repeated([assetRun(), 100_000], [cardRun(), 100_000]))).toEqual({ card: 100_000, asset: 100_000 });
   });
 });
 
