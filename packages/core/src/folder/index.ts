@@ -116,12 +116,15 @@ function replaceKey(obj: JsonObject, key: string, as: string, value: Json): Json
   return out;
 }
 
-/** Folder path of a binary key: `embeded://p` → `assets/p`, `__asset:p` → `assets/__asset/p`. */
-function assetPath(key: string): string | undefined {
+/** Folder path of a binary key: `embeded://p` → `assets/p`, `__asset:p` → `assets/__asset/p`. A key that a card uri
+ * names (`named`) is held to the uri's rule, which refuses a `%` and a `#` too, as every writer refuses that card; any
+ * other key is a file name, held to the asset path rule only, as the CHARX writer holds it (packages/CHOICES.md,
+ * "CHARX, asset paths"). */
+function assetPath(key: string, named: ReadonlySet<string>): string | undefined {
   if (key.startsWith(EMBEDDED)) {
     const rel = key.slice(EMBEDDED.length);
-    // The uri's rule, which refuses a `%` and a `#` too (packages/CHOICES.md, "CHARX, asset paths").
-    return safeRelative(rel) && unsafeEmbeddedUri(key) === null && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
+    const safe = named.has(key) ? unsafeEmbeddedUri(key) === null : unsafeAssetPath(rel) === null;
+    return safeRelative(rel) && safe && !rel.startsWith(LEGACY_DIR) ? ASSETS + rel : undefined;
   }
   if (key.startsWith(LEGACY)) {
     const rel = key.slice(LEGACY.length);
@@ -203,7 +206,9 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
 
   const metaJson: JsonObject = { format: FORMAT, kind, container: meta.container };
   if (meta.source) metaJson.source = { fileName: meta.source.fileName, sha256: meta.source.sha256 };
-  const order = Object.keys(binaries.assets).flatMap((key) => assetPath(key) ?? []);
+  // The binary keys a card uri names.
+  const named: ReadonlySet<string> = new Set(kind === "card" ? embeddedUris(doc).map((u) => u.uri) : []);
+  const order = Object.keys(binaries.assets).flatMap((key) => assetPath(key, named) ?? []);
   if (order.length) metaJson.assets = order;
   files.set(FOLDER_META, jsonFile(metaJson));
 
@@ -258,12 +263,12 @@ export function unpackCard(doc: JsonObject, kind: "card" | "lorebook", binaries:
       problem(key, "bad-marker", `The binary ${key} is not a typed array, DataView or ArrayBuffer, and a folder holds only bytes (an asset is {path, bytes}).`);
       continue;
     }
-    const path = assetPath(key);
+    const path = assetPath(key, named);
     if (path === undefined) problem(key, "bad-marker", `The binary ${key} has no safe path under assets/ (embeded://… or __asset:…, no empty segment, none starting with ".", and one the asset path rule accepts).`);
     else {
       const same = assetKeys.get(assetPathKey(path));
       // The generic check below already reports a pair that differs only in case or normalization (sameName).
-      if (same !== undefined && sameName(assetPath(same) ?? "") !== sameName(path)) problem(key, "bad-marker", `The binaries ${same} and ${key} are one file once case and Unicode normalization are ignored.`);
+      if (same !== undefined && sameName(assetPath(same, named) ?? "") !== sameName(path)) problem(key, "bad-marker", `The binaries ${same} and ${key} are one file once case and Unicode normalization are ignored.`);
       else {
         assetKeys.set(assetPathKey(path), key);
         asked.push({ key, path: path.slice(ASSETS.length) });

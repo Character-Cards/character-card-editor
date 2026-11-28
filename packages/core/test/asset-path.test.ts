@@ -281,10 +281,15 @@ describe("8.3 names of the card files and # in an embeded:// path", () => {
 
 describe("the path checks are index loops: a 400 KB adversarial path checks in under 100 ms", () => {
   const N = 400_000;
+  /** The best of three runs, so a loaded machine's pause doesn't fail a linear check (a quadratic one takes seconds). */
   const timed = (run: () => unknown): number => {
-    const t = performance.now();
-    run();
-    return performance.now() - t;
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      run();
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
   };
   test("a long run of spaces inside a segment (the device-name trim)", () => {
     const p = `a${" ".repeat(N)}b.png`;

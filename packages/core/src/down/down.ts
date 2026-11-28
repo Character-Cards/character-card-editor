@@ -105,7 +105,11 @@ function inOrder(out: JsonObject, src: JsonObject): JsonObject {
 }
 
 class Down {
-  /** Held to the loss budget (packages/CHOICES.md, "Loss reports"); with extras on, the changes count too. */
+  /** Held to the loss budget (packages/CHOICES.md, "Loss reports"): the spec losses are counted, as the reference's
+   * export counts them. The changes have the recorder's own count, which the export leaves off, extras on or off, so
+   * extras on never refuses what extras off accepts: each change is paired with a spec loss (a value kept or dropped),
+   * or there is at most one per lorebook entry or asset (an entry's settings, an inline type), held to 50,000 each by
+   * Step 1. */
   readonly rec: Recorder;
   readonly kept: JsonObject = {};
   readonly mode: "keep" | "drop";
@@ -113,7 +117,7 @@ class Down {
   constructor(mode: "keep" | "drop", extras: boolean) {
     this.mode = mode;
     this.extras = extras;
-    this.rec = new Recorder({ budget: true, countChanges: extras });
+    this.rec = new Recorder({ budget: true });
   }
 
   /** A value the reference export leaves out (references/v3-export.md, "Losses"): its spec loss under `step`, and
@@ -784,14 +788,6 @@ function check(doc: JsonObject): JsonObject {
     throw new WriteError("not-v4", "The card can't be exported to V3: not a V4 card.");
   }
   return doc.data as JsonObject;
-}
-
-/** Throws the WriteError v4AsV3 would throw for a card Step 1 refuses (the item limits, the depth, not V4, too many
- * numbers that aren't finite), and nothing else: a writer asks first, as the reference's writers export the card
- * before they check anything else. */
-export function checkExportable(doc: JsonObject): void {
-  check(doc);
-  if (finiteCopy(doc, () => undefined) === undefined) throw new WriteError("not-finite", `The card can't be exported to V3: ${TOO_MANY_NON_FINITE}.`);
 }
 
 function card(input: JsonObject, down: Down): JsonObject {

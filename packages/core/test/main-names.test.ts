@@ -7,6 +7,7 @@ import { exportV3, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.
 import { withoutOwn } from "./helpers/without-own.ts";
 import { makePng } from "./helpers/png.ts";
 import { unpack } from "../src/container/unpack.ts";
+import { FolderError, unpackCard } from "../src/folder/index.ts";
 
 const card = (data: JsonObject, top: JsonObject = {}): JsonObject => ({ spec: "chara_card_v4", spec_version: "4.0", ...top, data: { name: "A", ...data } });
 const asset = (extra: JsonObject = {}): JsonObject => ({ type: "icon", uri: "ccdefault:", name: "main", ext: "png", ...extra });
@@ -233,5 +234,72 @@ describe("the writers take bytes in every form the readers take", () => {
     }
     const e = thrown(() => writeCard(card({}), { assets: {}, image: "png" as unknown as Uint8Array }, "png", { target: "v4" }));
     expect(e).toBeInstanceOf(WriteError);
+  });
+});
+
+// Fix round 1 (review-t3.md I1, M1, M2, M3, M5).
+describe("fix round 1: the reference's first problem", () => {
+  const bytes = new Uint8Array([1]);
+  const BUDGET = "more than 1000000 losses, or more than 16000000 characters of loss pointers";
+  test("the loss budget comes first in the V3 writers: a 16,000,000-character key and a bad uri, or a NaN", () => {
+    const inputs = [
+      card({ assets: [asset({ uri: "embeded://../x" })] }, { ["k".repeat(16_000_000)]: 1 }),
+      card({ extensions: { n: Number.NaN } }, { ["k".repeat(16_000_000)]: 1 }),
+      card({ assets: [asset({ uri: "embeded://a.png" })] }, { ["k".repeat(16_000_000)]: 1 }),
+    ];
+    for (const [i, input] of inputs.entries()) {
+      // The third has an unsafe asset path among the files given.
+      const given = i === 2 ? [{ path: "a\\b.png", bytes }] : [];
+      expect(thrown(() => writeCharxWithV3(input as never, given)).message).toBe(BUDGET);
+      expect(thrown(() => writePngWithV3(input as never)).message).toBe(BUDGET);
+      const assets = i === 2 ? { "embeded://a\\b.png": bytes } : {};
+      for (const [format, target] of [["charx", "v4+v31"], ["png", "v4+v31"], ["json", "v31"]] as const) {
+        const e = thrown(() => writeCard(input, { assets, image: makePng() }, format, { target }));
+        expect(e, `${format} ${i}`).toBeInstanceOf(WriteError);
+        expect(e.message).toContain(BUDGET);
+      }
+    }
+  });
+  test("the picture is checked after the card's URIs, and not at all for JSON", () => {
+    const input = card({ assets: [asset({ uri: "embeded://../x" })] });
+    expect(thrown(() => writePngWithV3(input as never, "png" as never)).message).toContain("unsafe asset uri");
+    const e = thrown(() => writeCard(input, { assets: {}, image: "png" as unknown as Uint8Array }, "png", { target: "v4+v31" }));
+    expect((e as WriteError).code).toBe("bad-path");
+    expect(() => writeCard(card({}), { assets: {}, image: "png" as unknown as Uint8Array }, "json", { target: "v4" })).not.toThrow();
+  });
+  test("CHARX: each asset in turn, its bytes then its path", () => {
+    const doc = card({});
+    const cases: [unknown[], string, string][] = [
+      [[["a\\b.png", bytes], ["c.png", "not bytes"]], "unsafe asset path", "backslash"],
+      [[["c.png", "not bytes"], ["a\\b.png", bytes]], "an asset is {path, bytes}", "an asset is {path, bytes}"],
+    ];
+    for (const [list, refText, ours] of cases) {
+      const items = list as [string, unknown][];
+      expect(thrown(() => writeCharxWithV3(doc as never, items.map(([path, b]) => ({ path, bytes: b })) as never)).message).toContain(refText);
+      const assets = Object.fromEntries(items.map(([path, b]) => [`embeded://${path}`, b])) as Record<string, Uint8Array>;
+      for (const target of ["v4", "v4+v31"] as const) expect(thrown(() => writeCard(doc, { assets }, "charx", { target })).message).toContain(ours);
+    }
+  });
+  test("the folder writer holds an orphan binary key to the asset path rule only; one a card uri names, to the uri's", () => {
+    for (const key of ["embeded://a#b.png", "embeded://a%20b.png"]) {
+      const assets = { [key]: bytes };
+      expect(() => writeCard(card({}), { assets }, "charx", { target: "v4" })).not.toThrow();
+      const files = unpackCard(card({}), "card", { assets }, { container: "charx" });
+      expect(files.has(`assets/${key.slice("embeded://".length)}`)).toBe(true);
+      const named = card({ assets: [asset({ uri: key, name: "a" })] });
+      expect(() => unpackCard(named, "card", { assets }, { container: "charx" })).toThrow(FolderError);
+    }
+  });
+  test("extras on accepts a card extras off accepts, though it has more changes than the budget's count", { timeout: 120_000 }, () => {
+    // 960,000 top-level keys (each a spec loss and a change, pointers of 3 to 6 characters) and 50,000 inline assets
+    // (each an info change, no spec loss): 1,010,000 changes, 960,000 spec losses.
+    const input = card({ assets: Array.from({ length: 50_000 }, (_, i) => ({ type: "inline", uri: "ccdefault:", name: `i${i}`, ext: "png" })) });
+    for (let i = 0; i < 960_000; i++) input[`k${i.toString(36)}`] = 0;
+    expect(exportV3(input as never).error).toBeUndefined();
+    for (const extras of [false, true]) {
+      const r = v4AsV3(input, "card", { extras });
+      expect(r.specLosses).toHaveLength(960_000);
+      if (extras) expect(r.changes.length).toBeGreaterThan(1_000_000);
+    }
   });
 });
