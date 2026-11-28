@@ -1,4 +1,5 @@
 import { unsafeEmbeddedUri } from "../asset-path.ts";
+import { isInstance } from "../caught.ts";
 import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
 import type { Change, SpecLoss } from "../model.ts";
 import { pointer } from "../patch.ts";
@@ -9,6 +10,7 @@ import { exportItems, MAX_JSON_DEPTH, MAX_LOREBOOK_ENTRIES, nestedTooDeep, TOO_M
 import { parseDefaultVariables } from "../lift/appendix-f-card.ts";
 import { writtenDepth, writtenTalkativeness } from "../written-v3.ts";
 import { splitV4 } from "../decorators.ts";
+import { NameMap, NameSet } from "../name-map.ts";
 import { risuVariableFits, stForm, writeStSettings } from "./appendix-f.ts";
 
 export interface DownOptions {
@@ -638,29 +640,46 @@ function tagList(tags: Tag[], written: string | undefined, pov: Json | undefined
   return out;
 }
 
-/** An asset as Step 10 holds it while it works: its index in the input, and what is written. */
-interface Held { i: number; type: string; uri: string; name: string; ext: string; lang?: string; variant_of?: string }
+/** An asset as Step 10 holds it while it works: its index in the input, what is written, and `bound`, the input index
+ * of the asset its `variant_of` named in the input (`boundBefore`), or -1. */
+interface Held { i: number; type: string; uri: string; name: string; ext: string; lang?: string; variant_of?: string; bound: number }
+
+/** A map keyed on a type and a name, both the card's own text of any length, so kept in NameMaps (name-map.ts), where
+ * a long one costs its length (the reference's PairMap). */
+class PairMap<V> {
+  private readonly types = new NameMap<NameMap<V>>();
+  get(type: string, name: string): V | undefined { return this.types.get(type)?.get(name); }
+  set(type: string, name: string, value: V): void {
+    let names = this.types.get(type);
+    if (names === undefined) this.types.set(type, (names = new NameMap<V>()));
+    names.set(name, value);
+  }
+}
 
 /** A variant has both `lang` and `variant_of` (3.1, "Language variants"). */
 const isVariant = (a: Held): boolean => a.lang !== undefined && a.variant_of !== undefined;
 
+/** An asset's `variant_of` left out, a loss in both modes: the renames are not undone by V3.1 to V4 (the round trip's
+ * difference 10), so a kept `variant_of` would come back naming another asset than it named in the input. */
+function loseVariantOf(a: Held, why: string, down: Down): void {
+  const at = `/data/assets/${a.i}/variant_of`;
+  down.rec.specLoss(at, "dropped", rule(10));
+  down.rec.add({ step: "down.assets", kind: "loss", path: at, before: a.variant_of, after: undefined, specRef: SPEC_REF,
+    message: `The variant_of ${JSON.stringify(a.variant_of)} ${why}, so it was left out.` });
+  delete a.variant_of;
+}
+
 /** Each `variant_of` of `group` that is `name`, which no asset of the group has: it named no asset and would come to
- * name the one about to be renamed `name`, so it is dropped (the reference's dropDangling). A loss in both modes: the
- * renames are not undone by V3.1 to V4 (the round trip's difference 10), so a kept `variant_of` would come back naming
- * the renamed asset. */
+ * name the one about to be renamed `name`, so it is dropped (the reference's dropDangling). */
 function dropDangling(group: readonly Held[], name: string, down: Down): void {
   for (const a of group) {
-    if (a.variant_of !== name) continue;
-    const at = `/data/assets/${a.i}/variant_of`;
-    down.rec.specLoss(at, "dropped", rule(10));
-    down.rec.add({ step: "down.assets", kind: "loss", path: at, before: a.variant_of, after: undefined, specRef: SPEC_REF,
-      message: `The variant_of ${JSON.stringify(name)} named no asset, and in V3 it would name the icon renamed ${JSON.stringify(name)}, so it was left out.` });
-    delete a.variant_of;
+    if (a.variant_of === name) loseVariantOf(a, `named no asset, and in V3 it would name the icon renamed ${JSON.stringify(name)}`, down);
   }
 }
 
-/** One icon written `main` (reported changed), after each `variant_of` that was `main`, naming no asset, is dropped;
- * the variants that named it by its old name follow it. */
+/** One icon written `main` (reported changed), after each `variant_of` that was `main`, naming no asset, is dropped.
+ * Every icon's `variant_of` that is the old name follows, a variant's or not: the name chose this asset (V4 §7.6), and
+ * would name none, or another icon, once it is renamed. */
 function renameMain(pick: Held, icons: readonly Held[], down: Down): void {
   const old = pick.name;
   dropDangling(icons, "main", down);
@@ -669,12 +688,11 @@ function renameMain(pick: Held, icons: readonly Held[], down: Down): void {
   down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${pick.i}/name`, before: old, after: "main", specRef: SPEC_REF,
     message: `The main icon ${JSON.stringify(old)} is written "main" in V3, as the reference export does.` });
   for (const a of icons) {
-    if (a !== pick && isVariant(a) && a.variant_of === old) {
-      a.variant_of = "main";
-      down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
-      down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${a.i}/variant_of`, before: old, after: "main", specRef: SPEC_REF,
-        message: `The icon ${JSON.stringify(a.name)} is a variant of "main" in V3, the renamed main icon.` });
-    }
+    if (a.variant_of !== old) continue;
+    a.variant_of = "main";
+    down.rec.specLoss(`/data/assets/${a.i}/variant_of`, "changed", rule(10));
+    down.rec.add({ step: "down.assets", kind: "info", path: `/data/assets/${a.i}/variant_of`, before: old, after: "main", specRef: SPEC_REF,
+      message: `The icon ${JSON.stringify(a.name)} names "main" in its variant_of in V3, the renamed main icon.` });
   }
 }
 
@@ -685,7 +703,7 @@ function oneMain(list: readonly Held[], group: readonly Held[], down: Down): voi
   const named = group.filter((a) => a.name === "main");
   if (named.length < 2) return;
   const keep = named.find((a) => !isVariant(a)) ?? named[0]!;
-  const used = new Set(group.map((a) => a.name));
+  const used = new NameSet(group.map((a) => a.name));
   for (const a of list) if (a.variant_of !== undefined) used.add(a.variant_of);
   let k = 2;
   for (const a of named) {
@@ -700,8 +718,60 @@ function oneMain(list: readonly Held[], group: readonly Held[], down: Down): voi
   }
 }
 
-/** V3X step 10: `assets` as `{type, uri, name, ext}`, the language variants in `extensions.asset_info`, and the
- * main names (packages/CHOICES.md, "V3 export, main names"). */
+/** For each item of the input's `assets`, the index of the asset its `variant_of` named there: the first item of the
+ * item's `type` that isn't a variant and has that name (V4 §7.6: variants are passed over), or -1 (the reference's
+ * boundBefore). The types are the input's own, and an item Step 10 skips still counts when its `type` and `name` are
+ * strings. */
+function boundBefore(raw: readonly Json[]): number[] {
+  const variant = (a: JsonObject): boolean => typeof get(a, "lang") === "string" && typeof get(a, "variant_of") === "string";
+  const first = new PairMap<number>();
+  raw.forEach((a, i) => {
+    if (!isObject(a) || variant(a)) return;
+    const type = get(a, "type"), name = get(a, "name");
+    if (typeof type === "string" && typeof name === "string" && first.get(type, name) === undefined) first.set(type, name, i);
+  });
+  return raw.map((a) => {
+    if (!isObject(a)) return -1;
+    const type = get(a, "type"), named = get(a, "variant_of");
+    return typeof type === "string" && typeof named === "string" ? first.get(type, named) ?? -1 : -1;
+  });
+}
+
+/** After the renames and drops of Step 10, no `variant_of` comes to name another asset than it named in the input (the
+ * reference's keepBindings). Each that would is dropped, and a variant that loses its `variant_of` is no variant any
+ * more, so the same is asked of the `variant_of` that are its name, until none is left. Linear: each asset is freed at
+ * most once, and each `variant_of` dropped at most once. */
+function keepBindings(list: readonly Held[], down: Down): void {
+  const first = new PairMap<number>(); // the first asset of a type and name that isn't a variant: the one a name chooses
+  const naming = new PairMap<Held[]>(); // the assets whose `variant_of` is that name
+  for (const a of list) {
+    if (!isVariant(a) && first.get(a.type, a.name) === undefined) first.set(a.type, a.name, a.i);
+    if (a.variant_of === undefined) continue;
+    const others = naming.get(a.type, a.variant_of);
+    if (others === undefined) naming.set(a.type, a.variant_of, [a]);
+    else others.push(a);
+  }
+  const freed: Held[] = []; // the variants that lost their `variant_of` here
+  const drop = (a: Held): void => {
+    if (isVariant(a)) freed.push(a);
+    loseVariantOf(a, "would name another asset in V3 than it named in V4", down);
+  };
+  for (const a of list) {
+    if (a.variant_of === undefined) continue;
+    const now = first.get(a.type, a.variant_of);
+    if (now !== undefined && now !== a.bound) drop(a);
+  }
+  for (let a = freed.pop(); a !== undefined; a = freed.pop()) {
+    const now = first.get(a.type, a.name);
+    if (now !== undefined && now < a.i) continue; // an earlier asset has the name: nothing changes
+    first.set(a.type, a.name, a.i);
+    // It was a variant in the input, so no `variant_of` named it there.
+    for (const v of naming.get(a.type, a.name) ?? []) if (v.variant_of !== undefined) drop(v);
+  }
+}
+
+/** V3X step 10: `assets` as `{type, uri, name, ext}`, the language variants in `extensions.asset_info`, the main names
+ * (packages/CHOICES.md, "V3 export, main names") and each `variant_of` held to the asset it named. */
 function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Down): void {
   const raw = get(src, "assets");
   if (!Array.isArray(raw)) {
@@ -709,6 +779,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
     return;
   }
   const list: Held[] = [];
+  const bound = boundBefore(raw);
   raw.forEach((a, i) => {
     const at = pointer("data", "assets", i);
     if (!isObject(a)) {
@@ -727,7 +798,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
       down.drop(at, a, 10, `The asset ${at}, whose uri ${unsafe},`);
       return;
     }
-    const h: Held = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex };
+    const h: Held = { i, type: type === "inline" ? "x-risu-asset" : type, uri, name, ext: ex, bound: bound[i]! };
     if (type === "inline") {
       down.rec.add({ step: "down.assets", kind: "info", path: `${at}/type`, before: "inline", after: "x-risu-asset", specRef: SPEC_REF,
         message: "The asset type inline is written x-risu-asset, its name in V3." });
@@ -741,7 +812,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
   });
 
   // The main icon (ruling R10): written `main` when the output has two or more icons, exactly one is not a variant,
-  // and no other is named `main`; the variants that name it follow.
+  // and no other is named `main`; the `variant_of` that name it follow.
   const icons = list.filter((a) => a.type === "icon");
   if (icons.length >= 2) {
     const mains = icons.filter((a) => !isVariant(a));
@@ -750,8 +821,8 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
       renameMain(main, icons, down);
     }
     // V3 holds exactly one icon named `main` when it has two or more (packages/CHOICES.md, "V3 export, main names"):
-    // with none, the first icon that isn't a variant (else the first) is named `main`, and the variants that named it
-    // follow; with more, the first that isn't a variant (else the first) keeps it and the others are `main2`, ….
+    // with none, the first icon that isn't a variant (else the first) is named `main`, and the `variant_of` that named
+    // it follow; with more, the first that isn't a variant (else the first) keeps it and the others are `main2`, ….
     if (!icons.some((a) => a.name === "main")) renameMain(icons.find((a) => !isVariant(a)) ?? icons[0]!, icons, down);
     else oneMain(list, icons, down);
   }
@@ -759,23 +830,28 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
   oneMain(list, list.filter((a) => a.type === "background"), down);
 
   // asset_info: the first asset of a (type, name) pair claims it; a later one's lang and variant_of are dropped.
-  const info: Json[] = [];
-  const seen = new Set<string>();
+  const seen = new PairMap<true>();
+  const claims = new Set<Held>();
   for (const a of list) {
-    const pair = JSON.stringify([a.type, a.name]);
-    const claims = !seen.has(pair);
-    seen.add(pair);
-    if (a.lang === undefined && a.variant_of === undefined) continue;
-    if (claims) {
-      const item: JsonObject = { type: a.type, name: a.name };
-      if (a.lang !== undefined) item.lang = a.lang;
-      if (a.variant_of !== undefined) item.variant_of = a.variant_of;
-      info.push(item);
-    } else {
-      for (const k of ["lang", "variant_of"] as const) {
-        if (a[k] !== undefined) down.drop(`/data/assets/${a.i}/${k}`, a[k], 10, `The asset's ${k}, which would be applied to the wrong asset,`);
-      }
+    if (seen.get(a.type, a.name) === undefined) {
+      seen.set(a.type, a.name, true);
+      claims.add(a);
+      continue;
     }
+    for (const k of ["lang", "variant_of"] as const) {
+      if (a[k] !== undefined) down.drop(`/data/assets/${a.i}/${k}`, a[k], 10, `The asset's ${k}, which would be applied to the wrong asset,`);
+      delete a[k];
+    }
+  }
+  // The assets are now as V4 reads them back, and each `variant_of` is held to the asset it named.
+  keepBindings(list, down);
+  const info: Json[] = [];
+  for (const a of list) {
+    if (!claims.has(a) || (a.lang === undefined && a.variant_of === undefined)) continue;
+    const item: JsonObject = { type: a.type, name: a.name };
+    if (a.lang !== undefined) item.lang = a.lang;
+    if (a.variant_of !== undefined) item.variant_of = a.variant_of;
+    info.push(item);
   }
   if (info.length) ext.asset_info = info;
   data.assets = list.map((a) => ({ type: a.type, uri: a.uri, name: a.name, ext: a.ext }));
@@ -966,7 +1042,8 @@ function lorebook(input: JsonObject, down: Down): JsonObject {
  * CardError; nothing is recorded. So does a loss report past the budget (packages/CHOICES.md, "Loss reports"; "too-large"). `extras` (default on) keeps ccedit's
  * Appendix F forms of scripts and variables.
  */
-export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions = {}): DownResult {
+export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: DownOptions | null = {}): DownResult {
+  options ??= {};
   const down = new Down(options.v4Only ?? "keep", options.extras ?? true, kind);
   let out: JsonObject;
   try {
@@ -974,7 +1051,7 @@ export function v4AsV3(doc: JsonObject, kind: "card" | "lorebook", options: Down
   } catch (e) {
     // The record past its budget refuses the card with the reference's text, as the export's other refusals; past the
     // change counter (the standalone lorebook), with ccedit's own.
-    if (e instanceof ReadError && (e.message === TOO_MANY_LOSSES || e.message === TOO_MANY_CHANGES)) {
+    if (isInstance(e, ReadError) && (e.message === TOO_MANY_LOSSES || e.message === TOO_MANY_CHANGES)) {
       throw new WriteError("too-large", `The ${kind === "lorebook" ? "lorebook" : "card"} can't be exported to V3: ${e.message}.`);
     }
     throw e;

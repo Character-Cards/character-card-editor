@@ -1,3 +1,5 @@
+import { isInstance } from "../caught.ts";
+
 /** §13.4 step 4 (packages/CHOICES.md, "Step 4, form"): a key has the form `/pattern/flags` when it is a slash, a
  * pattern of at least one character, a slash and ECMAScript flag letters only. The pattern is not compiled, so
  * `/usr/bin` is plain text and `/(/i` is a pattern. */
@@ -30,6 +32,6 @@ export function patternProblem(text: string): string | undefined {
     new RegExp(parts.pattern, parts.flags);
     return undefined;
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    return isInstance(e, Error) ? e.message : String(e);
   }
 }

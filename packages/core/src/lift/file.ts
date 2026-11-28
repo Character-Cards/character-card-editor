@@ -44,7 +44,8 @@ const describe = (p: Payload): string =>
 
 /** Bytes of a card file → V4 document, report and binaries. Throws ReadError; a file holding several items is
  * ReadError("multiple"). */
-export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedFile {
+export function liftFile(bytes: Uint8Array, fileName: string, options: (LiftOptions & UnpackOptions) | null = {}): LiftedFile {
+  options ??= {};
   refuseVoxtaName(fileName);
   const items = unpackItems(bytes, options);
   if (items.length !== 1) throw new ReadError("multiple", `This file holds ${items.length} items; import it with liftFileItems`);
@@ -53,7 +54,8 @@ export function liftFile(bytes: Uint8Array, fileName: string, options: LiftOptio
 
 /** Bytes of a file → one lifted item per character or book it holds (phase 7 §2.4). Each item's source describes
  * the whole file. Throws ReadError. */
-export function liftFileItems(bytes: Uint8Array, fileName: string, options: LiftOptions & UnpackOptions = {}): LiftedItem[] {
+export function liftFileItems(bytes: Uint8Array, fileName: string, options: (LiftOptions & UnpackOptions) | null = {}): LiftedItem[] {
+  options ??= {};
   refuseVoxtaName(fileName);
   return unpackItems(bytes, options).map((unpacked) => ({ ...liftUnpacked(unpacked, bytes, fileName, options), item: unpacked.item }));
 }

@@ -104,7 +104,8 @@ function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
 }
 
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
-export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult {
+export function liftJson(input: unknown, options: LiftOptions | null = {}): LiftResult {
+  options ??= {};
   // packages/CHOICES.md, "Conversion, item limits": before anything is built for an item, and before the numbers that
   // aren't finite are looked for (the depth is measured where JSON text is parsed, after this check too).
   checkItems(input);

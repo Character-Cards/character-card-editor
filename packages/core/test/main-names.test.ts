@@ -55,25 +55,51 @@ describe("V3 export, main names", () => {
     same(card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" })] }));
     same(card({ assets: [asset({ name: "a" }), asset({ name: "a-fr", lang: "fr", variant_of: "a" }), asset({ name: "b", lang: "de", variant_of: "main" })] }));
   });
-  // [§ phase 19 T3] V3X step 10's variant_of rules: trials with a `variant_of` are known (the spec-export variant-of-* cases
-  // pin them); the others are strict.
-  test("random asset lists give the reference's card and losses (trials without variant_of)", () => {
-    let strictTrials = 0;
+  test("random asset lists give the reference's card and losses, variant_of included", () => {
+    let withVariantOf = 0;
     let seed = 11;
     const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
     const names = ["main", "main2", "main3", "a", "b"];
-    for (let t = 0; t < 400; t++) {
+    for (let t = 0; t < 1000; t++) {
       const assets = Array.from({ length: 1 + rnd(6) }, (_, i) => {
-        const a: JsonObject = { type: ["icon", "background", "other"][rnd(3)]!, uri: `embeded://f${i}.png`, name: names[rnd(names.length)]!, ext: "png" };
+        const a: JsonObject = { type: ["icon", "background", "other", "inline"][rnd(4)]!, uri: `embeded://f${i}.png`, name: names[rnd(names.length)]!, ext: "png" };
         if (rnd(3) === 0) a.lang = "fr";
-        if (rnd(3) === 0) a.variant_of = names[rnd(names.length)]!;
+        if (rnd(2) === 0) a.variant_of = names[rnd(names.length)]!;
+        if (rnd(12) === 0) a.uri = "embeded://../x.png";
         return a;
       });
-      if (assets.some((a) => a.variant_of !== undefined)) continue;
-      strictTrials++;
+      if (assets.some((a) => a.variant_of !== undefined)) withVariantOf++;
       same(card({ assets }));
     }
-    expect(strictTrials).toBeGreaterThan(50);
+    expect(withVariantOf).toBeGreaterThan(500);
+  });
+  test("a variant_of that would name another asset than in the input is dropped and reported, in both modes", () => {
+    // variant-of-variant-pair: the second `x` loses its pair's claim, so is no variant, and the first's `variant_of: "x"`
+    // (which named only variants) would come to name it.
+    const input = card({ assets: [asset({ name: "x", lang: "en", variant_of: "x" }), asset({ name: "x", uri: "embeded://x.png", lang: "en", variant_of: "y" }), asset({ uri: "embeded://m.png" })] });
+    same(input);
+    for (const v4Only of ["keep", "drop"] as const) {
+      const r = v4AsV3(input, "card", { extras: true, v4Only });
+      expect(r.changes.filter((c) => c.path === "/data/assets/0/variant_of").map((c) => [c.kind, c.before])).toStrictEqual([["loss", "x"]]);
+      const info = ((r.doc.data as JsonObject).extensions as JsonObject).asset_info as JsonObject[];
+      expect(info).toStrictEqual([{ type: "icon", name: "x", lang: "en" }]);
+    }
+  });
+  test("an icon written main takes every icon's variant_of naming its old name along, a variant's or not (changed)", () => {
+    const input = card({ assets: [asset({ name: "b", variant_of: "a" }), asset({ name: "a", uri: "embeded://a.png", lang: "en", variant_of: "a" }), asset({ name: "c", uri: "embeded://c.png", variant_of: "b" })] });
+    same(input);
+    const r = v4AsV3(input, "card", { extras: true });
+    expect(r.changes.filter((c) => c.path === "/data/assets/2/variant_of").map((c) => [c.kind, c.before, c.after])).toStrictEqual([["info", "b", "main"]]);
+  });
+  test("a long chain of freed variants is linear", () => {
+    // Each icon is a variant of the next one's name, all one type; a claim drop at the end frees the chain back to front.
+    const n = 20_000;
+    const assets = Array.from({ length: n }, (_, i) => asset({ name: `n${i}`, uri: `embeded://f${i}.png`, lang: "en", variant_of: `n${i + 1}` }));
+    assets.push(asset({ name: `n${n - 1}`, uri: "embeded://last.png", lang: "en", variant_of: "z" }));
+    assets.push(asset({ uri: "embeded://m.png" }));
+    const t = performance.now();
+    same(card({ assets }));
+    expect(performance.now() - t).toBeLessThan(5000);
   });
   test("each rename is an info change; a dropped variant_of is a loss in both modes, never kept to come back naming the renamed icon", () => {
     const input = card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" }), asset({ type: "background" }), asset({ type: "background", uri: "embeded://b.png" })] });

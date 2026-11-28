@@ -1,4 +1,5 @@
 import { detect, parseVersion } from "../detect.ts";
+import { isInstance } from "../caught.ts";
 import { ReadError } from "../errors.ts";
 import { clone, dictOf, isObject, own, type Json, type JsonObject } from "../json.ts";
 import type { SourceForm } from "../model.ts";
@@ -110,7 +111,7 @@ function originalForm(original: Json | undefined): SourceForm | undefined {
     const found = detect(original);
     return found.kind === "card" && ORIGINAL_FORMS.has(found.form) ? found.form : undefined;
   } catch (e) {
-    if (e instanceof ReadError) return undefined;
+    if (isInstance(e, ReadError)) return undefined;
     throw e;
   }
 }

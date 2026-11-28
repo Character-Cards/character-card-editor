@@ -1,4 +1,5 @@
 import { clone, isObject, type JsonObject } from "../json.ts";
+import { isInstance } from "../caught.ts";
 import type { Binaries, Change, SourceForm, SpecLoss } from "../model.ts";
 import { Recorder, ownNamespace } from "../recorder.ts";
 import { ReadError, WriteError } from "../errors.ts";
@@ -372,7 +373,7 @@ function pictureChunks(image: Uint8Array): PngChunk[] {
   try {
     chunks = readChunks(image, "picture");
   } catch (e) {
-    if (e instanceof ReadError) throw new WriteError("bad-png", e.message);
+    if (isInstance(e, ReadError)) throw new WriteError("bad-png", e.message);
     throw e;
   }
   const first = chunks[0];
@@ -408,11 +409,11 @@ export function planCard(source: JsonObject, binaries: Binaries, format: OutputF
     // ccedit's export reads the laid-out card, so it runs after these checks. When one refuses a card, the card as
     // given is exported: a refusal of the export (Step 1, or a loss report past its budget) is the first problem the
     // reference reports, whatever else is wrong with the card.
-    if (v3 && kind === "card" && e instanceof WriteError) {
+    if (v3 && kind === "card" && isInstance(e, WriteError)) {
       try {
         exported(source);
       } catch (refused) {
-        if (refused instanceof WriteError) throw refused;
+        if (isInstance(refused, WriteError)) throw refused;
       }
     }
     throw e;
@@ -483,6 +484,7 @@ export function writeCard(source: JsonObject, binaries: Binaries, format: Output
 }
 
 /** Bytes of a V4 card (json, png, charx) or a V4 lorebook (json): writeCard with the target v4. */
-export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions = {}): Written {
+export function writeV4(source: JsonObject, binaries: Binaries, format: OutputFormat, options: WriteOptions | null = {}): Written {
+  options ??= {};
   return writeCard(source, binaries, format, { ...options, target: "v4" });
 }

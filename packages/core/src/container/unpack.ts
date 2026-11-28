@@ -1,4 +1,5 @@
 import { ReadError } from "../errors.ts";
+import { isInstance } from "../caught.ts";
 import { assetPathKey, FOLDER_CLASH, folderClashes, unsafeAssetPath } from "../asset-path.ts";
 import type { Binaries } from "../model.ts";
 import { decodeBase64, isPng, MAX_PNG_TEXT, pictureWithout, readCardChunks, readTextWithin, textKeyword, type PlacedChunk } from "./png.ts";
@@ -74,7 +75,7 @@ function parseJsonText(text: string): unknown {
 /** A payload's `error` when its text nests too deeply: such a payload is read as one that doesn't parse, so another
  * can be used, as the reference's detect reads it; when none can, the file is refused as too deep. */
 const TOO_DEEP_PAYLOAD = `nested deeper than ${MAX_JSON_DEPTH} levels`;
-const isTooDeep = (e: unknown): boolean => e instanceof ReadError && e.code === "bad-json" && e.message === TOO_DEEP_TEXT;
+const isTooDeep = (e: unknown): boolean => isInstance(e, ReadError) && e.code === "bad-json" && e.message === TOO_DEEP_TEXT;
 
 /** The most bytes one card's JSON text may hold; a larger one is not parsed (character-card-specs CHOICES "Card size
  * limit"): JSON.parse of 16 MiB of `{},` took 1.2 GB. A JSON input and a CHARX card file count their UTF-8 bytes, a
@@ -105,13 +106,13 @@ function decodeChunkPayload(text: string): { json: unknown; error?: string; repl
     if (bytes) return parseJsonBytes(bytes);
   } catch (e) {
     if (isTooDeep(e)) return { json: undefined, error: `the chunk is ${TOO_DEEP_PAYLOAD}` };
-    if (e instanceof ReadError) throw e;
+    if (isInstance(e, ReadError)) throw e;
   }
   try {
     if (text.trimStart().startsWith("{")) return { json: parseJsonText(text) };
   } catch (e2) {
     if (isTooDeep(e2)) return { json: undefined, error: `the chunk is ${TOO_DEEP_PAYLOAD}` };
-    if (e2 instanceof ReadError) throw e2;
+    if (isInstance(e2, ReadError)) throw e2;
   }
   return { json: undefined, error: "not base64 JSON" };
 }
@@ -314,7 +315,7 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
         payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is ${TOO_DEEP_PAYLOAD}` });
         continue;
       }
-      if (e instanceof ReadError) throw e;
+      if (isInstance(e, ReadError)) throw e;
       payloads.push({ location: { kind: "charx-file", path }, json: undefined, error: `${path} is not JSON` });
     }
   }
@@ -353,7 +354,8 @@ function charxOf(members: ReadonlyMap<string, Uint8Array>, notes: UnpackNote[] =
 export const pngTextLimit = (option: number | undefined): number =>
   option !== undefined && Number.isFinite(option) && option >= 0 ? Math.min(option, MAX_PNG_TEXT) : MAX_PNG_TEXT;
 
-export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked {
+export function unpack(bytes: Uint8Array, options: UnpackOptions | null = {}): Unpacked {
+  options ??= {};
   if (isPng(bytes)) return unpackPng(bytes, pngTextLimit(options.maxPngText));
   if (isArchive(bytes)) return unpackCharx(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
   // A .risum starts 111, 0; JSON never starts with 111 ("o"), so any other version is a damaged module.
@@ -365,7 +367,7 @@ export function unpack(bytes: Uint8Array, options: UnpackOptions = {}): Unpacked
   try {
     read = parseJsonBytes(bytes);
   } catch (e) {
-    if (e instanceof ReadError) throw e;
+    if (isInstance(e, ReadError)) throw e;
     throw new ReadError("bad-json", "The file is not JSON, a PNG picture or a CHARX archive.");
   }
   const payload: Payload = { location: { kind: "json-file" }, ...read };
@@ -385,7 +387,8 @@ export interface UnpackedItem extends Unpacked {
 }
 
 /** One entry per item; single-item containers return [{ ...unpack(bytes), item: null }]. */
-export function unpackItems(bytes: Uint8Array, options: UnpackOptions = {}): UnpackedItem[] {
+export function unpackItems(bytes: Uint8Array, options: UnpackOptions | null = {}): UnpackedItem[] {
+  options ??= {};
   if (isArchive(bytes)) {
     const { members, repeats, over } = charxMembers(bytes, options.maxExpanded ?? DEFAULT_MAX_EXPANDED);
     if (isVoxtaPackage(members)) {

@@ -6,6 +6,7 @@
  * RisuAI writes the JSON with `module` before `type`: it is read as JSON, never by key order.
  */
 import { ReadError } from "../errors.ts";
+import { isInstance } from "../caught.ts";
 import { isObject, type Json, type JsonObject } from "../json.ts";
 import { mediaType } from "../assets.ts";
 import { rpackDecode } from "./rpack.ts";
@@ -56,7 +57,7 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
     // The depth on the text first, as the reference measures it (json.ts textTooDeep).
     parsed = parseWithinDepth(text);
   } catch (e) {
-    if (e instanceof ReadError) throw e;
+    if (isInstance(e, ReadError)) throw e;
     throw damaged();
   }
   checkDepth(parsed);
@@ -87,7 +88,8 @@ export function parseRisum(bytes: Uint8Array): JsonObject {
 /** A `.risum` or a module CHARX → RisuAI's JSON module `{type: "risuModule", module}`, every listed asset's file
  * inlined as `module.assets[i] = [name, "data:<type>;base64,…", ext]`. ReadError("damaged") on any failed step;
  * a module CHARX past the CHARX expansion limit is ReadError("too-large"), as a CHARX card is. */
-export function readRisum(bytes: Uint8Array, options: { maxExpanded?: number } = {}): JsonObject {
+export function readRisum(bytes: Uint8Array, options: { maxExpanded?: number } | null = {}): JsonObject {
+  options ??= {};
   if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) return parseRisum(bytes);
   const max = options.maxExpanded ?? DEFAULT_MAX_EXPANDED;
   const files = unzipMembers(bytes, max, damaged);

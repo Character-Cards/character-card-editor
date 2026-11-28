@@ -1,4 +1,5 @@
 import { ReadError } from "../errors.ts";
+import { isInstance } from "../caught.ts";
 import { detect } from "../detect.ts";
 import type { SourceForm } from "../model.ts";
 import { inflateAtMost, InflateError } from "./inflate.ts";
@@ -319,9 +320,9 @@ export function unzipMembers(bytes: Uint8Array, maxExpanded: number, onError: ()
       files.set(name, content);
     }
   } catch (err) {
-    if (err instanceof ReadError) throw err;
+    if (isInstance(err, ReadError)) throw err;
     // A damaged deflate stream (packages/CHOICES.md, "CHARX, damaged archives"): zlib's message, as the reference gives it.
-    if (err instanceof InflateError) throw refusal(onError, err.message);
+    if (isInstance(err, InflateError)) throw refusal(onError, err.message);
     throw onError();
   }
   return files;

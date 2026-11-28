@@ -59,18 +59,8 @@ const roundTripWanted = (c: ExportCase): unknown =>
 // Phase 15 Task 3 fixed the last one ("localizations-empty: roundtrip": the lift now reads a moved empty locales map as
 // an empty localizations, as toV4 does). Phase 18 Task 3 fixed the 15 that character-card-specs cbab27a added (V3X step
 // 10's main names).
-const KNOWN: Record<string, string> = {
-  // Phase 19 Task 0 (70658ea), all [§ phase 19 T3]: V3X step 10's variant_of rules.
-  "variant-of-follows-rename": "/data/extensions/asset_info/2/variant_of",
-  "variant-of-follows-rename: losses": "/1",
-  "variant-of-follows-rename: roundtrip": "/data/assets/2/variant_of",
-  "variant-of-variant-main": "/data/extensions/asset_info/0/variant_of",
-  "variant-of-variant-main: losses": "/1/pointer",
-  "variant-of-variant-main: roundtrip": "/data/assets/0/variant_of",
-  "variant-of-variant-pair": "/data/extensions/asset_info/0/variant_of",
-  "variant-of-variant-pair: losses": "/0/pointer",
-  "variant-of-variant-pair: roundtrip": "/data/assets/0/variant_of",
-};
+// Phase 19 Task 3 fixed the nine that 70658ea added (V3X step 10's variant_of rules).
+const KNOWN: Record<string, string> = {};
 
 function check(name: string, actual: Json, expected: unknown): void {
   const pinned = Object.hasOwn(KNOWN, name) ? KNOWN[name] : undefined;

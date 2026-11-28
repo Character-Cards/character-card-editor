@@ -150,3 +150,32 @@ describe("uniqueItems: a long genders or targets list gets the short list past 1
     expect(errors[1]).toMatchObject({ path: at, message: NOTE });
   });
 });
+
+// Phase 19 Task 3 (packages/CHOICES.md, "Validation errors", 70658ea): past 20,000 values the first error is listed,
+// and under a map (the card's locales, `variables`, an asset's locales) it is the one at the map's first refused key.
+describe("past 20,000 values: the first error under a map is the map's first refused key, as the reference", () => {
+  const filler = new Array(20_001).fill("t");
+  const withData = (data: JsonObject): JsonObject => {
+    const doc = minimal();
+    Object.assign(doc.data as JsonObject, { tags: filler }, data);
+    return doc;
+  };
+  const cases: [string, JsonObject][] = [
+    ["locales", { localizations: { en: { name: "a" }, fr: { name: 1 }, de: { name: 2 } } }],
+    ["locales, a bad key", { localizations: { en: { name: "a" }, "not a tag!": {}, fr: { name: 1 } } }],
+    ["variables", { variables: { a: "x", b: 5, c: 6 } }],
+    ["an asset's locales", { assets: [{ type: "icon", uri: "ccdefault:", name: "main", ext: "png", localizations: { fr: 1, de: 2 } }] }],
+  ];
+  test.each(cases)("%s", (_, data) => {
+    const doc = withData(data);
+    const ref = refValidate(doc as never, "v4");
+    expect(ref.valid).toBe(false);
+    const errors = validate(doc, "card").filter((d) => d.rule === "schema");
+    expect(errors.map((d) => d.path)).toStrictEqual(ref.errors.map((e) => e.pointer || "/"));
+  });
+  test("the first refused key is the one named", () => {
+    const at = (data: JsonObject) => validate(withData(data), "card").filter((d) => d.rule === "schema")[0]!.path;
+    expect(at(cases[0]![1])).toBe("/data/localizations/fr/name");
+    expect(at(cases[2]![1])).toBe("/data/variables/b");
+  });
+});

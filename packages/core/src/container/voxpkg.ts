@@ -1,4 +1,5 @@
 import { isObject, own, type Json, type JsonObject } from "../json.ts";
+import { isInstance } from "../caught.ts";
 import type { Binaries } from "../model.ts";
 import { ReadError } from "../errors.ts";
 import { safePath } from "../assets.ts";
@@ -41,7 +42,7 @@ function parseMember(files: ReadonlyMap<string, Uint8Array>, path: string): Json
     // The depth on the text first, as the reference measures it (json.ts textTooDeep).
     json = parseWithinDepth(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch (e) {
-    if (e instanceof ReadError) throw e;
+    if (isInstance(e, ReadError)) throw e;
     throw new ReadError("bad-json", `The Voxta package's ${path} is not JSON.`);
   }
   if (!isObject(json)) throw new ReadError("bad-json", `The Voxta package's ${path} is not a JSON object.`);
