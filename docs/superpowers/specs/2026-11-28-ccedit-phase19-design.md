@@ -59,3 +59,38 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
 4. V3 export step 10, validation and API.
 5. Binaries.assets.
 6. Remaining differences, docs, release check.
+
+## 6. Plan rulings
+
+1. Task 2 owns the asset names in the lift's toV3, Task 3 the V3 export's step 10; §2.2 and §2.3 name both.
+2. `validate` keeps ccedit's throwing contract: it passes on what a value given in code throws, as the web worker
+   relies on; the reference's never throws (BEYOND-SPEC). The revoked-Proxy rule of §2.4 holds for the functions that
+   never throw.
+3. A `variant_of` naming an asset the export skips comes back naming nothing: V4 ignores it, the reference keeps it.
+4. Validation's quadratic `inlined` (the reference's audit7 V1) was fixed in Task 3, which owns `validate`, since §1
+   binds "nothing quadratic".
+5. The public shape changes once (§2.5): `Binaries.assets` and `FolderFiles` are `ReadonlyMap<string, Uint8Array>`, and
+   `NameMap`, `NameSet` and `MAX_ZIP_ENTRIES` are exported, since an object with long keys can't be read in linear
+   time. The writers still read the old object form at run time; a key that is not a string is refused (`bad-path`;
+   `bad-marker` in the folder writer).
+6. The order of a card's binaries depends on the store (`IdbStore` key order, `MemoryStore` insertion order), and with
+   it the CHARX member order, the order of losses for files left out, and the names in a case-clash message. It is
+   documented, not changed: nothing is lost and the main icon is picked from `data.assets`.
+7. The workspace writes backups and the multi-card export with its own `zipEntries`, from a list of members, not
+   fflate's object of paths. Past 65,535 members it writes ZIP64's end record, so restore reads the true count; a
+   member, an offset or a directory of 4 GiB or more is refused.
+8. The CHARX writer keeps refusing more than 65,535 files or 4 GiB, as the reference's `charx.js` does; ccedit reads a
+   CHARX of up to 100,000 entries. A backup of more than 100,000 files or more than 2 GiB of files
+   (`BACKUP_MAX_EXPANDED`, the limit restore reads with) is refused when it is made (Task 5), so nothing is written that can't be restored.
+9. A sidecar's pending change ids are kept in a `NameSet` when undo and redo put review state back (Task 5): a crafted
+   backup's ids aren't length-capped.
+10. Tests that passed alone but timed out under the machine's load (10 to 14 from other sessions) have explicit
+    timeouts, 4 to 6 times their solo time and at least 20 s; each keeps its own speed assertion (Task 5).
+11. Parked, pre-existing: `{spec: NaN, data}` with no name is refused as "looks like a card's data" where the reference
+    returns it unchanged; a value given in code to `liftJson` past the depth limit gets the budget's error, not
+    `TOO_DEEP`, which a file can't reach; ccedit's PNG reader words its messages differently from the reference's (the
+    codes agree).
+12. Parked: character-card-specs `d12645c` (inflater speed-ups ccedit already has, and Python-only changes; no spec,
+    schema or fixture change) waits for the next re-copy; phase 19 stays at `70658ea`.
+13. User decision carried from phase 18: merging phase 19 needs asking again ("merge on green" was given for phase 18
+    only).

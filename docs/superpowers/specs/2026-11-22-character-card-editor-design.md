@@ -656,6 +656,14 @@ design.*
     JSON depth is measured on the text; the depth, clone and equality walks keep one frame per level, and names from a
     file are kept in name maps, so a name costs its length, except in `Binaries.assets`, a known limit (BEYOND-SPEC).
     The core uses fflate only in its tests; the workspace, and so the web app, still uses it to write zips.
+19. **The seventh audit.** (Phase 19, `2026-11-28-ccedit-phase19-design.md`.) ccedit follows character-card-specs at
+    `70658ea`: a CHARX holds at most 100,000 entries, a PNG reader keeps at most 100,000 card chunks, and a ZIP member
+    with more compressed data than its declared size allows is refused; the writers build both card texts before
+    reading the picture; toV3 fills missing required fields and keeps `asset_info` with the assets its renames move;
+    the V3 export drops a `variant_of` that would name another asset; `validate` gives the reference's first error under
+    a map. `Binaries.assets` and `FolderFiles` are `ReadonlyMap`s, so long asset names cost their length (BEYOND-SPEC);
+    the workspace writes backups and exports with its own zip writer, ZIP64 past 65,535 members, and refuses a backup it
+    couldn't restore (over 100,000 files or 2 GiB).
 
 Each phase gets its own implementation plan.
 

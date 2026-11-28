@@ -1,8 +1,8 @@
 # What ccedit does beyond the spec
 
-ccedit's core follows character-card-specs (commit `7344f8e`; "spec §" means its `specs/v4/SPEC.md`). The spec's
-conversion rules (§13) are the base path: what every converter must do. This page lists what ccedit adds to it or
-does differently. The spec's `fixtures/` (vendored in `fixtures/spec/`) test the base path.
+ccedit's core follows character-card-specs (commit `70658ea` since phase 19; "spec §" means its `specs/v4/SPEC.md`).
+The spec's conversion rules (§13) are the base path: what every converter must do. This page lists what ccedit adds
+to it or does differently. The spec's `fixtures/` (vendored in `fixtures/spec/`) test the base path.
 
 `report.specLosses`, and so `ccedit upgrade --loss-report`, always describes the base path, even where the extras
 below convert more, so the reports stay comparable with the spec's `losses.json` files. It covers V1–V4 cards and
@@ -127,9 +127,18 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   as V4 whatever its ignored V3 companion holds. When no payload parses and one is too deep, ccedit refuses the file
   as too deep, where the reference finds no card.
 - **A backup is restored with the zip limits** (phase 18): the workspace reads a backup with the core's zip reader (at
-  most 1,000,000 entries, declared sizes up to 2 GiB in all, checked before anything is inflated, and a member that
-  inflates past its declared size refused as damage). An id the manifest lists more than once is read once; the later
-  listings are ignored.
+  most 100,000 entries since phase 19, declared sizes up to 2 GiB in all, checked before anything is inflated, and a
+  member that inflates past its declared size refused as damage). An id the manifest lists more than once is read
+  once; the later listings are ignored.
+- **A backup is held to those limits when it is made** (phase 19): a backup of more than 100,000 files, or of more
+  than 2 GiB of files in all (`BACKUP_MAX_EXPANDED`, the limit restore reads with), is refused with a `BackupError`
+  that says to back up fewer cards at a time, rather than written and found unreadable at restore.
+- **ccedit's own zip writer** (phase 19): backups and the multi-card export are written by the workspace's
+  `zipEntries`, from a list of members, where they were written with fflate's `zipSync`, whose object of member paths
+  cost the number of long paths squared. It writes what `zipSync` writes, and past 65,535 members adds the ZIP64 end
+  record and its locator, so the true count is read back; a member, an offset or a central directory of 4 GiB or more
+  is refused. The CHARX writer is the core's and writes no ZIP64: it refuses more than 65,535 files or 4 GiB, as the
+  reference's does (`charx.js`), though ccedit reads a CHARX of up to 100,000 entries.
 - **The standalone lorebook export** (phase 18), which the reference export doesn't cover, refuses more than 50,000
   entries with the reference's text and counts its changes under the change counter's limits (2,000,000 changes and
   32,000,000 characters of change paths, with ccedit's repair-notes message), extras on or off alike.
@@ -138,6 +147,29 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
   CHARX writer holds it, so the folder never refuses what the CHARX writer writes.
 - **`CardPlan.files` is a `ReadonlyMap`** (phase 18) of archive path to bytes, in the order written, where it was a
   `Map`: the writer keeps the names in a name map (the reference's `NameMap`), which a caller reads but doesn't change.
+- **`Binaries.assets` and `FolderFiles` are `ReadonlyMap<string, Uint8Array>`** (phase 19), where they were plain
+  objects keyed on the asset URIs and archive paths. V8 hashes a property name longer than 16,383 characters by its
+  length alone, so an object of many long names costs their number squared (a CHARX of 3,000 asset names of 16,400
+  characters took 6.5 s to read, a folder of them 7 s to write), and no object or Proxy avoids it: a linear read needs
+  a map. The readers give a `NameMap`; the writers and the folder writer read any map once, in order. `NameMap`,
+  `NameSet` and `MAX_ZIP_ENTRIES` (100,000) are exported from the core. The writers still accept an object of the old
+  shape from JavaScript, read once at run time, so an old caller keeps working at the old cost; a key that is not a
+  string is refused (`WriteError` "bad-path"; in the folder writer, "bad-marker").
+- **The order of a card's binaries depends on the store** (phase 19). The browser store (`IdbStore`) returns a card's
+  assets in key order, the memory store (`MemoryStore`) in the order they were added. That order is the CHARX member
+  order, the order of the losses for files left out, and the order of the two names in a case-clash message. Nothing
+  is lost either way, and the main icon doesn't depend on it: it is picked from the card's `data.assets`.
+- **`validate` throws by contract** (phase 19). The reference's `validate` never throws; ccedit's passes on what a
+  value given in code throws (a getter, a revoked Proxy), because the web worker relies on a throw to report a failed
+  check. JSON input carries no getters, so a parsed card never throws there. The functions that never throw
+  (`formAsRead`, `patternProblem`) stay so under a revoked Proxy, and every `catch` in the core reads what was thrown
+  through one helper (`caught.ts`) that can't throw itself, so no throw becomes a TypeError of ccedit's own.
+- **A whole `validate` call costs more than the reference's** (phase 19): ccedit runs its lint rules (25, each linear in
+  the card) after the schema check. The schema check itself is the reference's (ccedit's validators are generated
+  from the same schemas, and their results must equal the reference's).
+- **Re-copied at `70658ea`** (phase 19): ccedit follows the reference's seventh audit. The later commit `d12645c`
+  (inflater speed-ups ccedit already has, and Python-only changes; no spec, schema or fixture change) waits for the
+  next re-copy.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.
@@ -150,10 +182,6 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 
 ## Known limits
 
-- **Very long asset names are slow in `Binaries.assets`** (phase 18). `Binaries.assets` is a plain object keyed on the
-  asset URIs, and V8 hashes a long key by its length alone: a CHARX of 3,000 asset names of 16,400 characters each
-  takes about 6.5 s to read. The archive, the writers and the folder keep names in name maps that cost a name's length;
-  moving `Binaries.assets` to one needs a change to a public type and is deferred.
 - **The depth walk doesn't see an array's non-index keys** (phase 18), as the reference's doesn't: in a value built in
   code, an object hung on an array under a non-index key is not counted toward the 1,000-level limit. A value parsed
   from JSON has no such keys, and JSON text is measured on the text.

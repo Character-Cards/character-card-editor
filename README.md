@@ -208,8 +208,9 @@ converter version), unless you pass `--no-provenance`.
   a leading `/`, a drive letter, `card.json` at the root, or two paths that are one file); the asset is kept on
   reading, with a note, until you rename or remove it. A number that is not finite (NaN, infinity) is read as absent
   and reported, and writing one is refused, as is writing a card that isn't an object and any BigInt. Card JSON over
-  8 MiB is not read. A lorebook with more than 50,000 entries, a CHARX with more than 1,000,000 entries, and a ZIP
-  whose ZIP64 records are damaged are refused. Asset paths also refuse the Windows device names `CONIN$` and `CONOUT$`,
+  8 MiB is not read. A lorebook with more than 50,000 entries, a CHARX with more than 100,000 entries, a ZIP whose
+  ZIP64 records are damaged, and a ZIP member with more compressed data than its declared size allows (past the size
+  plus a quarter plus 1,024 bytes) are refused. Asset paths also refuse the Windows device names `CONIN$` and `CONOUT$`,
   the characters `<`, `>`, `"`, `|`, `?` and `*`, two names that differ only by case folding, and a path used both as a
   file and as a folder. Text for non-finite numbers that would pass 1,000,000 characters in all is refused, validation
   error text is capped at 1,000,000 characters (the rest is counted in a note), and writing an asset that isn't bytes
@@ -218,8 +219,10 @@ converter version), unless you pass `--no-provenance`.
   the reference reads it; the V3 export counts it), and an input whose report would pass the loss budget (1,000,000
   losses, or 16,000,000 characters of loss pointers; with extras on, a value given in code may also pass 2,000,000
   repair notes or 32,000,000 characters of their pointers). A CHARX whose deflate data is damaged is refused as
-  zlib refuses it. A PNG with more than 1,000,000 card chunks or more than 100,000 asset chunks is refused, and a
-  picture given to the PNG writer must start with a 13-byte IHDR chunk and hold at most 1,000,000 chunks. Asset paths
+  zlib refuses it. A PNG with more than 100,000 card chunks or more than 100,000 asset chunks is refused, and a
+  picture given to the PNG writer must start with a 13-byte IHDR chunk and hold at most 1,000,000 chunks. Writing a
+  CHARX of more than 65,535 files (the card file and its assets), or one that would reach 4 GiB, is refused, as the
+  reference refuses it: neither writes ZIP64, though ccedit reads a CHARX of up to 100,000 entries. Asset paths
   also refuse the 8.3 names of the card files (`card~1.jso` and the like), and an `embeded://` path refuses `#`. A
   language tag longer than 255 characters is no tag. JSON nested more than 1,000 levels deep is measured on the text
   before it is parsed, so a key given twice whose first value nests too deeply is refused too.
@@ -511,6 +514,8 @@ app is the same page with the same IndexedDB data.
 - **Restore…** adds the cards of such a zip to the workspace. A card whose id is already there asks: **Replace** it,
   or **Keep both** (the restored copy gets a new id). Dismissing that question skips the card, and the result
   reports it as cancelled. A backup from a newer version of the editor is refused with a message.
+- A backup holds at most 100,000 files and 2 GiB of them in all, the most a backup is restored with; a larger one is
+  refused when it is made, with a message to back up fewer cards at a time, not written and found unreadable later.
 - Restore checks what it reads instead of trusting it: each card's list entry (name, error and pending counts,
   picture) is worked out again from the card, and a card whose review data has the wrong shape fails on its own
   with the reason.
