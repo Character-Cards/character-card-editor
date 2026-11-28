@@ -86,7 +86,9 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
 9. A sidecar's pending change ids are kept in a `NameSet` when undo and redo put review state back (Task 5): a crafted
    backup's ids aren't length-capped.
 10. Tests that passed alone but timed out under the machine's load (10 to 14 from other sessions) have explicit
-    timeouts of at least 20 s; each keeps its own speed assertion (Task 5).
+    timeouts of at least 20 s (Task 5). The cost tests whose bounds ran within 2 times of their limit under load time
+    a run against one 4 times its size instead (`test/helpers/cost.ts`, final fix wave): linear passes under 8 times,
+    a quadratic gives about 16, and a loose 20 s guard replaces their absolute bounds.
 11. Parked, pre-existing: `{spec: NaN, data}` with no name is refused as "looks like a card's data" where the reference
     returns it unchanged; a value given in code to `liftJson` past the depth limit gets the budget's error, not
     `TOO_DEEP`, which a file can't reach; ccedit's PNG reader words its messages differently from the reference's (the
@@ -104,3 +106,10 @@ removed or restated); main spec §13 phase 19 item; this design gets §6 "Plan r
     bounded by the history's length.
 16. A backup that one card alone puts past 100,000 files or 2 GiB, or whose encoded member name passes 65,535 bytes, is
     refused with a `BackupError` that names the card, not "back up fewer cards" (final review N1, N4).
+17. Parked (final re-review R1): two web tests ("typing in Name", "Accept first commits pending typing") flake under
+    load. The shared test lock's 500 ms timeout lets a worker stall make the field read-only, so user-event drops keys.
+    The test lock can't simply wait longer, because taking the editor role waits that long; a stub lock for UI tests is
+    later work. A real user needs a 3 s stall, and then sees the field read-only with drafts kept.
+18. Parked (final re-review R2, R3): the lint ratio tests don't assert that their large input is under the 200,000
+    character cap; the one-card 2 GiB check counts the whole backup's manifest, so a card within about 30 KB of the
+    limit can be refused when it would fit alone.
