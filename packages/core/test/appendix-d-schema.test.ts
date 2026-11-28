@@ -12,7 +12,7 @@ import { withoutOwn } from "./helpers/without-own.ts";
 import { cardGenerator } from "./helpers/gen-cards.ts";
 import { MAX_LOSSES, Recorder, TOO_MANY_LOSSES } from "../src/recorder.ts";
 import { TOO_MANY_NON_FINITE } from "../src/finite.ts";
-import { TOO_DEEP_TEXT } from "../src/container/safe.ts";
+import { TOO_DEEP_TEXT, TOO_MANY_ENTRIES } from "../src/container/safe.ts";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const load = (p: string) => JSON.parse(readFileSync(join(SCHEMAS, p), "utf8"));
@@ -375,6 +375,69 @@ describe("appendixD reads the numbers and the depth first, as toV3", { timeout: 
     const input = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "a", tags: new Array(MAX_LOSSES + 1).fill(0), extensions: { x: deep } } };
     expect(toV3(input).error).toMatch(/deep/);
     expect(() => appendixD(input)).toThrow(TOO_DEEP_TEXT);
+  });
+});
+
+// Fix round 2: the item limits read the form as toV3 does (versionAsRead), so a V1 card whose `spec` is no finite
+// number is counted before anything is built for an item; and the first error of each input is toV3's.
+describe("appendixD's item limits and first error, as toV3 (fix round 2)", { timeout: 120_000 }, () => {
+  const canonical = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => (x !== null && typeof x === "object" && !Array.isArray(x)
+    ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+  /** The error's reference text (ccedit wraps two of them), or the card and losses. */
+  const ours = (input: unknown): string => {
+    try {
+      const r = appendixD(input);
+      return canonical([withoutOwn(r.doc), r.report.specLosses]);
+    } catch (e) {
+      return (e as Error).message
+        .replace(/^The file's JSON holds (.*), so it was not read\.$/, "$1")
+        .replace(/^The file's JSON is (nested deeper than \d+ levels)\.$/, "$1");
+    }
+  };
+  const ref = (input: unknown): string => {
+    const r = toV3(input);
+    return r.error ?? canonical([r.card, r.losses]);
+  };
+  test("a V1 card with spec 1e400 and 1,000,000 entries is refused for its entries, as toV3 refuses it", () => {
+    const text = `{"spec":1e400,"name":"a","data":{"name":"a","character_book":{"entries":[${new Array(1_000_000).fill("{}").join(",")}]}}}`;
+    expect(toV3(JSON.parse(text)).error).toBe(TOO_MANY_ENTRIES);
+    const t = performance.now();
+    expect(() => appendixD(JSON.parse(text))).toThrow(TOO_MANY_ENTRIES);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+  test("each input's first error, or its card and losses, is toV3's", () => {
+    const bad = new Array(MAX_LOSSES + 1).fill(0);
+    const nan = new Array(1001).fill(Number.NaN);
+    let deep: Json = "x";
+    for (let i = 0; i < 1100; i++) deep = [deep];
+    const many = Array.from({ length: 50_001 }, () => ({ keys: [], content: "" }));
+    const assets = Array.from({ length: 50_001 }, () => null);
+    const two = (d: JsonObject) => ({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "a", ...d } });
+    const three = (d: JsonObject) => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "a", ...d } });
+    const inf = Number.POSITIVE_INFINITY;
+    const cases: [string, unknown][] = [
+      ["v2 creation_date NaN", two({ creation_date: Number.NaN })],
+      ["v2 tags Infinity item", two({ tags: ["x", inf, 5] })],
+      ["v2 tags bad + 1001 NaN", two({ tags: bad, extensions: { x: nan } })],
+      ["v2 tags bad + deep", two({ tags: bad, extensions: { x: deep } })],
+      ["v2 deep + 1001 NaN", two({ extensions: { x: deep, y: nan } })],
+      ["v2 50001 entries + deep", two({ character_book: { entries: many }, extensions: { x: deep } })],
+      ["v2 50001 assets + 1001 NaN", two({ assets, extensions: { y: nan } })],
+      ["v3 tags bad + 1001 NaN", three({ tags: bad, extensions: { x: nan } })],
+      ["v3 deep", three({ extensions: { x: deep } })],
+      ["v3 50001 entries", three({ character_book: { entries: many } })],
+      ["v3 NaN", three({ creation_date: Number.NaN })],
+      ["spec Infinity, name, data", { spec: inf, name: "a", data: { name: "a", tags: [1] } }],
+      ["spec Infinity, name, no data", { spec: inf, name: "a" }],
+      ["spec Infinity v1 data tags bad", { spec: inf, name: "a", data: { name: "a", tags: bad } }],
+      ["spec Infinity v1 50001 entries", { spec: inf, name: "a", data: { name: "a", character_book: { entries: many } } }],
+      ["spec Infinity v1 50001 entries + deep", { spec: inf, name: "a", data: { name: "a", character_book: { entries: many }, x: deep } }],
+      ["spec NaN, 50001 assets", { spec: Number.NaN, name: "a", data: { name: "a", assets } }],
+      ["v1 NaN field", { name: "a", description: Number.NaN }],
+      ["v2 spec_version NaN", { spec: "chara_card_v2", spec_version: Number.NaN, data: { name: "a" } }],
+    ];
+    const diffs = cases.filter(([, c]) => ours(structuredClone(c)) !== ref(structuredClone(c))).map(([n]) => n);
+    expect(diffs).toStrictEqual([]);
   });
 });
 

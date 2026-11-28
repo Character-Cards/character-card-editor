@@ -79,6 +79,11 @@ function formOf(json: Record<string, unknown>): SourceForm | undefined {
   }
 }
 
+/** The form a converter reads `json` as before it reads the numbers that aren't finite (the reference's versionAsRead,
+ * as tooManyItems reads it): a `spec` that is such a number is absent, so a card with `name` is V1. Undefined for what
+ * is no card. */
+export const formAsRead = (json: unknown): SourceForm | undefined => (isPlain(json) ? formOf(json) : undefined);
+
 /** The item-limit error of `json` read as `form`, or null. */
 function itemsOf(json: Record<string, unknown>, form: SourceForm | undefined): string | null {
   const data = json.data;

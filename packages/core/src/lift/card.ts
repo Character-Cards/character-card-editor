@@ -13,7 +13,7 @@ import { v4Valid } from "../validate/schema.ts";
 import { noteCard, sourceAssetIndex } from "./schema-drops.ts";
 import { v3SchemaPass } from "./v3-schema.ts";
 import { refuseWrongItems, wrongItems } from "./wrong-items.ts";
-import { checkDepth, checkItems } from "../container/safe.ts";
+import { checkDepth, checkItems, formAsRead } from "../container/safe.ts";
 import { keptText } from "../finite.ts";
 import { readFinite } from "./read-finite.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
@@ -203,13 +203,9 @@ export function appendixD(input: unknown): { doc: JsonObject; report: UpgradeRep
   // In toV3's order, so that the first error is its own: the item limits of a V1 or V2 card as given, then the depth,
   // then the numbers that aren't finite (read as absent and reported, CHOICES.md "Conversion, numbers"), and the form
   // of the copy (a `spec` that is no finite number is absent there), then the wrong items of its lists.
-  // The form as given, for the item limits only: one that is no card yet (a `spec` that is no finite number) has none.
-  let given: SourceForm | undefined;
-  try {
-    given = detect(input).form;
-  } catch {
-    given = undefined;
-  }
+  // The form as toV3 reads it for the item limits (versionAsRead): a `spec` that is no finite number is absent, so
+  // `{spec: 1e400, name, data}` is a V1 card, counted as the converter that reads it counts it.
+  const given = formAsRead(input);
   // packages/CHOICES.md, "Conversion, item limits" and "Loss reports", as toV3: a V1 or V2 card past an item limit is
   // refused before anything is built for an item, and the record refuses past the loss budget.
   if (given === "v1" || given === "v2" || given === "v2-labelled+3.1") checkItems(input);
