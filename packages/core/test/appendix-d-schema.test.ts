@@ -201,19 +201,34 @@ describe("generated V1 and V2 cards", { timeout: 60_000 }, () => {
   const next = cardGenerator(18_2);
   const cards = Array.from({ length: 6000 }, next);
   // [§ phase 19 T2] toV3 fills missing required `data` fields (unreported) and follows renamed asset names; ccedit does not yet.
-  test.fails("[§ phase 19 T2] appendixD equals toV3, card and losses", () => {
+  // A card with a missing required field, or that has assets or an asset_info, is known; every other card is strict.
+  const REQUIRED = ["name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes", "system_prompt",
+    "post_history_instructions", "alternate_greetings", "tags", "creator", "character_version", "extensions"];
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const knownT2 = (card: unknown): boolean => {
+    if (!isObj(card)) return false;
+    const data = card.spec === undefined ? card : card.data;
+    if (!isObj(data)) return true;
+    if (REQUIRED.some((k) => data[k] === undefined || data[k] === null)) return true;
+    return Object.hasOwn(data, "assets") || (isObj(data.extensions) && Object.hasOwn(data.extensions, "asset_info"));
+  };
+  const strict = cards.filter((c) => !knownT2(c));
+  test("the generated cards keep strict cases", () => expect(strict.length).toBeGreaterThan(50));
+  test("appendixD equals toV3, card and losses (cards without a T2 cause)", () => {
     const bad: string[] = [];
-    for (const card of cards) {
+    for (const card of strict) {
       const ours = appendixD(structuredClone(card));
       const ref = toV3(structuredClone(card));
       const a = canon([withoutOwn(ours.doc), ours.report.specLosses]);
       const b = canon([ref.card, ref.losses]);
-      if (a !== b && bad.length < 3) bad.push(`input ${JSON.stringify(card)}\nours  ${a}\nref   ${b}`);
+      if (a !== b && bad.length < 3) bad.push(`input ${JSON.stringify(card)}
+ours  ${a}
+ref   ${b}`);
     }
     expect(bad).toStrictEqual([]);
   });
-  test.fails("[§ phase 19 T2] the V3 card is valid whenever the reference's is", () => {
-    for (const card of cards) {
+  test("the V3 card is valid whenever the reference's is (cards without a T2 cause)", () => {
+    for (const card of strict) {
       const ref = toV3(structuredClone(card));
       if (!v30(ref.card)) continue;
       const { doc } = appendixD(structuredClone(card));

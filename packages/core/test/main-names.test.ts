@@ -55,8 +55,10 @@ describe("V3 export, main names", () => {
     same(card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" })] }));
     same(card({ assets: [asset({ name: "a" }), asset({ name: "a-fr", lang: "fr", variant_of: "a" }), asset({ name: "b", lang: "de", variant_of: "main" })] }));
   });
-  // [§ phase 19 T3] V3X step 10's variant_of rules.
-  test.fails("[§ phase 19 T3] random asset lists give the reference's card and losses", () => {
+  // [§ phase 19 T3] V3X step 10's variant_of rules: trials with a `variant_of` are known (the spec-export variant-of-* cases
+  // pin them); the others are strict.
+  test("random asset lists give the reference's card and losses (trials without variant_of)", () => {
+    let strictTrials = 0;
     let seed = 11;
     const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
     const names = ["main", "main2", "main3", "a", "b"];
@@ -67,8 +69,11 @@ describe("V3 export, main names", () => {
         if (rnd(3) === 0) a.variant_of = names[rnd(names.length)]!;
         return a;
       });
+      if (assets.some((a) => a.variant_of !== undefined)) continue;
+      strictTrials++;
       same(card({ assets }));
     }
+    expect(strictTrials).toBeGreaterThan(50);
   });
   test("each rename is an info change; a dropped variant_of is a loss in both modes, never kept to come back naming the renamed icon", () => {
     const input = card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" }), asset({ type: "background" }), asset({ type: "background", uri: "embeded://b.png" })] });

@@ -154,8 +154,18 @@ function random(seed: number): () => number {
 
 describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes or error", () => {
   const FUZZ = 2500;
-  // [§ phase 19 T1] the reference refuses a deflated entry whose packed size passes its declared size plus a quarter plus 1,024.
-  test.fails(`[§ phase 19 T1] ${FUZZ} seeded streams`, () => {
+  // [§ phase 19 T1] the reference refuses a deflated entry whose packed size passes its declared size plus a quarter plus 1,024;
+  // ccedit does not yet. Rounds where the reference gives that refusal are known (counted, not compared); the rest are strict.
+  const PACKED = /more compressed data than its declared size/;
+  test.fails("[§ phase 19 T1] a packed size past the declared size plus a quarter plus 1,024 is refused, as the reference refuses it", () => {
+    const noise = new Uint8Array(5000).map((_, i) => (i * 2654435761) >>> 24);
+    const zip = deflated(new Uint8Array(deflateRawSync(noise, { level: 0 })), 100);
+    expect(ours(zip)).toEqual(theirs(zip));
+    expect(theirs(zip)).toMatch(PACKED);
+  });
+  test(`${FUZZ} seeded streams`, () => {
+    const mismatches: string[] = [];
+    let packedRounds = 0;
     const rnd = random(0x5eed18);
     const ri = (n: number) => Math.floor(rnd() * n);
     const kinds = new Map<string, number>();
@@ -188,12 +198,14 @@ describe("fuzzed streams: ccedit's read path gives the vendored decoder's bytes 
       const mine = ours(zip);
       const ref = theirs(zip);
       kinds.set(typeof ref === "string" ? ref.replace(/^bad ZIP: /, "") : "read", (kinds.get(typeof ref === "string" ? ref.replace(/^bad ZIP: /, "") : "read") ?? 0) + 1);
-      expect(mine, `round ${round}`).toEqual(ref);
+      if (typeof ref === "string" && PACKED.test(ref)) { packedRounds++; continue; }
+      try { expect(mine, `round ${round}`).toEqual(ref); } catch (e) { mismatches.push((e as Error).message); }
       // The decoder itself, without the archive around it.
       let direct: Uint8Array | string | null;
       try { direct = inflateAtMost(stream, size); } catch (e) { direct = `bad ZIP: ${(e as Error).message}`; }
-      expect(direct === null ? "bad ZIP: a.bin is larger than its declared size" : direct, `direct, round ${round}`).toEqual(ref);
+      try { expect(direct === null ? "bad ZIP: a.bin is larger than its declared size" : direct, `direct, round ${round}`).toEqual(ref); } catch (e) { mismatches.push((e as Error).message); }
     }
+    expect(mismatches).toStrictEqual([]);
     // Not vacuous: streams read, and several kinds of refusal came up.
     expect(kinds.get("read") ?? 0).toBeGreaterThan(200);
     expect([...kinds.keys()].length).toBeGreaterThan(6);

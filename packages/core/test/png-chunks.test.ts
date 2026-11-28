@@ -30,8 +30,12 @@ const refusal = (f: () => unknown): { name: string; message: string } | null => 
 };
 
 describe("PNG reading: chunk limits", () => {
-  test("the limits are the reference's", () => {
-    expect([MAX_CARD_CHUNKS, MAX_ASSET_CHUNKS, MAX_PICTURE_CHUNKS]).toEqual([1_000_000, 100_000, 1_000_000]);
+  // The vendored png.js (MAX_CARD_CHUNKS, MAX_ASSET_CHUNKS, MAX_CHUNKS). [§ phase 19 T1] its card cap fell to 100,000.
+  test("the asset and picture limits are the reference's", () => {
+    expect([MAX_ASSET_CHUNKS, MAX_PICTURE_CHUNKS]).toEqual([100_000, 1_000_000]);
+  });
+  test.fails("[§ phase 19 T1] the card chunk limit is the reference's", () => {
+    expect(MAX_CARD_CHUNKS).toBe(100_000);
   });
   test("100,000 asset chunks are read; 100,001 are refused, as the reference refuses them", () => {
     const most = pngOf(100_000, (i) => textChunk(`chara-ext-asset_${i}`, ""));
@@ -51,16 +55,24 @@ describe("PNG reading: chunk limits", () => {
     expect(refusal(() => liftFile(other, "a.png"))).toBeNull();
     expect(read(other).card).not.toBeNull();
   }, 60_000);
-  // [§ phase 19 T1] the card chunk cap is 100,000 now (was 1,000,000); ccedit still allows 1,000,000.
-  test.fails("[§ phase 19 T1] card chunks are counted apart, with their own larger cap", () => {
-    // 100,000 asset chunks and 100,001 card chunks (zTXt, never read) and one tEXt card: within both caps.
+  test("card chunks are counted apart, with their own cap: 100,000 of them with 100,000 asset chunks are read", () => {
+    // 100,000 asset chunks and 100,000 card chunks (zTXt, never read) and one tEXt card: within both caps.
     const both = makePng([
       textChunk("ccv3", cardText),
       ...Array.from({ length: 100_000 }, (_, i) => textChunk(`chara-ext-asset_${i}`, "")),
-      ...Array.from({ length: 100_001 }, () => empty("zTXt", "chara")),
+      ...Array.from({ length: 99_999 }, () => empty("zTXt", "chara")),
     ]);
     expect(refusal(() => liftFile(both, "a.png"))).toBeNull();
     expect(read(both).card).not.toBeNull();
+  }, 60_000);
+  // [§ phase 19 T1] the reference refuses 100,001 card chunks; ccedit's cap is still 1,000,000.
+  test.fails("[§ phase 19 T1] 100,001 card chunks are refused, as the reference refuses them", () => {
+    const over = makePng([
+      textChunk("ccv3", cardText),
+      ...Array.from({ length: 100_000 }, () => empty("zTXt", "chara")),
+    ]);
+    expect(refusal(() => liftFile(over, "a.png"))).toEqual({ name: "ReadError", message: "bad PNG: more than 100000 card chunks" });
+    expect(refReadChunks(over, true)).toEqual({ ok: false, error: "bad PNG: more than 100000 card chunks" });
   }, 60_000);
   test.fails("[§ phase 19 T1] 1,000,001 card chunks are refused, as the reference refuses them", () => {
     const over = pngOf(MAX_CARD_CHUNKS, () => empty("zTXt", "ccv4"));
