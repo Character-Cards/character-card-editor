@@ -22,6 +22,23 @@ const FIELDS_OF = ["CardData", "Asset", "Lorebook", "LorebookEntry"];
 const WHOLE = ["LanguageTag", "Localization"];
 const HELPERS = new Set(["ucs2length", "equal"]);
 
+/** The most UTF-16 units of a language tag (packages/CHOICES.md, "Validation, patterns"), as core's pattern.ts. */
+const MAX_LANGUAGE_TAG = 255;
+/**
+ * Ajv's `code.regExp` (phase 18): the generated code tests each `pattern` with core's `schemaRegExp` (ajv-runtime.ts),
+ * which this mirrors at generation time. For the LanguageTag pattern a text longer than MAX_LANGUAGE_TAG doesn't match
+ * and the pattern is not run on it (the reference's validate.ts). Ajv keys one compiled value by `toString()`, so the
+ * tag's differs from the plain expression's.
+ */
+function regExpFor(tagPattern) {
+  const fn = (pattern, flags) => {
+    const re = new RegExp(pattern, flags);
+    if (pattern !== tagPattern) return re;
+    return { test: (s) => s.length <= MAX_LANGUAGE_TAG && re.test(s), toString: () => `language tag ${String(re)}` };
+  };
+  return Object.assign(fn, { code: "__rt.schemaRegExp" });
+}
+
 /** Ajv's standalone output as a TS module body: its runtime helpers from core's ajv-runtime.ts, no require(). */
 function standalone(ajv, exports) {
   let code = standaloneCode(ajv, exports);
@@ -48,7 +65,9 @@ export function generateValidators(root, commit, write = writeFileSync) {
 
   // Precompiled validators, with the options schema.ts used to compile at run time. Ajv's `esm` output still loads its
   // runtime helpers with require(); point those at core's own ajv-runtime.ts, and refuse any other helper.
-  const ajv = new Ajv2020({ allErrors: true, strict: false, code: { source: true, esm: true } });
+  // Each pattern is tested by core's schemaRegExp (ajv-runtime.ts), which caps the language tag's length.
+  const regExp = regExpFor(parsed["card.schema.json"].$defs.LanguageTag.pattern);
+  const ajv = new Ajv2020({ allErrors: true, strict: false, code: { source: true, esm: true, regExp } });
   ajv.addSchema(parsed["card.schema.json"]);
   ajv.addSchema(parsed["lorebook.schema.json"]);
   let code = standalone(ajv, { card: IDS["card.schema.json"], lorebook: IDS["lorebook.schema.json"] });
@@ -70,7 +89,7 @@ export function generateValidators(root, commit, write = writeFileSync) {
   const pointers = ["#", ...[...WHOLE, ...FIELDS_OF].map((d) => `#/$defs/${d}`)];
   for (const d of [...WHOLE, ...FIELDS_OF]) if (!card.$defs[d]) throw new Error(`the card schema has no definition ${d}`);
   for (const d of FIELDS_OF) for (const f of Object.keys(card.$defs[d].properties)) pointers.push(`#/$defs/${d}/properties/${f}`);
-  const fast = new Ajv2020({ allErrors: false, strict: false, code: { source: true, esm: true } });
+  const fast = new Ajv2020({ allErrors: false, strict: false, code: { source: true, esm: true, regExp } });
   fast.addSchema(parsed["card.schema.json"]);
   fast.addSchema(parsed["lorebook.schema.json"]);
   const names = Object.fromEntries(pointers.map((p, i) => [`p${i}`, IDS["card.schema.json"] + p]));

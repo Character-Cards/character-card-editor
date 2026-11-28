@@ -17,7 +17,13 @@ import { v4Fields, v4Valid, type FieldsDef } from "../validate/schema.ts";
 
 /** Where a card's data sits in the source ("/data", or "" for a V1 card), and the 3.1 keys that moved to its fields:
  * field name to the pointer (inside data) of the extension it came from, with the value it had there. */
-interface CardOrigin { base: string; moved: Map<string, { rel: string; value: Json }> }
+interface CardOrigin {
+  base: string;
+  moved: Map<string, { rel: string; value: Json }>;
+  /** The card's `assets` as the source has them, before the null items were dropped: an asset is reported at its
+   * index there (packages/CHOICES.md, "Step 3, schema"; the reference's `inputAssets`). */
+  inputAssets?: Json | undefined;
+}
 /** A book: its pointer in the source. */
 interface BookOrigin { at: string }
 /** An entry: its pointer in the source, its place in the source list, the source entry, and whether its locales moved
@@ -28,8 +34,9 @@ const CARDS = new WeakMap<JsonObject, CardOrigin>();
 const BOOKS = new WeakMap<JsonObject, BookOrigin>();
 const ENTRIES = new WeakMap<JsonObject, EntryOrigin>();
 
-export function noteCard(data: JsonObject, base: string, moved: Map<string, { rel: string; value: Json }> = new Map()): void {
-  CARDS.set(data, { base, moved });
+/** `inputAssets` is kept from an earlier note of the same card when not given. */
+export function noteCard(data: JsonObject, base: string, moved: Map<string, { rel: string; value: Json }> = new Map(), inputAssets?: Json): void {
+  CARDS.set(data, { base, moved, inputAssets: inputAssets ?? CARDS.get(data)?.inputAssets });
 }
 export function noteBook(book: JsonObject, origin: BookOrigin): void {
   BOOKS.set(book, origin);
@@ -106,7 +113,8 @@ function entryPass(e: JsonObject, path: string, book: JsonObject, bookAt: string
   const ok = dropRefusedFields(e, "LorebookEntry", (f, v) => {
     rec.specLoss(`${at}${pointer(f)}`, "dropped", "§2.3");
     if (reportedAlready(`${at}${pointer(f)}`, v)) return;
-    keepOriginalOnce(e, pointer(f), v);
+    // Keeping one must not mend an extensions of the wrong type (extras off), which drops the entry whole below.
+    if (isObject(e.extensions)) keepOriginalOnce(e, pointer(f), v);
     lossChange(rec, `${path}${pointer(f)}`, v, `The entry's ${f}`);
   }) && v4Valid("#/$defs/LorebookEntry", e);
   if (ok) return true;
@@ -144,7 +152,7 @@ const CARD_LOCALE = "#/$defs/Localization";
 
 /** The card's data: its own fields, then its assets and its book. */
 function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
-  const origin = CARDS.get(data) ?? { base: "/data", moved: new Map() };
+  const origin: CardOrigin = CARDS.get(data) ?? { base: "/data", moved: new Map() };
   const { base, moved } = origin;
   const keep = (rel: string, v: Json) => keepOriginalOnce(data, `${base}${rel}`, v);
   if (v4Valid("#/$defs/CardData", data)) return;
@@ -171,7 +179,13 @@ function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
   const assets = data.assets;
   if (Array.isArray(assets)) {
     const kept: Json[] = [];
-    assets.forEach((a, i) => {
+    // Each asset's index in the source, which counts the null items dropped before this pass, when the two lists line
+    // up (the reference's `aligned`); otherwise its index here.
+    const input = origin.inputAssets;
+    const index = Array.isArray(input) ? input.flatMap((x, n) => (x === null ? [] : [n])) : [];
+    const aligned = Array.isArray(input) && index.length === assets.length;
+    assets.forEach((a, j) => {
+      const i = aligned ? index[j]! : j;
       // An item that is no object is of the wrong type, dropped as toV4 drops it (CHOICES.md, "Step 3, schema").
       if (isObject(a) && v4Valid("#/$defs/Asset", a)) {
         kept.push(a);

@@ -1,0 +1,190 @@
+// Phase 18 Task 2: the reference's item limits and loss budget (packages/CHOICES.md, "Conversion, item limits" and
+// "Loss reports"; character-card-specs cbab27a). A converter, a World Info and an Agnai import refuse a lorebook of more
+// than 50,000 entries or more than 50,000 assets, before the depth and the numbers that aren't finite are looked at; a
+// conversion whose loss report would pass 1,000,000 items or 16,000,000 characters of pointers is refused. Each refusal
+// carries the reference's own text.
+import { describe, expect, test } from "vitest";
+import { appendixD, liftFile, liftJson, ReadError, Recorder, type Json, type JsonObject } from "../src/index.ts";
+import { MAX_ASSETS, MAX_LOREBOOK_ENTRIES, TOO_MANY_ASSETS, TOO_MANY_ENTRIES } from "../src/container/safe.ts";
+import { MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES } from "../src/recorder.ts";
+import { apps, toV3, toV4 } from "./helpers/reference.ts";
+
+const REF_ENTRIES = "more than 50000 lorebook entries";
+const REF_ASSETS = "more than 50000 assets";
+const REF_LOSSES = "more than 1000000 losses, or more than 16000000 characters of loss pointers";
+
+/** The ReadError `run` throws (fails when it throws none). */
+function refusal(run: () => unknown): ReadError {
+  try {
+    run();
+  } catch (e) {
+    if (e instanceof ReadError) return e;
+    throw e;
+  }
+  throw new Error("expected a ReadError");
+}
+const timed = <T>(run: () => T): { value: T; ms: number } => {
+  const t = performance.now();
+  const value = run();
+  return { value, ms: performance.now() - t };
+};
+
+const list = (n: number, item: Json = 0): Json[] => new Array<Json>(n).fill(item);
+const v3 = (data: JsonObject, spec_version = "3.0"): JsonObject => ({ spec: "chara_card_v3", spec_version, data: { name: "n", ...data } });
+const v2 = (data: JsonObject): JsonObject => ({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "n", ...data } });
+/** A value nested `depth` levels deep. */
+const deep = (depth: number): Json => {
+  let v: Json = 0;
+  for (let i = 0; i < depth; i++) v = [v];
+  return v;
+};
+
+describe("Conversion, item limits", () => {
+  test("the numbers and texts are the reference's", () => {
+    expect([MAX_LOREBOOK_ENTRIES, MAX_ASSETS]).toStrictEqual([50_000, 50_000]);
+    expect([TOO_MANY_ENTRIES, TOO_MANY_ASSETS]).toStrictEqual([REF_ENTRIES, REF_ASSETS]);
+  });
+  const over = MAX_LOREBOOK_ENTRIES + 1;
+  const cases: [string, JsonObject, string][] = [
+    ["a V2 card's lorebook", v2({ character_book: { entries: list(over) } }), REF_ENTRIES],
+    ["a V3 card's lorebook, null items counted", v3({ character_book: { entries: list(over, null) } }), REF_ENTRIES],
+    ["a 3.1 card's assets", v3({ assets: list(MAX_ASSETS + 1, {}) }, "3.1"), REF_ASSETS],
+    ["a V1 card with data", { name: "n", data: { name: "n", character_book: { entries: list(over) } } }, REF_ENTRIES],
+    ["a lorebook_v3 file", { spec: "lorebook_v3", data: { entries: list(over) } }, REF_ENTRIES],
+    ["entries looked at first", v3({ character_book: { entries: list(over) }, assets: list(MAX_ASSETS + 1) }), REF_ENTRIES],
+  ];
+  for (const [name, input, message] of cases) {
+    test(`${name}: refused with the reference's text, in under a second`, () => {
+      expect(toV4(input).error).toBe(message);
+      const { value, ms } = timed(() => refusal(() => liftJson(input, { extras: false })));
+      expect(value.message).toBe(message);
+      expect(value.code).toBe("too-large");
+      expect(ms).toBeLessThan(1000);
+      expect(refusal(() => liftJson(input)).message).toBe(message);
+    });
+  }
+  test("at the limit a card is converted", () => {
+    const input = v3({ character_book: { entries: list(MAX_LOREBOOK_ENTRIES, null) }, assets: list(MAX_ASSETS, null) });
+    expect(toV4(input).error).toBeUndefined();
+    expect(() => liftJson(input, { extras: false })).not.toThrow();
+  });
+  test("the limits come before the numbers that aren't finite and the depth", () => {
+    const input = v3({ character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) }, extensions: { bad: list(1001, Number.NaN), deep: deep(1100) } });
+    expect(toV4(input).error).toBe(REF_ENTRIES);
+    expect(refusal(() => liftJson(input, { extras: false })).message).toBe(REF_ENTRIES);
+    // As JSON text the depth is measured where it is parsed; the limit still comes first.
+    const text = JSON.stringify(v3({ character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) }, extensions: { deep: deep(1100), n: 1 } })).replace('"n":1', '"n":1e400');
+    expect(refusal(() => liftFile(new TextEncoder().encode(text), "c.json")).message).toBe(REF_ENTRIES);
+  });
+  test("a card whose spec is a number that isn't finite is a V1 card, and is held to the limits", () => {
+    const input = { spec: Number.POSITIVE_INFINITY, name: "n", data: { name: "n", character_book: { entries: list(MAX_LOREBOOK_ENTRIES + 1) } } };
+    expect(toV4(input).error).toBe(REF_ENTRIES);
+    expect(refusal(() => liftJson(input, { extras: false })).message).toBe(REF_ENTRIES);
+  });
+  test("a V4 card is read as it is, past the limits too (toV4 returns it as it is)", () => {
+    const input = { spec: "chara_card_v4", spec_version: "4.0", data: { name: "n", assets: list(MAX_ASSETS + 1, null) } };
+    expect(toV4(input).error).toBeUndefined();
+    expect(() => liftJson(input, { extras: false })).not.toThrow();
+  });
+  test("appendixD refuses a V1 or V2 card past them, as toV3 does; a V3 card is returned as it is", () => {
+    const input = v2({ assets: list(MAX_ASSETS + 1) });
+    expect(toV3(input).error).toBe(REF_ASSETS);
+    expect(refusal(() => appendixD(input)).message).toBe(REF_ASSETS);
+    const third = v3({ assets: list(MAX_ASSETS + 1, null) });
+    expect(toV3(third).error).toBeUndefined();
+    expect(() => appendixD(third)).not.toThrow();
+  });
+  test("World Info and Agnai: past 50,000 entries refused before the numbers that aren't finite", () => {
+    const entries: JsonObject = {};
+    for (let i = 0; i <= MAX_LOREBOOK_ENTRIES; i++) entries[String(i)] = 0;
+    const wi = { entries, extra: list(1001, Number.NaN) };
+    expect(apps.readWorldInfo(wi).error).toBe(REF_ENTRIES);
+    const t = timed(() => refusal(() => liftJson(wi)));
+    expect(t.value.message).toBe(REF_ENTRIES);
+    expect(t.ms).toBeLessThan(1000);
+    const agnai = { kind: "character", name: "n", persona: {}, greeting: "", scenario: "", sampleChat: "",
+      characterBook: { entries: list(MAX_LOREBOOK_ENTRIES + 1) }, extra: list(1001, Number.NaN) };
+    expect(apps.readAgnai(agnai).error).toBe(REF_ENTRIES);
+    expect(refusal(() => liftJson(agnai)).message).toBe(REF_ENTRIES);
+  });
+});
+
+describe("Loss reports: the budget", () => {
+  test("the numbers and the text are the reference's", () => {
+    expect([MAX_LOSSES, MAX_LOSS_POINTER_CHARS, TOO_MANY_LOSSES]).toStrictEqual([1_000_000, 16_000_000, REF_LOSSES]);
+  });
+  test("more than 1,000,000 losses refuse the conversion, extras on or off, as toV4", { timeout: 60_000 }, () => {
+    // Top-level keys of a V3 card, each dropped by §13.2 step 1: pointers of 3 to 6 characters, so the count is
+    // what passes the budget.
+    const input: JsonObject = v3({});
+    for (let i = 0; i <= MAX_LOSSES; i++) input[`k${i.toString(36)}`] = 0;
+    const ref = toV4(input);
+    expect(ref.error).toBe(REF_LOSSES);
+    for (const extras of [false, true]) {
+      const e = refusal(() => liftJson(structuredClone(input), { extras }));
+      expect(e.message).toBe(REF_LOSSES);
+      expect(e.code).toBe("too-large");
+    }
+  });
+  test("within the budget the conversion goes through, as toV4", { timeout: 60_000 }, () => {
+    // 900,000 pointers of about 17 characters: within both numbers.
+    const input = v3({ tags: list(900_000, 0) });
+    expect(toV4(input).error).toBeUndefined();
+    expect(liftJson(input, { extras: false }).report.specLosses).toHaveLength(900_000);
+  });
+  test("more than 16,000,000 characters of pointers refuse it, as toV4", () => {
+    const input = { ...v3({}), ["k".repeat(MAX_LOSS_POINTER_CHARS)]: 1 };
+    expect(toV4(input).error).toBe(REF_LOSSES);
+    expect(refusal(() => liftJson(input, { extras: false })).message).toBe(REF_LOSSES);
+  });
+  test("World Info past the budget is refused with the reference's text", () => {
+    const wi = { entries: {}, ["k".repeat(MAX_LOSS_POINTER_CHARS)]: 1 };
+    expect(apps.readWorldInfo(wi).error).toBe(REF_LOSSES);
+    expect(refusal(() => liftJson(wi)).message).toBe(REF_LOSSES);
+  });
+  test("the recorder refuses on the add that passes the budget, counting each loss once", () => {
+    const rec = new Recorder({ budget: true });
+    for (let i = 0; i < 3; i++) rec.specLoss("/a", "dropped", "§2.3");
+    expect(rec.sortedSpecLosses()).toHaveLength(1);
+    const big = new Recorder({ budget: true });
+    for (let i = 0; i < MAX_LOSSES; i++) big.specLoss(`/${i}`, "dropped", "§2.3");
+    big.specLoss("/0", "dropped", "§2.3");
+    expect(() => big.specLoss("/x", "dropped", "§2.3")).toThrow(REF_LOSSES);
+  });
+  test("with extras on, the repair notes count toward the same budget", () => {
+    const on = new Recorder({ budget: true, countChanges: true });
+    for (let i = 0; i < MAX_LOSSES / 2; i++) on.specLoss(`/${i}`, "dropped", "§2.3");
+    const note = (i: number) => ({ step: "lossless", kind: "mechanical" as const, path: `/${i}`, before: 0, after: 1, specRef: "§2.3", message: "m" });
+    for (let i = 0; i < MAX_LOSSES / 2; i++) on.add(note(i));
+    expect(() => on.add(note(-1))).toThrow(REF_LOSSES);
+    // Extras off, only the spec losses count, as the reference's report.
+    const off = new Recorder({ budget: true });
+    for (let i = 0; i < MAX_LOSSES; i++) off.add(note(i));
+    expect(() => off.specLoss("/x", "dropped", "§2.3")).not.toThrow();
+  });
+  test("pointers of one long length cost no more than their characters: nothing is keyed on their text", () => {
+    // V8 hashes a string past 16,383 characters by its length alone, so a Map or Set keyed on such pointers of one
+    // length compared each new one with all the others (the reference's RESULT.audit6 H1).
+    const n = 2000;
+    const len = 17_000;
+    const rec = new Recorder();
+    const base = "/" + "x".repeat(len - 8);
+    const { ms } = timed(() => {
+      for (let i = 0; i < n; i++) {
+        const p = base + String(i).padStart(7, "0");
+        rec.specLoss(p, "dropped", "§2.3");
+        rec.add({ step: "schema", kind: "loss", path: p, before: 0, after: undefined, specRef: "§2.3", message: "m" });
+      }
+      expect(rec.sortedSpecLosses()).toHaveLength(n);
+    });
+    expect(rec.changes.every((c) => !c.id.includes("#"))).toBe(true);
+    // The Map and Set this replaced took about 5 s here (1.1 s at 900 pointers, growing as their number squared); the
+    // runs and hashed ids take a fraction of a second. (No budget: 2,000 such pointers pass its 16,000,000 characters.)
+    expect(ms).toBeLessThan(2000);
+  });
+  test("change ids stay as before: step:path, then #2, #3", () => {
+    const rec = new Recorder();
+    const c = { step: "s", kind: "info" as const, path: "/p", before: undefined, after: undefined, specRef: "", message: "m" };
+    expect([rec.add(c).id, rec.add(c).id, rec.add({ ...c, path: "/q" }).id, rec.add(c).id]).toStrictEqual(["s:/p", "s:/p#2", "s:/q", "s:/p#3"]);
+  });
+});

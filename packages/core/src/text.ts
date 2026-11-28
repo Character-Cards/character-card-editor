@@ -26,7 +26,9 @@ const LANGUAGE_TAG = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a
 /** language_tag: a BCP 47 tag in its usual case, or null. */
 export function languageTag(tag: string): string | null {
   const t = tag.trim();
-  if (!LANGUAGE_TAG.test(t)) return null;
+  // A tag longer than 255 characters is no tag, and the pattern is not run on it (packages/CHOICES.md, "Validation,
+  // patterns"; validate/pattern.ts MAX_LANGUAGE_TAG, which text.ts doesn't import to stay free of the validators).
+  if (t.length > 255 || !LANGUAGE_TAG.test(t)) return null;
   const [first = "", ...rest] = t.split("-");
   const fixed = rest.map((p) =>
     p.length === 4 && /^[a-z]+$/i.test(p) ? p[0]!.toUpperCase() + p.slice(1).toLowerCase()

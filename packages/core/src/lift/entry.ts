@@ -603,6 +603,10 @@ export function v4Entry(entry: JsonObject, ctx: EntryContext): JsonObject {
   }
   b.e.content = content;
   if (ctx.lossless) repairEntryLocales(b.e, ctx.path, ctx.rec);
+  // Extras off, as toV4: an extensions of the wrong type can't be mended (§13.4 step 1 leaves it), so the schema pass
+  // drops the entry whole (schema-drops.ts). Extras on, it was read as {} and the original kept.
+  const ext0 = b.src.extensions;
+  if (!ctx.fromV4 && ctx.extras === false && ext0 !== undefined && ext0 !== null && !isObject(ext0)) b.e.extensions = clone(ext0);
   return b.e;
 }
 

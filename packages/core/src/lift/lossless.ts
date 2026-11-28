@@ -5,9 +5,8 @@ import { clone, isObject, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
 import { keepOriginal, type Recorder } from "../recorder.ts";
 import { parseNumber } from "../text.ts";
+import { isLanguageTag } from "../validate/pattern.ts";
 
-/** A language tag as the V4 schema's LanguageTag checks it (its general shape). */
-export const SCHEMA_TAG = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 const EXT = /^[a-z0-9]+$/;
 
 /** `en_US` / `EN-us` as `en-US`: underscores to hyphens, the language lower, a two-letter region upper. Undefined when
@@ -16,7 +15,7 @@ export function normalizeTag(tag: string): string | undefined {
   const parts = tag.replaceAll("_", "-").split("-");
   const fixed = parts.map((p, i) => (i === 0 ? p.toLowerCase() : /^[A-Za-z]{2}$/.test(p) ? p.toUpperCase() : p));
   const out = fixed.join("-");
-  return SCHEMA_TAG.test(out) ? out : undefined;
+  return isLanguageTag(out) ? out : undefined;
 }
 
 function change(rec: Recorder, path: string, before: Json, after: Json, message: string): void {
@@ -50,7 +49,7 @@ export function repairBookNumbers(book: JsonObject, path: string, rec: Recorder)
 
 /** The tag a locale key `tag` becomes among `taken`, or undefined when it stays. */
 function renamed(tag: string, taken: readonly string[]): string | undefined {
-  if (SCHEMA_TAG.test(tag)) return undefined;
+  if (isLanguageTag(tag)) return undefined;
   const fixed = normalizeTag(tag);
   if (fixed === undefined || taken.some((t) => t.toLowerCase() === fixed.toLowerCase())) return undefined;
   return fixed;
@@ -117,7 +116,7 @@ export function repairCard(data: JsonObject, keep: (rel: string, value: Json) =>
     });
   }
   // 4. Locale tags.
-  if (typeof data.language === "string" && !SCHEMA_TAG.test(data.language)) {
+  if (typeof data.language === "string" && !isLanguageTag(data.language)) {
     const fixed = normalizeTag(data.language);
     if (fixed !== undefined) {
       keep("/language", data.language);

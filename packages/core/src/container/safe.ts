@@ -33,9 +33,64 @@ export const MAX_ZIP_ENTRIES = 1_000_000;
 export const MAX_LOREBOOK_ENTRIES = 50_000;
 export const TOO_MANY_ENTRIES = `more than ${MAX_LOREBOOK_ENTRIES} lorebook entries`;
 
+/** The most assets of a card a converter converts (packages/CHOICES.md, "Conversion, item limits"). */
+export const MAX_ASSETS = 50_000;
+export const TOO_MANY_ASSETS = `more than ${MAX_ASSETS} assets`;
+
 /** Refuses a lorebook of `count` entries that is over the limit, before any entry is read. */
 export function checkEntryCount(count: number): void {
   if (count > MAX_LOREBOOK_ENTRIES) throw new ReadError("too-large", TOO_MANY_ENTRIES);
+}
+
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const longer = (v: unknown, max: number): boolean => Array.isArray(v) && v.length > max;
+
+/** The item-limit error of a card's data (its lorebook, then its assets), or null. */
+function cardItems(data: unknown): string | null {
+  if (!isPlain(data)) return null;
+  const book = data.character_book;
+  if (isPlain(book) && longer(book.entries, MAX_LOREBOOK_ENTRIES)) return TOO_MANY_ENTRIES;
+  return longer(data.assets, MAX_ASSETS) ? TOO_MANY_ASSETS : null;
+}
+
+/**
+ * The error for an input ccedit converts whose lorebook holds more than MAX_LOREBOOK_ENTRIES entries or whose assets more
+ * than MAX_ASSETS, or null (packages/CHOICES.md, "Conversion, item limits"; the reference's tooManyItems, and for World
+ * Info and Agnai its "App readers, entry limit"). `null` items count, and the entries are looked at first. It reads the
+ * input's form and a few lengths, so a caller asks first of all, before the depth or the numbers that aren't finite:
+ * a card past a limit gets this error whatever else is wrong with it. The forms are those a converter builds an item
+ * for: V1 with data, V2, V3 and 3.1 cards, a `lorebook_v3` file, a bare V2 lorebook, World Info and an Agnai
+ * character. A V4 card or lorebook is read as it is (toV4 returns one as it is). A `spec` that is a number that isn't
+ * finite is absent, as the converter reads it.
+ */
+export function tooManyItems(json: unknown): string | null {
+  if (!isPlain(json)) return null;
+  const spec = json.spec === null || (typeof json.spec === "number" && !Number.isFinite(json.spec)) ? undefined : json.spec;
+  switch (spec) {
+    case "chara_card_v2":
+    case "chara_card_v3":
+      return cardItems(json.data);
+    case "lorebook_v3":
+      return isPlain(json.data) && longer(json.data.entries, MAX_LOREBOOK_ENTRIES) ? TOO_MANY_ENTRIES : null;
+    case undefined: {
+      if (Object.hasOwn(json, "name") && isPlain(json.data)) return cardItems(json.data);
+      // An Agnai character's book (the reference's readAgnai), a bare V2 lorebook's list, World Info's entries object.
+      const agnaiBook = json.characterBook;
+      if (isPlain(agnaiBook) && longer(agnaiBook.entries, MAX_LOREBOOK_ENTRIES)) return TOO_MANY_ENTRIES;
+      if (longer(json.entries, MAX_LOREBOOK_ENTRIES)) return TOO_MANY_ENTRIES;
+      if (isPlain(json.entries) && Object.keys(json.entries).length > MAX_LOREBOOK_ENTRIES) return TOO_MANY_ENTRIES;
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Throws ReadError("too-large") with the reference's text when `json` is past an item limit (tooManyItems). */
+export function checkItems<T>(json: T): T {
+  const many = tooManyItems(json);
+  if (many !== null) throw new ReadError("too-large", many);
+  return json;
 }
 
 const u16 = (b: Uint8Array, i: number): number => b[i]! | (b[i + 1]! << 8);

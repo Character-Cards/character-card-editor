@@ -14,14 +14,20 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   book.extensions = isObject(ext0) ? clone(ext0) : {};
   if (ext0 !== undefined && !isObject(ext0)) {
     keepOriginal(book, "/extensions", ext0);
+    // packages/CHOICES.md, "Step 3, schema": an `extensions` of the wrong type becomes {}, reported dropped (§2.3); a
+    // null one is absent, and gets its default unreported.
+    if (ext0 !== null && !fromV4) rec.specLoss(`${at}/extensions`, "dropped", "§2.3");
     rec.add({ step: "nulls-and-types", kind: "loss", path: `${path}/extensions`, before: ext0, after: {}, specRef: "§2.3",
       message: "This lorebook's extensions weren't an object and were read as empty." });
   }
-  const wrongEntries = book.entries !== undefined && !Array.isArray(book.entries);
+  const wrongEntries = book.entries !== undefined && book.entries !== null && !Array.isArray(book.entries);
   const badEntries = wrongEntries ? book.entries : undefined;
-  if (wrongEntries && extras) {
-    // ccedit's extra: the reference copies a wrong-typed `entries`, which V4 doesn't allow; keep the output valid.
+  // A V4 book read with extras off keeps it as it is (the reference returns a V4 card as it is).
+  const copied = wrongEntries && fromV4 && !extras;
+  if (wrongEntries && !copied) {
+    // packages/CHOICES.md, "Step 3, schema": an `entries` that is not a list becomes [], reported dropped (§2.3).
     keepOriginal(book, "/entries", clone(badEntries as Json));
+    if (!fromV4) rec.specLoss(`${at}/entries`, "dropped", "§2.3");
     rec.add({ step: "nulls-and-types", kind: "loss", path: `${path}/entries`, before: badEntries, after: [], specRef: "§13.2 step 2, §2.3",
       message: "This lorebook's entries weren't a list and were read as empty. The original is kept in extensions.ccedit." });
   }
@@ -49,7 +55,7 @@ export function convertBook(source: JsonObject, rec: Recorder, path: string, fro
   const idOf = (id: Json | undefined) => (!fromV4 && typeof id === "number" && !Number.isInteger(id) ? Math.floor(id) : id);
   // packages/CHOICES.md, "Step 3, schema": V4 has no empty id, so a converter reads "" as absent and gives a new one.
   const ids = entryIds(rows.map(({ e, place }) => ({ id: idOf(e.id), place })), lossless || !fromV4);
-  if (wrongEntries && !extras) book.entries = badEntries as Json;
+  if (copied) book.entries = badEntries as Json;
   else book.entries = rows.map(({ e, place }, i) => {
     const converted = v4Entry(e, { newId: ids[i], path: `${path}/entries/${i}`, at: `${at}/entries/${place}`, rec, fromV4, extras, lossless });
     noteEntry(converted, { at: `${at}/entries/${place}`, place, source: e, movedLocales: !fromV4 && isObject(e.extensions) && isObject(e.extensions.localizations) });

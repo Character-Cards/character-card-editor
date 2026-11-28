@@ -4,12 +4,15 @@ import {
 import { pointer, setOrRemove } from "../patch.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
 import { macros, parseNumber } from "../text.ts";
-import { normalizeTag, repairCard, SCHEMA_TAG } from "./lossless.ts";
+import { normalizeTag, repairCard } from "./lossless.ts";
+import { isLanguageTag } from "../validate/pattern.ts";
 import { convertBook } from "./book.ts";
 import { liftedNotes, readPov } from "./pov.ts";
 import { detect } from "../detect.ts";
 import { v4Valid } from "../validate/schema.ts";
 import { noteCard } from "./schema-drops.ts";
+import { v3SchemaPass } from "./v3-schema.ts";
+import { checkItems } from "../container/safe.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 
 export const V4_STANDARD = ["narration", "user_pov", "depth_prompt", "rating", "license", "talkativeness"] as const;
@@ -118,9 +121,22 @@ function v1AsV3(card: JsonObject, rec: Recorder): JsonObject {
  * top-level field that differs from data's is dropped, kept in extensions.ccedit, and reported. */
 function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   const data = clone(dictOf(card.data));
+  // The values this step replaces, kept once it is done. Appendix D alone (appendixD, as toV3) keeps them only in an
+  // extensions object the card has: keeping one must not make one, which toV3's card doesn't have.
+  const pending: [string, Json][] = [];
+  const keepV2 = (at: string, v: Json) => pending.push([at, v]);
+  const flush = () => {
+    if (pending.length === 0) return;
+    // In the lift, data.extensions of the wrong type is read as {} first (§2.3), as the lift does later, so that keeping
+    // a value doesn't hide that loss.
+    // A null one is absent (§2.3), so it gets its default unreported.
+    if (inLift && data.extensions === null) delete data.extensions;
+    if (inLift) ensureExtensions(data, rec, "/data");
+    if (isObject(data.extensions)) for (const [at, v] of pending) keepOriginal(data, at, v);
+  };
   if (card.data !== undefined && !isObject(card.data)) {
     // packages/CHOICES.md, "`data` not an object": read as {}, the value reported dropped (Appendix D).
-    keepOriginal(data, "/data", clone(card.data));
+    keepV2("/data", clone(card.data));
     rec.specLoss("/data", "dropped", "Appendix D");
     rec.add({ step: "v2-to-v3", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "App. D, §2.3",
       message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
@@ -133,7 +149,7 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
     // packages/CHOICES.md, "V2": a null one is absent, and is added as [] without a report.
     if (had !== undefined && had !== null) {
       // Not a list: it is replaced, so the value is kept and the loss recorded.
-      keepOriginal(data, "/data/group_only_greetings", had);
+      keepV2("/data/group_only_greetings", had);
       rec.specLoss("/data/group_only_greetings", "dropped", "Appendix D");
       rec.add({ step: "v2-to-v3", kind: "loss", path: "/data/group_only_greetings", before: had, after: [], specRef: "App. D",
         message: "group_only_greetings wasn't a list and was replaced by an empty one. The value is kept in extensions.ccedit." });
@@ -152,7 +168,7 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
         regexAdded++;
       } else if (typeof v !== "boolean") {
         const at = `/data/character_book/entries/${i}/use_regex`;
-        keepOriginal(data, at, v);
+        keepV2(at, v);
         rec.specLoss(at, "dropped", "Appendix D");
         rec.add({ step: "v2-to-v3", kind: "loss", path: at, before: v, after: false, specRef: "App. D",
           message: `A lorebook entry's use_regex wasn't true or false and was read as false. The value is kept in extensions.ccedit.` });
@@ -163,6 +179,7 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
   const did = [added ? "group_only_greetings was added" : "", regexAdded ? `use_regex: false was added to ${regexAdded} lorebook entries` : ""].filter(Boolean);
   rec.add({ step: "v2-to-v3", kind: "info", path: "/data", before: undefined, after: undefined, specRef: "App. D",
     message: `A V2 card was read as V3${did.length ? `: ${did.join(", and ")}` : ""}.` });
+  flush();
   // packages/CHOICES.md, "V2" and "Top-level keys": Appendix D copies a V2 card's other top-level keys, and §13.2
   // step 1 drops each of them (the V1 fields SillyTavern repeats included). A V1 file with data: Appendix D drops
   // each top-level value that differs from data's.
@@ -181,8 +198,14 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean): JsonObject {
  * unchanged. */
 export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeReport } {
   const detected = detect(json);
-  const rec = new Recorder();
+  const converted = detected.form === "v1" || detected.form === "v2" || detected.form === "v2-labelled+3.1";
+  // packages/CHOICES.md, "Conversion, item limits" and "Loss reports", as toV3: a V1 or V2 card past an item limit is
+  // refused before anything is built for an item, and the record refuses past the loss budget.
+  if (converted) checkItems(json);
+  const rec = new Recorder({ budget: true });
   const doc = appendixDWith(json as JsonObject, detected.form, rec, false);
+  // packages/CHOICES.md, "Appendix D, schema": the V3 card of a V1 or V2 card is held to V3's schema (v3-schema.ts).
+  if (converted) v3SchemaPass(doc, rec);
   return { doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
 }
 
@@ -233,7 +256,7 @@ function keep(data: JsonObject, rel: string, value: Json): void {
 function copyData(src: JsonObject, rec: Recorder, base: string): JsonObject {
   const data: JsonObject = {};
   BASE.set(data, base);
-  noteCard(data, base);
+  noteCard(data, base, undefined, src.assets);
   const nulls: string[] = [];
   for (const [k, v] of Object.entries(src)) {
     if (v === null && V4_FIELDS.has(k)) nulls.push(k);
@@ -372,7 +395,8 @@ function liftNotes(data: JsonObject, locales: JsonObject, rec: Recorder, base = 
       specRef: "§13.2 step 4", message: "creator_notes_multilingual became locales holding creator_notes." });
   } else {
     keep(data, "/creator_notes_multilingual", notes);
-    rec.specLoss(`${base}/creator_notes_multilingual`, "dropped", "§13.2 step 4");
+    // An empty map loses nothing, and is removed unreported.
+    if (Object.keys(notes).length > 0) rec.specLoss(`${base}/creator_notes_multilingual`, "dropped", "§13.2 step 4");
     rec.add({ step: "notes-multilingual", kind: "loss", path: "/data", before: notes, after: undefined, specRef: "§13.2 step 4",
       message: "creator_notes_multilingual was removed: the card has locales, and a reader of such a card doesn't read the map." });
   }
@@ -393,6 +417,15 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
   // packages/CHOICES.md, "`asset_info`": one that is not an array is reported dropped, as an item that matches no asset
   // is. A null item is read as absent and keeps the next item's index.
   if (!Array.isArray(info)) rec.specLoss(`${base}/extensions/asset_info`, "dropped", "§13.3");
+  // The first asset of each name and type, found once, so each item costs a lookup and not a scan of the assets (the
+  // reference's byName, RESULT.audit5 F4). Types are compared after x-risu-asset became inline, above.
+  const byName = new Map<Json | undefined, Map<Json | undefined, number>>();
+  assets.forEach((a, n) => {
+    if (!isObject(a)) return;
+    let types = byName.get(a.name);
+    if (types === undefined) byName.set(a.name, (types = new Map()));
+    if (!types.has(a.type)) types.set(a.type, n);
+  });
   for (const [i, raw] of listed(info).entries()) {
     if (raw === null) continue;
     const about = withoutNulls(raw);
@@ -402,14 +435,25 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
       continue;
     }
     const kind = about.type === "x-risu-asset" ? "inline" : about.type;
-    const index = assets.findIndex((a) => isObject(a) && a.type === kind && a.name === about.name);
+    const index = byName.get(about.name)?.get(kind) ?? -1;
     if (index < 0) {
       unplaced.push(about);
       lose(i);
       continue;
     }
     const asset = assets[index] as JsonObject;
-    for (const k of ["lang", "variant_of"]) if (typeof about[k] === "string") asset[k] = about[k];
+    if (typeof about.lang === "string") {
+      // packages/CHOICES.md, "Step 3, schema": a lang that is no language tag is not moved, and is reported dropped
+      // where the input has it (RESULT.audit6 L5).
+      if (isLanguageTag(about.lang)) asset.lang = about.lang;
+      else {
+        keep(data, `/extensions/asset_info/${i}/lang`, about.lang);
+        rec.specLoss(`${base}/extensions/asset_info/${i}/lang`, "dropped", "§13.3");
+        rec.add({ step: "v31-keys", kind: "loss", path: `/data/assets/${index}/lang`, before: about.lang, after: undefined, specRef: "§13.3, §2.3",
+          message: `The asset_info lang ${JSON.stringify(about.lang.length > 60 ? `${about.lang.slice(0, 57)}...` : about.lang)} is no language tag and was dropped. It is kept in extensions.ccedit.` });
+      }
+    }
+    if (typeof about.variant_of === "string") asset.variant_of = about.variant_of;
     rec.add({ step: "v31-keys", kind: "mechanical", path: `/data/assets/${index}`, before: about, after: asset, specRef: "§13.3",
       message: "An asset_info item became lang and variant_of on its asset." });
   }
@@ -527,6 +571,8 @@ function convertCardBook(data: JsonObject, rec: Recorder, fromV4: boolean, base 
   else if (book !== undefined) {
     keep(data, "/character_book", book);
     delete data.character_book;
+    // packages/CHOICES.md, "Step 3, schema": a lorebook of the wrong type is dropped and reported (§2.3).
+    if (!fromV4) rec.specLoss(`${base}/character_book`, "dropped", "§2.3");
     rec.add({ step: "nulls-and-types", kind: "loss", path: "/data/character_book", before: book, after: undefined, specRef: "§2.3",
       message: "character_book wasn't an object and was dropped." });
   }
@@ -672,8 +718,8 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
       // packages/CHOICES.md, "Step 3, schema": a language that is no language tag is dropped and reported by §13.3.
       if (v4Valid("#/$defs/CardData/properties/language", language)) moveTo("language", language, "extensions.localizations.language");
       else drop31(data, lzLanguage, language, rec, base, "isn't a language tag");
-    } else if (tag === language && SCHEMA_TAG.test(tag)) moveTo("language", language, "extensions.localizations.language");
-    else if (SCHEMA_TAG.test(tag)) {
+    } else if (tag === language && isLanguageTag(tag)) moveTo("language", language, "extensions.localizations.language");
+    else if (isLanguageTag(tag)) {
       // ccedit's extra: the tag without the spaces around it (V4's language is a tag, §6.1), the original kept.
       keep(data, lzLanguage, language);
       rec.add({ step: "v31-keys", kind: "mechanical", path: "/data/language", before: language, after: tag, specRef: "§13.3, §6.1",
@@ -759,11 +805,30 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     }
   }
 
-  liftNotes(data, locales, rec, base, extras);
+  // §13.2 step 4 reads "a card with locales after step 3": with none moved from 3.1's keys, those are the card's own
+  // localizations (a V3 card may hold the key as its own), which the map then doesn't replace.
+  const ownLz = data.localizations;
+  const hasOwn = Object.keys(locales).length === 0 && isObject(ownLz) && Object.keys(ownLz).length > 0;
+  liftNotes(data, hasOwn ? ownLz : locales, rec, base, extras);
   // Extras off, moved locales that end up empty (each refused, packages/CHOICES.md "Step 3, schema") are an empty
   // localizations, as toV4 moves them.
   const movedEmpty = !extras && isObject(lzFrom) && isObject(lzFrom.locales);
-  if (Object.keys(locales).length || movedEmpty) data.localizations = locales;
+  if (Object.keys(locales).length || movedEmpty) {
+    // packages/CHOICES.md, "Step 3, schema": a localizations of the wrong type that these locales replace is reported
+    // dropped (§2.3) at /data/localizations, as it is when nothing replaces it (RESULT.audit6 L7). One that 3.1's
+    // locales replace is dropped by §13.3, which moves them there.
+    // A card's own localizations (a key V3 doesn't define) that 3.1's moved locales replace and that differs from them
+    // is dropped by §13.3 too (the reference's setMoved).
+    const was = data.localizations;
+    const moved31 = isObject(lzFrom) && isObject(lzFrom.locales);
+    if (was !== undefined && (moved31 ? !deepEqual(was, locales) : !isObject(was))) {
+      keep(data, "/localizations", was);
+      rec.specLoss(`${base}/localizations`, "dropped", moved31 ? "§13.3" : "§2.3");
+      rec.add({ step: "nulls-and-types", kind: "loss", path: "/data/localizations", before: was, after: undefined, specRef: "§2.3",
+        message: `${isObject(was) ? "The card's own localizations were" : "localizations wasn't an object and was"} replaced by the card's translations. The value is kept in extensions.ccedit.` });
+    }
+    data.localizations = locales;
+  }
 
   const info = ext.asset_info;
   delete ext.asset_info;

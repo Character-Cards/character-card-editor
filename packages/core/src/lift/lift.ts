@@ -4,6 +4,7 @@ import { keepOriginal, Recorder } from "../recorder.ts";
 import { ReadError } from "../errors.ts";
 import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
 import { unsafeEmbeddedUri } from "../asset-path.ts";
+import { checkItems } from "../container/safe.ts";
 import { detect } from "../detect.ts";
 import { convertBook } from "./book.ts";
 import { applySillyTavernEntries } from "./appendix-f-entries.ts";
@@ -108,7 +109,11 @@ function readFinite(json: unknown, rec: Recorder): { json: unknown; found: [stri
 
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */
 export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult {
-  const rec = new Recorder();
+  // packages/CHOICES.md, "Conversion, item limits": before anything is built for an item, and before the numbers that
+  // aren't finite are looked for (the depth is measured where JSON text is parsed, after this check too).
+  checkItems(input);
+  // "Loss reports": the record refuses past the loss budget as it records; with extras on, the repair notes count too.
+  const rec = new Recorder({ budget: true, countChanges: options.extras !== false });
   const { json, found } = readFinite(input, rec);
   const detected = detect(json);
   // Another application's file is first read as the shape that application exports; the steps below take it from

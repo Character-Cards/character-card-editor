@@ -1,6 +1,6 @@
-// Phase 11 Task 5 (controller ruling): a lorebook's `entries` that is not a list. CHOICES "Required defaults" fills a
-// book's `entries`; the reference copies a wrong-typed value. With extras off ccedit does the same; with extras on the
-// output stays schema-valid (entries []), the original is kept and a loss recorded.
+// Phase 11 Task 5 (controller ruling): a lorebook's `entries` that is not a list. Since character-card-specs cbab27a
+// (packages/CHOICES.md, "Step 3, schema"; RESULT.audit5 L9) the reference replaces it by [] and reports it dropped (§2.3);
+// ccedit does the same with extras off (phase 18 Task 2). With extras on the original is kept too.
 import { describe, expect, test } from "vitest";
 import { liftJson, validate, type Json, type JsonObject } from "../src/index.ts";
 import { toV4 } from "./helpers/reference.ts";
@@ -9,9 +9,11 @@ import { withoutOwn } from "./helpers/without-own.ts";
 const file = { spec: "lorebook_v3", data: { extensions: {}, entries: {}, name: "b" } } as unknown as JsonObject;
 
 describe("a lorebook's entries that is not a list", () => {
-  test.fails("extras off follows the reference: the value is copied, same losses [§ phase 18 T2]", () => {
+  test("extras off follows the reference: entries [], reported dropped at /data/entries", () => {
     const ours = liftJson(structuredClone(file), { extras: false });
     const ref = toV4(structuredClone(file));
+    expect(ref.losses).toStrictEqual([{ pointer: "/data/entries", kind: "dropped", rule: "§2.3" }]);
+    expect((ref.card as JsonObject).data).toMatchObject({ entries: [] });
     expect(withoutOwn(ours.doc)).toEqual(ref.card as Json);
     expect(ours.report.specLosses).toEqual(ref.losses);
   });
@@ -36,9 +38,11 @@ describe("a card's character_book.entries that is not a list", () => {
       character_book: { extensions: {}, entries: "x" },
     },
   } as unknown as JsonObject;
-  test.fails("extras off equals the reference [§ phase 18 T2]", () => {
+  test("extras off equals the reference: entries [], reported dropped", () => {
     const ours = liftJson(structuredClone(card), { extras: false });
     const ref = toV4(structuredClone(card));
+    expect(ref.losses).toStrictEqual([{ pointer: "/data/character_book/entries", kind: "dropped", rule: "§2.3" }]);
+    expect(((ref.card as JsonObject).data as JsonObject).character_book).toMatchObject({ entries: [] });
     expect(withoutOwn(ours.doc)).toEqual(ref.card as Json);
     expect(ours.report.specLosses).toEqual(ref.losses);
   });

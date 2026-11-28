@@ -16,8 +16,7 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
  * `test.fails` keeps the list strict: an entry that starts to pass fails. (Phase 11 Task 3 fixed the last ones.) */
 const KNOWN_FAILURES = new Set<string>([
   // Phase 15 Task 0 (character-card-specs 0435b11).
-  // Phase 18 Task 0 (cbab27a), all [§ phase 18 T2]: the reference's toV4 reports and repairs more.
-  "appd-v1-book-without-extensions", "appd-v2-list-items", "appd-v2-list-items: losses", "assets-input-index: losses", "cnm-localizations-wrong-type: losses",
+  // Phase 18 Task 0 (cbab27a): Task 2 fixed the five it recorded.
 ]);
 const known = (name: string) => (KNOWN_FAILURES.has(name) ? test.fails : test);
 
