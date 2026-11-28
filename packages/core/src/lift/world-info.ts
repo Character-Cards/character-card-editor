@@ -1,6 +1,7 @@
 import { clone, deepEqual, isObject, own, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
-import { keepOriginal, type Recorder } from "../recorder.ts";
+import { keepOriginal, refuseLosses, type Recorder } from "../recorder.ts";
+import { wrongItems } from "./wrong-items.ts";
 import { tidyHolder } from "./namespace.ts";
 import { checkEntryCount } from "../container/safe.ts";
 
@@ -68,11 +69,16 @@ function entry(e: JsonObject, at: string, src: string, rec: Recorder): JsonObjec
       message: `This World Info entry's ${what} is left out of the lorebook, as SillyTavern's conversion does; it is kept in extensions.ccedit.original.` }, { paired: true });
   };
   /** A list of strings: the strings, every other non-null item dropped. */
-  const strings = (n: number, field: string, list: Json[]) => list.flatMap((x, i) => {
-    if (typeof x === "string") return [x];
-    if (present(x)) drop(n, pointer(field, i), x, `${field} item ${i} (not text)`);
-    return [];
-  });
+  const strings = (n: number, field: string, list: Json[]) => {
+    // Before a loss is built for any of them: more wrong items than a report holds is refused with the budget's error,
+    // as the converters refuse such a list (packages/CHOICES.md, "Loss reports"; RESULT.audit7 P4).
+    refuseLosses(wrongItems(list));
+    return list.flatMap((x, i) => {
+      if (typeof x === "string") return [x];
+      if (present(x)) drop(n, pointer(field, i), x, `${field} item ${i} (not text)`);
+      return [];
+    });
+  };
   const row: JsonObject = {};
   // Step 5.
   if (typeof e.uid === "string" || typeof e.uid === "number") row.id = e.uid;

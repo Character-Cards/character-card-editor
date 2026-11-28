@@ -13,7 +13,9 @@ import { v4Valid } from "../validate/schema.ts";
 import { noteCard, sourceAssetIndex } from "./schema-drops.ts";
 import { v3SchemaPass } from "./v3-schema.ts";
 import { refuseWrongItems, wrongItems } from "./wrong-items.ts";
-import { checkItems } from "../container/safe.ts";
+import { checkDepth, checkItems } from "../container/safe.ts";
+import { keptText } from "../finite.ts";
+import { readFinite } from "./read-finite.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { ValueMap } from "../name-map.ts";
 
@@ -197,15 +199,27 @@ function v2AsV3(card: JsonObject, rec: Recorder, inLift: boolean, deferred?: [st
 
 /** Appendix D: a V1 or V2 card as the V3 card it describes (`chara_card_v3`, `"3.0"`). Any other input is returned
  * unchanged. */
-export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeReport } {
-  const detected = detect(json);
-  const converted = detected.form === "v1" || detected.form === "v2" || detected.form === "v2-labelled+3.1";
+export function appendixD(input: unknown): { doc: JsonObject; report: UpgradeReport } {
+  // In toV3's order, so that the first error is its own: the item limits of a V1 or V2 card as given, then the depth,
+  // then the numbers that aren't finite (read as absent and reported, CHOICES.md "Conversion, numbers"), and the form
+  // of the copy (a `spec` that is no finite number is absent there), then the wrong items of its lists.
+  // The form as given, for the item limits only: one that is no card yet (a `spec` that is no finite number) has none.
+  let given: SourceForm | undefined;
+  try {
+    given = detect(input).form;
+  } catch {
+    given = undefined;
+  }
   // packages/CHOICES.md, "Conversion, item limits" and "Loss reports", as toV3: a V1 or V2 card past an item limit is
   // refused before anything is built for an item, and the record refuses past the loss budget.
-  if (converted) checkItems(json);
+  if (given === "v1" || given === "v2" || given === "v2-labelled+3.1") checkItems(input);
+  checkDepth(input);
+  const rec = new Recorder({ budget: true });
+  const { json, found } = readFinite(input, rec);
+  const detected = detect(json);
+  const converted = detected.form === "v1" || detected.form === "v2" || detected.form === "v2-labelled+3.1";
   // "Loss reports": a list of more wrong items than a report holds is refused before a loss is built (RESULT.audit7 P4).
   if (converted) refuseWrongItems(json as Json, true);
-  const rec = new Recorder({ budget: true });
   const deferred: [string, Json][] = [];
   const doc = appendixDWith(json as JsonObject, detected.form, rec, false, deferred);
   // packages/CHOICES.md, "Appendix D, schema": the V3 card of a V1 or V2 card is held to V3's schema (v3-schema.ts).
@@ -214,6 +228,9 @@ export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeRepo
   // the extensions object the card now has, if any.
   const data = doc.data;
   if (isObject(data) && isObject(data.extensions)) for (const [at, v] of deferred) keepOriginalOnce(data, at, v);
+  // The numbers that aren't finite, as their text, keyed by their pointer from the source root: also only in an
+  // extensions object the card has.
+  if (isObject(data) && isObject(data.extensions)) for (const [at, n] of found) keepOriginalOnce(data, at, keptText(n));
   return { doc, report: { form: detected.form, specVersion: detected.specVersion, changes: rec.changes, specLosses: rec.sortedSpecLosses() } };
 }
 
@@ -325,16 +342,15 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[], base?: strin
   for (const key of LIST_DEFAULTS) {
     const v = data[key];
     if (Array.isArray(v)) {
+      const raw = rawLists.get(key);
+      // Before anything is built for the list: more wrong items than a report holds (RESULT.audit7 P4).
+      if (Array.isArray(raw) && base !== undefined) refuseLosses(wrongItems(raw));
       // packages/CHOICES.md, "Wrong types": in `tags` only the strings stay; in the greeting lists an item that is not
       // a string becomes "", so it keeps its place (a locale's greetings follow these by index, §6.2).
       const kept = key === "tags" ? v.filter((x) => typeof x === "string") : v.map((x) => (typeof x === "string" ? x : ""));
       data[key] = kept;
       if (!deepEqual(kept, v)) wrong(key, v);
-      const raw = rawLists.get(key);
-      if (Array.isArray(raw) && base !== undefined) {
-        refuseLosses(wrongItems(raw)); // before a loss is built for any of them (RESULT.audit7 P4)
-        raw.forEach((x, i) => x !== null && typeof x !== "string" && lose(`/${key}/${i}`));
-      }
+      if (Array.isArray(raw) && base !== undefined) raw.forEach((x, i) => x !== null && typeof x !== "string" && lose(`/${key}/${i}`));
       continue;
     }
     data[key] = [];
@@ -698,9 +714,9 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     // packages/CHOICES.md, "`data` not an object": read as {}, so the required fields get their defaults; one that is
     // not null is of the wrong type, reported dropped (§2.3, "Step 3, schema"; RESULT.audit7 V3).
     keep(data, "", clone(card.data));
-    if (card.data !== null) rec.specLoss("/data", "dropped", "§2.3");
+    if (card.data !== null) rec.specLoss(base, "dropped", "§2.3");
     rec.add({ step: "nulls-and-types", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "§13.2, §2.3",
-      message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
+      message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." }, { paired: card.data !== null });
   }
   const extensionsMissing = ensureExtensions(data, rec, base);
 

@@ -149,11 +149,11 @@ function step1Defaults(b: Building, ctx: EntryContext): void {
   wrongType("insertion_order", typeof e.insertion_order === "number", 0);
   const keys0 = e.keys;
   if (Array.isArray(keys0)) {
+    // Before anything is built for the keys: more wrong items than a report holds (RESULT.audit7 P4).
+    if (!ctx.fromV4) refuseLosses(wrongItems(listedRaw(src.keys)));
     const keys = keys0.filter((k): k is string => typeof k === "string");
     if (keys.length !== keys0.length) {
       keepOriginal(e, "/keys", keys0);
-      // Before a loss is built for any of them: more than a report holds (RESULT.audit7 P4).
-      if (!ctx.fromV4) refuseLosses(wrongItems(listedRaw(src.keys)));
       // At its index in the input, counting the null items (dropped without a report).
       listedRaw(src.keys).forEach((k, i) => k !== null && typeof k !== "string" && lose(`/keys/${i}`));
       rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/keys`, before: keys0, after: keys, specRef: "§2.3",

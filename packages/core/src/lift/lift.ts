@@ -2,8 +2,8 @@ import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../
 import { refuseWrongItems, refuseWrongKeys } from "./wrong-items.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
-import { ReadError } from "../errors.ts";
-import { finiteCopy, keptText, TOO_MANY_NON_FINITE } from "../finite.ts";
+import { keptText } from "../finite.ts";
+import { readFinite } from "./read-finite.ts";
 import { unsafeEmbeddedUri } from "../asset-path.ts";
 import { checkItems } from "../container/safe.ts";
 import { detect } from "../detect.ts";
@@ -63,7 +63,7 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
 /** The card forms toV4 reads as V1, V2 or V3 (the early string-list budget). */
 const CARD_FORMS = new Set<SourceForm>(["v1", "v2", "v2-labelled+3.1", "v3", "v3+3.1"]);
 
-const hasFirstStep =(form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
+const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
 
 /** Whether the spec's steps read `form` directly (a V1–V4 card or lorebook): only those have a spec loss report,
  * whose pointers point into the input. */
@@ -101,22 +101,6 @@ function noteUnsafeAssetUris(doc: JsonObject, rec: Recorder): void {
     rec.add({ step: "lift.assets", kind: "info", path: `/data/assets/${i}/uri`, before: uri as string, after: uri as string, specRef: "§4.3",
       message: `The asset uri ${JSON.stringify(uri)} ${why}. It is kept, but writing the card refuses it until it is changed or the asset removed; a V3 export leaves the asset out.` });
   });
-}
-
-/** packages/CHOICES.md, "Conversion, numbers": each number that is not finite (NaN, an infinity; JSON `1e400`) is
- * read as absent, as `null` is, and reported dropped at its own pointer by §2.3; an array keeps its places. More
- * than 1,000, or pointers to them past 1,000,000 characters, refuse the input (ReadError). The pointers point
- * into the input. */
-function readFinite(json: unknown, rec: Recorder): { json: unknown; found: [string, number][] } {
-  const found: [string, number][] = [];
-  const read = finiteCopy(json, (at, n) => found.push([at, n]));
-  if (read === undefined) throw new ReadError("bad-json", `The file's JSON holds ${TOO_MANY_NON_FINITE}, so it was not read.`);
-  for (const [at, n] of found) {
-    rec.specLoss(at, "dropped", "§2.3");
-    rec.add({ step: "lift.not-finite", kind: "loss", path: at, before: keptText(n), after: null, specRef: "§2.3",
-      message: `A number that is not finite (${keptText(n)}) has no JSON form and was read as absent; it is kept in extensions.ccedit.original as the text ${JSON.stringify(keptText(n))}.` }, { paired: true });
-  }
-  return { json: read, found };
 }
 
 /** Any card or lorebook JSON as a V4 document, with the changes that made it. */

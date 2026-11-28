@@ -11,6 +11,8 @@ import { toV3, toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { cardGenerator } from "./helpers/gen-cards.ts";
 import { MAX_LOSSES, Recorder, TOO_MANY_LOSSES } from "../src/recorder.ts";
+import { TOO_MANY_NON_FINITE } from "../src/finite.ts";
+import { TOO_DEEP_TEXT } from "../src/container/safe.ts";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const load = (p: string) => JSON.parse(readFileSync(join(SCHEMAS, p), "utf8"));
@@ -342,5 +344,53 @@ describe("the early string-list budget", { timeout: 120_000 }, () => {
     }
     // 1,000,000 losses fit by number; their pointers hold more than 16,000,000 characters, so the report refuses.
     expect(() => liftJson(v3({ tags: new Array(MAX_LOSSES).fill(0) }), { extras: false })).toThrow(TOO_MANY_LOSSES);
+  });
+});
+
+// Phase 19 Task 2, fix round 1: appendixD reads the input as toV3 does before it converts, so the first error is the
+// reference's: the item limits, the depth, the numbers that aren't finite (read as absent and reported, the form read
+// from the copy), then the wrong items of the lists.
+describe("appendixD reads the numbers and the depth first, as toV3", { timeout: 120_000 }, () => {
+  test("a number that isn't finite is reported dropped at its pointer and kept as its text", () => {
+    const ours = same(v2({ creation_date: Number.NaN }), [loss("/data/creation_date")]);
+    expect((dataOf(ours.doc).extensions as JsonObject).ccedit).toMatchObject({ original: { "/data/creation_date": "NaN" } });
+  });
+  test("a spec that is no finite number is absent, so the card is read as V1", () => {
+    const input = { spec: Number.POSITIVE_INFINITY, name: "a", data: { name: "a" } } as unknown as JsonObject;
+    const ours = appendixD(structuredClone(input));
+    const ref = toV3(structuredClone(input));
+    expect(ref.card.spec).toBe("chara_card_v3");
+    expect(ours.report.specLosses).toStrictEqual(ref.losses);
+    expect(withoutOwn(ours.doc)).toStrictEqual(ref.card);
+  });
+  test("1,001 numbers that aren't finite and 1,000,001 wrong tags: refused for the numbers, as toV3 refuses it", () => {
+    const input = { spec: "chara_card_v2", spec_version: "2.0",
+      data: { name: "a", tags: new Array(MAX_LOSSES + 1).fill(0), extensions: { x: new Array(1001).fill(Number.NaN) } } };
+    expect(toV3(structuredClone(input)).error).toBe(TOO_MANY_NON_FINITE);
+    expect(() => appendixD(input)).toThrow(TOO_MANY_NON_FINITE);
+  });
+  test("a value nested too deeply is refused for its depth before its wrong tags are counted", () => {
+    let deep: Json = "x";
+    for (let i = 0; i < 1100; i++) deep = [deep];
+    const input = { spec: "chara_card_v2", spec_version: "2.0", data: { name: "a", tags: new Array(MAX_LOSSES + 1).fill(0), extensions: { x: deep } } };
+    expect(toV3(input).error).toMatch(/deep/);
+    expect(() => appendixD(input)).toThrow(TOO_DEEP_TEXT);
+  });
+});
+
+describe("the early string-list budget: World Info keys (fix round 1)", { timeout: 120_000 }, () => {
+  test("a key list of more wrong items than a report holds is refused before a loss is built", () => {
+    const spy = vi.spyOn(Recorder.prototype, "specLoss");
+    try {
+      for (const field of ["key", "keysecondary"]) {
+        const input = { entries: { "0": { uid: 0, key: ["a"], content: "", [field]: new Array(MAX_LOSSES + 1).fill(0) } } };
+        const t = performance.now();
+        expect(() => liftJson(input)).toThrow(TOO_MANY_LOSSES);
+        expect(performance.now() - t).toBeLessThan(1000);
+      }
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
