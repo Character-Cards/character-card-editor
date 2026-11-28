@@ -1,7 +1,8 @@
-import { strFromU8, strToU8, zipSync, type Zippable, type ZipOptions } from "fflate";
+import { strFromU8, strToU8, type ZipOptions } from "fflate";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { isObject, ReadError, unzipMembers } from "@ccedit/core";
+import { isObject, NameMap, NameSet, ReadError, unzipMembers } from "@ccedit/core";
+import { zipEntries, type ZipEntry } from "./zip.ts";
 import { binariesFrom, binaryEntries } from "./store.ts";
 import { summarize } from "./summary.ts";
 import { authoredForm, originOf, summaryItemOf, type CardId, type CardRecord, type OriginalRecord, type StoredCard, type UpgradeSidecar } from "./types.ts";
@@ -63,26 +64,28 @@ const json = (value: unknown): Uint8Array => strToU8(`${JSON.stringify(value, nu
 
 /** The backup zip of spec §4.4. Card ids must be plain ids (they name folders). */
 export function backupZip(cards: readonly StoredCard[], created: string): Uint8Array {
-  const files: Zippable = {};
+  // Member paths hold asset URIs, which a file supplies and may make long: they are kept in a NameMap and zipped from
+  // a list (zipEntries), never as an object's keys (phase 19). A path set twice keeps its first place, as before.
+  const files = new NameMap<Uint8Array | [Uint8Array, ZipOptions]>();
   const manifest: BackupManifest = { format: BACKUP_FORMAT, created, cards: cards.map((c) => c.record.id) };
-  files[MANIFEST] = json(manifest);
+  files.set(MANIFEST, json(manifest));
   for (const { record, original, binaries } of cards) {
     if (!ID.test(record.id)) throw new BackupError(`The card id ${JSON.stringify(record.id)} can't name a folder.`);
     const dir = `cards/${record.id}/`;
     const { upgrade, ...plain } = record;
     if (original) {
       const { bytes, ...meta } = original;
-      files[`${dir}card.json`] = json({ record: plain, original: meta } satisfies CardFile);
+      files.set(`${dir}card.json`, json({ record: plain, original: meta } satisfies CardFile));
       // PNG and CHARX originals, pictures and assets are compressed already: store them (level 0), which keeps the
       // main thread's zipping short.
-      files[`${dir}original/${originalName(original.fileName)}`] = original.container === "json" ? bytes : [bytes, STORED];
+      files.set(`${dir}original/${originalName(original.fileName)}`, original.container === "json" ? bytes : [bytes, STORED]);
     } else {
-      files[`${dir}card.json`] = json({ record: plain } satisfies CardFile);
+      files.set(`${dir}card.json`, json({ record: plain } satisfies CardFile));
     }
-    if (upgrade) files[`${dir}sidecar.json`] = json(upgrade);
-    for (const [key, data] of binaryEntries(binaries)) files[`${dir}binaries/${encodeKey(key)}`] = [data, STORED];
+    if (upgrade) files.set(`${dir}sidecar.json`, json(upgrade));
+    for (const [key, data] of binaryEntries(binaries)) files.set(`${dir}binaries/${encodeKey(key)}`, [data, STORED]);
   }
-  return zipSync(files);
+  return zipEntries([...files].map(([path, v]): ZipEntry => (Array.isArray(v) ? [path, v[0], v[1].level] : [path, v])));
 }
 
 export type BackupCard = { ok: true; card: StoredCard } | { ok: false; id: string; fileName: string; reason: string };
@@ -111,7 +114,8 @@ export function checkSidecar(value: unknown): UpgradeSidecar {
     throw new Error(`sidecar.json has the wrong shape: ${what}.`);
   };
   if (!isObject(value) || !isObject(value.report) || !Array.isArray(value.report.changes)) return wrong("no report with a list of changes");
-  const kinds = new Map<string, string>();
+  // Change ids come from the file: a NameMap and a NameSet, where a long one costs its length (phase 19).
+  const kinds = new NameMap<string>();
   for (const c of value.report.changes) {
     if (!isObject(c) || typeof c.id !== "string" || typeof c.step !== "string" || typeof c.path !== "string" || typeof c.message !== "string") {
       return wrong("a change without its id, step, path or message");
@@ -122,7 +126,7 @@ export function checkSidecar(value: unknown): UpgradeSidecar {
     kinds.set(c.id, c.kind);
   }
   if (!isStringArray(value.pending)) return wrong("pending is not a list of change ids");
-  if (new Set(value.pending).size !== value.pending.length) return wrong("pending names a change twice");
+  if (new NameSet(value.pending).size !== value.pending.length) return wrong("pending names a change twice");
   for (const id of value.pending) if (kinds.get(id) !== "judgement") return wrong(`pending ${id} is not a judgement of the report`);
   if (!isObject(value.decisions)) return wrong("decisions is not an object");
   for (const [id, d] of Object.entries(value.decisions)) {
@@ -179,7 +183,7 @@ function readCard(files: BackupFiles, id: string, format: number): StoredCard {
   if (!imported && cardFile.original !== undefined) throw new Error("card.json has an original, but the card was made in the editor.");
   const original = imported ? readOriginal(files, dir, cardFile.original) : undefined;
   // The Assets tab's file keys (kept: backups keep removed asset files, so undo and a later export still know them).
-  if (record.assetFiles !== undefined && (!isStringArray(record.assetFiles) || new Set(record.assetFiles).size !== record.assetFiles.length)) {
+  if (record.assetFiles !== undefined && (!isStringArray(record.assetFiles) || new NameSet(record.assetFiles).size !== record.assetFiles.length)) {
     throw new Error("card.json has assetFiles that aren't a list of distinct file keys.");
   }
   const sidecarBytes = files.get(`${dir}sidecar.json`);

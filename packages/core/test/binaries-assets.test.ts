@@ -95,6 +95,24 @@ describe("Binaries.assets of long names is linear", () => {
   }, 120_000);
 });
 
+describe("the test setup's NameMap equality (tools/vitest-name-map.ts)", () => {
+  it("toEqual: a NameMap equals a Map of the same entries, in any order, and nothing else", () => {
+    const m = new NameMap<Uint8Array>([["a", bytesOf(1)], ["b", bytesOf(2)]]);
+    expect(m).toEqual(new Map([["b", bytesOf(2)], ["a", bytesOf(1)]]));
+    expect(m).toEqual(new NameMap([["a", bytesOf(1)], ["b", bytesOf(2)]]));
+    expect(m).not.toEqual(new Map([["a", bytesOf(1)]]));
+    expect(m).not.toEqual(new Map([["a", bytesOf(1)], ["b", bytesOf(3)]]));
+    expect(m).not.toEqual({ a: bytesOf(1), b: bytesOf(2) });
+    expect({ x: m }).toEqual({ x: new Map([["a", bytesOf(1)], ["b", bytesOf(2)]]) });
+  });
+  it("toStrictEqual: the values' classes count (a Buffer is no Uint8Array), and the maps' class", () => {
+    const m = new NameMap<Uint8Array>([["a", Uint8Array.of(1)]]);
+    expect(m).toStrictEqual(new NameMap([["a", Uint8Array.of(1)]]));
+    expect(m).not.toStrictEqual(new NameMap([["a", Buffer.from([1])]]));
+    expect(m).not.toStrictEqual(new Map([["a", Uint8Array.of(1)]]));
+  });
+});
+
 describe("Binaries.assets as a map", () => {
   const uri = "embeded://assets/other/a.png";
   const doc = { spec: "chara_card_v4", spec_version: "4.0", data: { name: "a", assets: [{ type: "other", uri, name: "a", ext: "png" }] } };

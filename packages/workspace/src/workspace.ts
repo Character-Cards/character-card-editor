@@ -1,4 +1,4 @@
-import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFileItems, NameMap, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type ItemRef, type Json, type JsonObject, type LiftedItem, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
+import { applyPatch, blankCard, blankLorebook, decisionKey, DecisionsFileError, diff, editOps, isObject, isPng, liftFileItems, NameMap, NameSet, parseDecisionsFile, pointer, ReadError, type Binaries, type Change, type DiffEntry, type ItemRef, type Json, type JsonObject, type LiftedItem, type OutputFormat, type PatchOp, type Target } from "@ccedit/core";
 import { ASSET_FILE_LIMIT, assetKey, assetsOf, contentMismatch, referenced, releasedLosses, sameBytes, splitName, withAssetFiles, withoutReleased } from "./asset-files.ts";
 import { Autosave } from "./autosave.ts";
 import { backupZip, readBackup, withId } from "./backup.ts";
@@ -59,7 +59,7 @@ interface Working {
   record: CardRecord;
   history: History;
   /** Binary keys chosen this session (taken before their file is written). */
-  reserved: Set<string>;
+  reserved: NameSet;
 }
 
 /**
@@ -270,7 +270,7 @@ export class Workspace {
     // Another call may have opened it while we waited.
     const raced = this.#open.get(id);
     if (raced) return raced;
-    const w: Working = { record, history: this.#parked.get(id) ?? this.#newHistory(), reserved: new Set() };
+    const w: Working = { record, history: this.#parked.get(id) ?? this.#newHistory(), reserved: new NameSet() };
     this.#parked.delete(id);
     this.#open.set(id, w);
     return w;
@@ -659,7 +659,7 @@ export class Workspace {
   /** A binary key for a new file: free among the card's binaries, the files it lists and every uri it refers to, and
    * reserved on the spot (before any await) so nothing else takes it. */
   async #freeKey(id: CardId, w: Working, type: string, base: string, ext: string): Promise<string> {
-    const taken = new Set([...(await this.#store.getBinaries(id)).assets.keys(), ...(w.record.assetFiles ?? []), ...referenced(w.record.card), ...w.reserved]);
+    const taken = new NameSet([...(await this.#store.getBinaries(id)).assets.keys(), ...(w.record.assetFiles ?? []), ...referenced(w.record.card), ...w.reserved]);
     const key = assetKey(type, base, ext, taken);
     w.reserved.add(key);
     return key;
@@ -970,7 +970,7 @@ export class Workspace {
     if (removed()) return;
     this.#autosave.forget(id);
     this.#parked.delete(id);
-    this.#open.set(id, { record, history: this.#newHistory(), reserved: new Set() });
+    this.#open.set(id, { record, history: this.#newHistory(), reserved: new NameSet() });
     this.#summaries.set(id, record.summary);
     this.#events.emit({ type: "cardChanged", id });
     this.#events.emit({ type: "listChanged" });

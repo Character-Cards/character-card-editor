@@ -1,4 +1,4 @@
-import { assetFolder, isObject, listed, NameMap, Recorder, safePath, type Binaries, type Change, type JsonObject } from "@ccedit/core";
+import { assetFolder, isObject, listed, NameMap, NameSet, Recorder, safePath, type Binaries, type Change, type JsonObject } from "@ccedit/core";
 import type { CardRecord } from "./types.ts";
 
 /** The largest asset file the Assets tab takes (the limit the core reader has for a whole archive, §4.4). */
@@ -17,9 +17,10 @@ export const assetsOf = (card: JsonObject): JsonObject[] => {
   return listed(data.assets).map((a) => (isObject(a) ? a : {}));
 };
 
-/** The URIs the card's assets refer to. */
-export const referenced = (card: JsonObject): Set<string> =>
-  new Set(assetsOf(card).map((a) => a.uri).filter((u): u is string => typeof u === "string"));
+/** The URIs the card's assets refer to. URIs and file keys come from files and may be long: they are kept in NameSets
+ * and NameMaps here (core's name-map.ts), where a long one costs its length (phase 19). */
+export const referenced = (card: JsonObject): NameSet =>
+  new NameSet(assetsOf(card).map((a) => a.uri).filter((u): u is string => typeof u === "string"));
 
 /** A file name split into a safe base and a lowercase extension ("unknown" when there is none, V4 §7.7). */
 export function splitName(fileName: string): { base: string; ext: string } {
@@ -33,7 +34,7 @@ export function splitName(fileName: string): { base: string; ext: string } {
 
 /** `embeded://assets/<type>/<folder>/<name>.<ext>` (§4.3, as the lift names files), made safe with core safePath and
  * made unique against `taken` with -2, -3, … before the extension. */
-export function assetKey(type: string, base: string, ext: string, taken: ReadonlySet<string>): string {
+export function assetKey(type: string, base: string, ext: string, taken: { has(key: string): boolean }): string {
   const folder = assetFolder(ext);
   const name = safePath(`${base}.${ext}`).replace(/\//g, "_") || `asset.${ext}`;
   const wanted = `${EMBEDDED}assets/${safePath(type).replace(/\//g, "_") || "other"}/${folder}/${name}`;
@@ -50,7 +51,7 @@ export function assetKey(type: string, base: string, ext: string, taken: Readonl
 export function releasedFiles(record: CardRecord, binaries?: Binaries): string[] {
   const files = Array.isArray(record.assetFiles) ? record.assetFiles.filter((k): k is string => typeof k === "string") : [];
   const used = referenced(record.card);
-  return [...new Set(files)].filter((k) => !used.has(k) && (binaries === undefined || binaries.assets.has(k)));
+  return [...new NameSet(files)].filter((k) => !used.has(k) && (binaries === undefined || binaries.assets.has(k)));
 }
 
 /** The loss an export records for each released file (it isn't written; the workspace still has it). */
@@ -65,13 +66,13 @@ export function releasedLosses(record: CardRecord, binaries?: Binaries): Change[
 
 /** `binaries` without the released files: what an export writes. */
 export function withoutReleased(record: CardRecord, binaries: Binaries): Binaries {
-  const released = new Set(releasedFiles(record, binaries));
+  const released = new NameSet(releasedFiles(record, binaries));
   return { ...binaries, assets: new NameMap([...binaries.assets].filter(([k]) => !released.has(k))) };
 }
 
 /** `record.assetFiles` with `keys` added. */
 export const withAssetFiles = (record: CardRecord, ...keys: (string | undefined)[]): string[] =>
-  [...new Set([...(record.assetFiles ?? []), ...keys.filter((k): k is string => k !== undefined && k.startsWith(EMBEDDED))])];
+  [...new NameSet([...(record.assetFiles ?? []), ...keys.filter((k): k is string => k !== undefined && k.startsWith(EMBEDDED))])];
 
 export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a === b) return true;

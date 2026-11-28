@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { diff, FolderError, ReadError, liftFile, packFolder, type Binaries, type DiffEntry, type Json, type JsonObject } from "@ccedit/core";
+import { diff, FolderError, NameMap, NameSet, ReadError, liftFile, packFolder, type Binaries, type DiffEntry, type Json, type JsonObject } from "@ccedit/core";
 import type { Io } from "../io.ts";
 import { readFolder } from "../folder.ts";
 import { isCardFolder, readBytes, readFailure } from "../inputs.ts";
@@ -20,7 +20,7 @@ Exit status: 0 the same, 1 different, 2 an error (a side that isn't V4, or a fol
 interface Side {
   doc: JsonObject;
   kind: "card" | "lorebook";
-  files: Map<string, string>;
+  files: NameMap<string>;
 }
 
 interface FileChange {
@@ -34,8 +34,10 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const filePath = (key: string): string =>
   key.startsWith("embeded://") ? `assets/${key.slice("embeded://".length)}` : key.startsWith("__asset:") ? `assets/__asset/${key.slice("__asset:".length)}` : key;
 
-function hashes(binaries: Binaries): Map<string, string> {
-  const files = new Map<string, string>();
+// Paths come from the file (asset names), so they are kept in a NameMap and a NameSet (core's name-map.ts): V8 hashes a
+// string longer than 16,383 characters by its length alone, and a plain Map of many such paths costs their number squared.
+function hashes(binaries: Binaries): NameMap<string> {
+  const files = new NameMap<string>();
   if (binaries.image) files.set("picture.png", sha256(binaries.image));
   for (const [key, bytes] of binaries.assets) files.set(filePath(key), sha256(bytes));
   return files;
@@ -70,8 +72,8 @@ async function readSide(path: string): Promise<Side | string[]> {
 }
 
 /** Every file of either side that is added, removed or has other contents, sorted by path. */
-function fileChanges(a: Map<string, string>, b: Map<string, string>): FileChange[] {
-  const paths = [...new Set([...a.keys(), ...b.keys()])].sort();
+function fileChanges(a: NameMap<string>, b: NameMap<string>): FileChange[] {
+  const paths = [...new NameSet([...a.keys(), ...b.keys()])].sort();
   return paths.flatMap((path): FileChange[] => {
     const before = a.get(path);
     const after = b.get(path);
