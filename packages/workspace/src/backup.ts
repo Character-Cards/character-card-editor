@@ -1,7 +1,7 @@
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable, type ZipOptions } from "fflate";
+import { strFromU8, strToU8, zipSync, type Zippable, type ZipOptions } from "fflate";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { isObject } from "@ccedit/core";
+import { isObject, ReadError, unzipMembers } from "@ccedit/core";
 import { binariesFrom, binaryEntries } from "./store.ts";
 import { summarize } from "./summary.ts";
 import { authoredForm, originOf, summaryItemOf, type CardId, type CardRecord, type OriginalRecord, type StoredCard, type UpgradeSidecar } from "./types.ts";
@@ -134,10 +134,31 @@ export function checkSidecar(value: unknown): UpgradeSidecar {
   return value as unknown as UpgradeSidecar;
 }
 
-function readCard(files: Record<string, Uint8Array>, id: string, format: number): StoredCard {
+/** A backup's files by path, and each card folder's binaries files, grouped in one pass (so no card looks at every
+ * file of the archive). Only a folder named by a plain id is grouped: no other is ever read. */
+interface BackupFiles {
+  get(path: string): Uint8Array | undefined;
+  binaries(dir: string): readonly [string, Uint8Array][];
+}
+
+const BINARIES_PATH = /^(cards\/[A-Za-z0-9_-]{1,128}\/)binaries\//;
+
+function backupFiles(members: ReadonlyMap<string, Uint8Array>): BackupFiles {
+  const byDir = new Map<string, [string, Uint8Array][]>();
+  for (const [path, data] of members) {
+    const dir = BINARIES_PATH.exec(path)?.[1];
+    if (dir === undefined) continue;
+    let list = byDir.get(dir);
+    if (list === undefined) byDir.set(dir, (list = []));
+    list.push([path, data]);
+  }
+  return { get: (path) => members.get(path), binaries: (dir) => byDir.get(dir) ?? [] };
+}
+
+function readCard(files: BackupFiles, id: string, format: number): StoredCard {
   if (!ID.test(id)) throw new Error("The card id is not a plain id.");
   const dir = `cards/${id}/`;
-  const cardFile = parse(files[`${dir}card.json`], "card.json");
+  const cardFile = parse(files.get(`${dir}card.json`), "card.json");
   if (!isObject(cardFile) || !isObject(cardFile.record) || (cardFile.original !== undefined && !isObject(cardFile.original))) throw new Error("card.json has the wrong shape.");
   const stored = cardFile.record as unknown as Omit<CardRecord, "upgrade">;
   // Format 1 records have no origin: any `origin` in one is ignored and the record reads as imported.
@@ -161,11 +182,10 @@ function readCard(files: Record<string, Uint8Array>, id: string, format: number)
   if (record.assetFiles !== undefined && (!isStringArray(record.assetFiles) || new Set(record.assetFiles).size !== record.assetFiles.length)) {
     throw new Error("card.json has assetFiles that aren't a list of distinct file keys.");
   }
-  const sidecarBytes = files[`${dir}sidecar.json`];
+  const sidecarBytes = files.get(`${dir}sidecar.json`);
   const upgrade = sidecarBytes ? checkSidecar(parse(sidecarBytes, "sidecar.json")) : undefined;
   const entries: [string, Uint8Array][] = [];
-  for (const [path, data] of Object.entries(files)) {
-    if (!path.startsWith(`${dir}binaries/`)) continue;
+  for (const [path, data] of files.binaries(dir)) {
     const key = decodeKey(path.slice(`${dir}binaries/`.length));
     if (key === undefined) throw new Error(`${path} is not a binaries file this editor writes.`);
     entries.push([key, data]);
@@ -188,7 +208,7 @@ function readCard(files: Record<string, Uint8Array>, id: string, format: number)
 }
 
 /** An imported record's original from card.json's metadata and the original/ file, checked against its fingerprint. */
-function readOriginal(files: Record<string, Uint8Array>, dir: string, value: unknown): OriginalRecord {
+function readOriginal(files: BackupFiles, dir: string, value: unknown): OriginalRecord {
   const meta = (isObject(value) ? value : {}) as unknown as Omit<OriginalRecord, "bytes">;
   if (typeof meta.fileName !== "string" || typeof meta.sha256 !== "string") throw new Error("card.json has no original file name or fingerprint.");
   if (typeof meta.form !== "string") throw new Error("card.json has no source form for the original.");
@@ -196,23 +216,37 @@ function readOriginal(files: Record<string, Uint8Array>, dir: string, value: unk
   if (item !== undefined && (!isObject(item) || typeof item.id !== "string" || typeof item.label !== "string")) {
     throw new Error("card.json has an original item that isn't an id and a label.");
   }
-  const bytes = files[`${dir}original/${originalName(meta.fileName)}`];
+  const bytes = files.get(`${dir}original/${originalName(meta.fileName)}`);
   if (!bytes) throw new Error("The original file is missing.");
   if (bytesToHex(sha256(bytes)) !== meta.sha256) throw new Error("The original file doesn't match its fingerprint.");
   return { ...meta, bytes };
 }
 
-/** Read a backup zip. Throws BackupError when the file as a whole can't be used; a bad card fails only itself. */
-export function readBackup(bytes: Uint8Array): { manifest: BackupManifest; cards: BackupCard[] } {
-  let files: Record<string, Uint8Array>;
+/** The most bytes a backup's files may expand to: a backup holds every card's original and binaries (one asset file may
+ * be 512 MiB, asset-files.ts), so it gets more room than a card archive's 512 MiB. */
+export const BACKUP_MAX_EXPANDED = 2 * 1024 * 1024 * 1024;
+
+/** Read a backup zip. Throws BackupError when the file as a whole can't be used; a bad card fails only itself. The
+ * archive is read with the core's zip reader and its limits (at most 1,000,000 entries; the declared sizes, checked
+ * before anything is inflated, at most `maxExpanded` bytes in all; a member that inflates past its declared size is
+ * damage), as every other archive is. A path given twice keeps the last bytes, as before. */
+export function readBackup(bytes: Uint8Array, maxExpanded: number = BACKUP_MAX_EXPANDED): { manifest: BackupManifest; cards: BackupCard[] } {
+  let files: BackupFiles;
   try {
-    files = unzipSync(bytes);
-  } catch {
-    throw new BackupError("This file is not a zip archive, so it is not a workspace backup.");
+    files = backupFiles(unzipMembers(bytes, maxExpanded, undefined, () => {}));
+  } catch (e) {
+    if (e instanceof ReadError && e.code === "too-large") {
+      throw new BackupError(`This backup would expand past its limit (${e.message}), so it was not read.`);
+    }
+    if (e instanceof ReadError && e.code === "bad-zip" && /^bad ZIP: more than \d+ entries$/.test(e.message)) {
+      throw new BackupError(`This backup has too many files (${e.message}), so it was not read.`);
+    }
+    if (e instanceof ReadError) throw new BackupError("This file is not a zip archive, so it is not a workspace backup.");
+    throw e;
   }
   let manifest: unknown;
   try {
-    manifest = parse(files[MANIFEST], MANIFEST);
+    manifest = parse(files.get(MANIFEST), MANIFEST);
   } catch {
     throw new BackupError(`This zip has no readable ${MANIFEST}, so it is not a workspace backup.`);
   }

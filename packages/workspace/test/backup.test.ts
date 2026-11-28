@@ -177,3 +177,42 @@ describe("restore replace and conflicts", () => {
     expect(result.imported).toEqual(["id-3"]);
   });
 });
+
+// Phase 18 final review M4: a backup is read with the core's zip reader and its limits, so the zip limits hold on every
+// path.
+describe("restore's zip limits", () => {
+  const u32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at, true);
+  const setU32 = (b: Uint8Array, at: number, v: number) => new DataView(b.buffer, b.byteOffset).setUint32(at, v, true);
+  /** The offset of each central directory header, from the end record (fflate writes no comment). */
+  const centralHeaders = (zip: Uint8Array): number[] => {
+    const end = zip.length - 22;
+    const out: number[] = [];
+    for (let at = u32(zip, end + 16), n = 0; n < new DataView(zip.buffer, zip.byteOffset).getUint16(end + 10, true); n++) {
+      out.push(at);
+      at += 46 + new DataView(zip.buffer, zip.byteOffset).getUint16(at + 28, true) + new DataView(zip.buffer, zip.byteOffset).getUint16(at + 30, true)
+        + new DataView(zip.buffer, zip.byteOffset).getUint16(at + 32, true);
+    }
+    return out;
+  };
+
+  test("a backup whose declared sizes pass the expansion limit is refused before anything is inflated", async () => {
+    const { bytes } = await (await filled()).backup();
+    expect(() => readBackup(bytes, 100)).toThrow(BackupError);
+    expect(() => readBackup(bytes, 100)).toThrow(/would expand past its limit/);
+    // One member declared at almost 4 GiB: past the 2 GiB default.
+    const big = bytes.slice();
+    setU32(big, centralHeaders(big)[0]! + 24, 0xfffffff0);
+    expect(() => readBackup(big)).toThrow(/would expand past its limit/);
+    expect(readBackup(bytes).cards.every((c) => c.ok)).toBe(true);
+  });
+
+  test("a member that inflates past its declared size is damage, not read whole", () => {
+    // 1 MiB of zeros, deflated, declared as 10 bytes in both headers: a zip bomb's shape.
+    const zip = zipSync({ [MANIFEST]: strToU8(JSON.stringify({ format: 2, created: "", cards: [] })), "pad.bin": new Uint8Array(1024 * 1024) }, { level: 9 });
+    const central = centralHeaders(zip)[1]!;
+    setU32(zip, central + 24, 10);
+    setU32(zip, u32(zip, central + 42) + 22, 10);
+    expect(() => readBackup(zip)).toThrow(BackupError);
+    expect(() => readBackup(zip)).toThrow("This file is not a zip archive, so it is not a workspace backup.");
+  });
+});

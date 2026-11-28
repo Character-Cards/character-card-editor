@@ -8,7 +8,9 @@ import { readFailure } from "./inputs.ts";
 const CARD_DATA = (keyword: string) => ["ccv4", "ccv3", "chara"].includes(keyword) || keyword.startsWith("chara-ext-asset_:");
 
 /** Reads and checks an --image file (PNG signature). Returns its bytes, or a string saying why it can't be used.
- * The picture is kept as a PNG input's is: card and legacy asset chunks, and bytes after IEND, are left out. */
+ * The picture is kept as a PNG input's is: card and legacy asset chunks, and bytes after IEND, are left out. It is read
+ * with the writer's limit (1,000,000 chunks of any kind), not the reader's caps on card and asset chunks: the writer it
+ * feeds takes such a picture and removes those chunks. */
 export async function readImageOption(path: string): Promise<Uint8Array | string> {
   let bytes: Uint8Array;
   try {
@@ -20,7 +22,7 @@ export async function readImageOption(path: string): Promise<Uint8Array | string
   }
   if (!isPng(bytes)) return "not a PNG picture";
   try {
-    return writeChunks(readPng(bytes).chunks.filter((c) => !CARD_DATA(readText(c)?.keyword ?? "")));
+    return writeChunks(readPng(bytes, "picture").chunks.filter((c) => !CARD_DATA(readText(c)?.keyword ?? "")));
   } catch (e) {
     const message = readFailure(e);
     if (message === null) throw e;

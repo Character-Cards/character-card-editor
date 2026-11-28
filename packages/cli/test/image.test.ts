@@ -37,6 +37,15 @@ describe("readImageOption and withImage", () => {
     expect(await readImageOption(join(w.root, "missing.png"))).toMatch(/ENOENT/);
   });
 
+  test("the picture is held to the writer's chunk limit, not the reader's asset-chunk cap", { timeout: 60_000 }, async () => {
+    const { w } = await setup();
+    // 100,001 empty asset chunks: past the reader's 100,000, within the writer's 1,000,000 chunks.
+    const many = join(w.root, "many.png");
+    const chunk = textChunk("chara-ext-asset_:x", "");
+    await writeFile(many, makePng([...new Array<typeof chunk>(100_001).fill(chunk), textChunk("Comment", "kept")]));
+    expect(keywords((await readImageOption(many)) as Uint8Array)).toEqual(["Comment"]);
+  });
+
   test("withImage sets the picture, keeps the assets, and records an info Change", () => {
     const pic = face();
     const asset = { "embeded://x.png": new Uint8Array([1]) };
