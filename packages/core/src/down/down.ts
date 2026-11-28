@@ -168,6 +168,27 @@ class Down {
     for (const k of Object.keys(src)) if (!known.includes(k) && present(src[k])) this.drop(`${at}${pointer(k)}`, src[k]!, step, `The key ${at}${pointer(k)}`);
   }
 
+  /** Step 10 writes only the assets it doesn't skip, and the lift puts a kept value back by its pointer into the card
+   * it reads, so a value kept under an asset is keyed by that asset's place in the written list: `/data/assets/<i>/…`
+   * of the asset written at `j` becomes `/data/assets/<j>/…`, and a later asset's value can't go back onto another
+   * (phase 19 Task 3 review, I1). A skipped asset's own key, `/data/assets/<i>`, stays: it has no place, and the lift
+   * reports it a loss. The changes and spec losses keep the input's pointers. One pass over the kept values. */
+  rekeyAssets(placed: ReadonlyMap<number, number>): void {
+    const prefix = "/data/assets/";
+    const entries = Object.entries(this.kept);
+    if (!entries.some(([k]) => k.startsWith(prefix))) return;
+    for (const [k] of entries) delete this.kept[k];
+    for (const [k, v] of entries) {
+      let key = k;
+      if (k.startsWith(prefix)) {
+        const slash = k.indexOf("/", prefix.length);
+        const j = slash < 0 ? undefined : placed.get(Number(k.slice(prefix.length, slash)));
+        if (j !== undefined) key = `${prefix}${j}${k.slice(slash)}`;
+      }
+      this.kept[key] = v;
+    }
+  }
+
   /** A value V3.1 has no place for, at its V4 pointer: kept (info) or dropped (loss). */
   noPlace(at: string, value: Json, what: string): void {
     if (this.mode === "keep") {
@@ -779,6 +800,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
     return;
   }
   const list: Held[] = [];
+  const placed = new Map<number, number>(); // input index → place in the written list
   const bound = boundBefore(raw);
   raw.forEach((a, i) => {
     const at = pointer("data", "assets", i);
@@ -808,6 +830,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
     const variantOf = down.str(get(a, "variant_of"), `${at}/variant_of`, 10);
     if (variantOf !== undefined) h.variant_of = variantOf;
     down.others(a, ["type", "uri", "name", "ext", "lang", "variant_of"], at, 10);
+    placed.set(i, list.length);
     list.push(h);
   });
 
@@ -838,10 +861,12 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
       claims.add(a);
       continue;
     }
-    for (const k of ["lang", "variant_of"] as const) {
-      if (a[k] !== undefined) down.drop(`/data/assets/${a.i}/${k}`, a[k], 10, `The asset's ${k}, which would be applied to the wrong asset,`);
-      delete a[k];
-    }
+    if (a.lang !== undefined) down.drop(`/data/assets/${a.i}/lang`, a.lang, 10, "The asset's lang, which would be applied to the wrong asset,");
+    delete a.lang;
+    // The `variant_of` is a loss in both modes: kept and given back by the lift, it could name an asset that
+    // keepBindings below frees, which it didn't name in the input (phase 19 Task 3 review, I1). A kept `lang` alone
+    // makes no asset a variant, so it can't move a binding.
+    if (a.variant_of !== undefined) loseVariantOf(a, "belonged to an asset that doesn't claim its type and name in V3", down);
   }
   // The assets are now as V4 reads them back, and each `variant_of` is held to the asset it named.
   keepBindings(list, down);
@@ -855,6 +880,7 @@ function assetList(src: JsonObject, ext: JsonObject, data: JsonObject, down: Dow
   }
   if (info.length) ext.asset_info = info;
   data.assets = list.map((a) => ({ type: a.type, uri: a.uri, name: a.name, ext: a.ext }));
+  down.rekeyAssets(placed);
 }
 
 /** V3X step 1 (a card only; references/v3-export.md): the item limits first (packages/CHOICES.md, "Conversion, item

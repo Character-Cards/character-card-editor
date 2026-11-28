@@ -39,6 +39,55 @@ function regExpFor(tagPattern) {
   return Object.assign(fn, { code: "__rt.schemaRegExp" });
 }
 
+const BASE = "https://ccedit.invalid/schemas/v4/";
+for (const [name, id] of Object.entries(IDS)) if (id !== BASE + name) throw new Error(`the $id of ${name} is not under ${BASE}`);
+/** Notes, the only keywords the schemas hold beside a `$ref`. */
+const ANNOTATIONS = new Set(["description", "title", "$comment"]);
+
+/**
+ * The schema `name` with each `$ref` replaced by a copy of what it names, and so on down, without its `$defs`, `$id`
+ * and `$schema` (the reference's `inlined`, character-card-specs 70658ea validate.ts, RESULT.audit7 V1). Ajv compiles
+ * a `$ref` to a schema that holds a `$ref` of its own as a function, and with allErrors joins what each call reports
+ * to the errors so far with `concat`, which copies them all: 19,900 `{}` entries, a 60 KB card under the 20,000-value
+ * limit, took 3 to 4 s. With nothing left to call, every error is pushed onto one list; the errors and their order
+ * are the same. `parsed` holds each schema by file name.
+ */
+export function inlined(parsed, name) {
+  const at = (file, pointer) => {
+    let node = parsed[file];
+    for (const token of pointer.split("/").slice(1)) {
+      const key = token.replace(/~1/g, "/").replace(/~0/g, "~");
+      if (typeof node !== "object" || node === null || !Object.hasOwn(node, key)) throw new Error(`no schema at ${file}#${pointer}`);
+      node = node[key];
+    }
+    if (node === undefined) throw new Error(`no schema at ${file}#${pointer}`);
+    return node;
+  };
+  const open = new Set();
+  const copy = (node, file, top) => {
+    if (Array.isArray(node)) return node.map((x) => copy(x, file, false));
+    if (typeof node !== "object" || node === null) return node;
+    if (typeof node.$ref === "string") {
+      // Beside a `$ref` the schemas hold notes only; a keyword there would need an `allOf`, and a change of order.
+      for (const k of Object.keys(node)) if (k !== "$ref" && !ANNOTATIONS.has(k)) throw new Error(`a keyword beside $ref in ${file}: ${k}`);
+      const url = new URL(node.$ref, BASE + file);
+      const target = url.href.slice(BASE.length, url.href.length - url.hash.length);
+      const pointer = decodeURIComponent(url.hash.slice(1));
+      const key = `${target}#${pointer}`;
+      if (!url.href.startsWith(BASE) || !Object.hasOwn(parsed, target) || open.has(key)) throw new Error(`a $ref that can't be inlined in ${file}: ${node.$ref}`);
+      open.add(key);
+      const out = copy(at(target, pointer), target, pointer === "");
+      open.delete(key);
+      return out;
+    }
+    const out = {};
+    // `$defs` is a keyword only at the top of a schema: a field named `$defs` under `properties` is kept.
+    for (const k of Object.keys(node)) if (!(top && (k === "$defs" || k === "$id" || k === "$schema"))) out[k] = copy(node[k], file, false);
+    return out;
+  };
+  return copy(parsed[name], name, true);
+}
+
 /** Ajv's standalone output as a TS module body: its runtime helpers from core's ajv-runtime.ts, no require(). */
 function standalone(ajv, exports) {
   let code = standaloneCode(ajv, exports);
@@ -67,9 +116,9 @@ export function generateValidators(root, commit, write = writeFileSync) {
   // runtime helpers with require(); point those at core's own ajv-runtime.ts, and refuse any other helper.
   // Each pattern is tested by core's schemaRegExp (ajv-runtime.ts), which caps the language tag's length.
   const regExp = regExpFor(parsed["card.schema.json"].$defs.LanguageTag.pattern);
+  // The full-errors instance is given the schemas inlined (`inlined`), so collecting every error costs their number.
   const ajv = new Ajv2020({ allErrors: true, strict: false, code: { source: true, esm: true, regExp } });
-  ajv.addSchema(parsed["card.schema.json"]);
-  ajv.addSchema(parsed["lorebook.schema.json"]);
+  for (const [name, id] of Object.entries(IDS)) ajv.addSchema(inlined(parsed, name), id);
   let code = standalone(ajv, { card: IDS["card.schema.json"], lorebook: IDS["lorebook.schema.json"] });
   if (!code.includes("export const card = ") || !code.includes("export const lorebook = ")) throw new Error("Ajv's output lacks the card or lorebook export");
   code = code.replace("export const card = ", "const card_ = ").replace("export const lorebook = ", "const lorebook_ = ");

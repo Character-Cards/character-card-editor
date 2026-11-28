@@ -71,9 +71,10 @@ function cardItems(data: unknown): string | null {
 /** The form ccedit's detect reads `json` as, a `spec` that is a number that isn't finite read as absent (as the converter
  * reads it, after the non-finite numbers are nulls); undefined when it is no card or lorebook. */
 function formOf(json: Record<string, unknown>): SourceForm | undefined {
-  const spec = json.spec;
-  const read = typeof spec === "number" && !Number.isFinite(spec) ? { ...json, spec: null } : json;
+  // Every read inside the `try`: a getter on `spec`, or one the spread reads, may throw (a revoked Proxy among them).
   try {
+    const spec = json.spec;
+    const read = typeof spec === "number" && !Number.isFinite(spec) ? { ...json, spec: null } : json;
     return detect(read).form;
   } catch {
     return undefined;

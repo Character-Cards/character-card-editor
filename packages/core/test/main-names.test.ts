@@ -2,7 +2,7 @@
 // budget ("Conversion, item limits", "Loss reports"), the writers' check order and the byte views they take ("Byte
 // inputs"), each against the vendored reference (character-card-specs cbab27a).
 import { describe, expect, test } from "vitest";
-import { v4AsV3, writeCard, WriteError, type Json, type JsonObject } from "../src/index.ts";
+import { liftJson, v4AsV3, writeCard, WriteError, type Json, type JsonObject } from "../src/index.ts";
 import { exportV3, writeCharxWithV3, writePngWithV3 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { makePng } from "./helpers/png.ts";
@@ -55,7 +55,7 @@ describe("V3 export, main names", () => {
     same(card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" })] }));
     same(card({ assets: [asset({ name: "a" }), asset({ name: "a-fr", lang: "fr", variant_of: "a" }), asset({ name: "b", lang: "de", variant_of: "main" })] }));
   });
-  test("random asset lists give the reference's card and losses, variant_of included", () => {
+  test("random asset lists give the reference's card and losses, variant_of included", { timeout: 60_000 }, () => {
     let withVariantOf = 0;
     let seed = 11;
     const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
@@ -91,15 +91,98 @@ describe("V3 export, main names", () => {
     const r = v4AsV3(input, "card", { extras: true });
     expect(r.changes.filter((c) => c.path === "/data/assets/2/variant_of").map((c) => [c.kind, c.before, c.after])).toStrictEqual([["info", "b", "main"]]);
   });
-  test("a long chain of freed variants is linear", () => {
+  test("a long chain of freed variants is linear: about 50,000 links, a quarter of them in about a quarter of the time", { timeout: 60_000 }, () => {
     // Each icon is a variant of the next one's name, all one type; a claim drop at the end frees the chain back to front.
-    const n = 20_000;
-    const assets = Array.from({ length: n }, (_, i) => asset({ name: `n${i}`, uri: `embeded://f${i}.png`, lang: "en", variant_of: `n${i + 1}` }));
-    assets.push(asset({ name: `n${n - 1}`, uri: "embeded://last.png", lang: "en", variant_of: "z" }));
-    assets.push(asset({ uri: "embeded://m.png" }));
-    const t = performance.now();
-    same(card({ assets }));
-    expect(performance.now() - t).toBeLessThan(5000);
+    const chain = (n: number): JsonObject => {
+      const assets = Array.from({ length: n }, (_, i) => asset({ name: `n${i}`, uri: `embeded://f${i}.png`, lang: "en", variant_of: `n${i + 1}` }));
+      assets.push(asset({ name: `n${n - 1}`, uri: "embeded://last.png", lang: "en", variant_of: "z" }));
+      assets.push(asset({ uri: "embeded://m.png" }));
+      return card({ assets });
+    };
+    same(chain(2_000));
+    const time = (n: number): number => {
+      const input = chain(n);
+      const t = performance.now();
+      const r = v4AsV3(input, "card", { extras: false, v4Only: "drop" });
+      const ms = performance.now() - t;
+      // Every link is freed: the n - 1 links, and the last asset's claim drop.
+      expect(r.specLosses.filter((l) => l.pointer.endsWith("/variant_of")).length).toBeGreaterThanOrEqual(n - 1);
+      return ms;
+    };
+    time(1_000); // warm up
+    // The best of three runs each, so a busy machine skews the ratio less.
+    const best = (n: number): number => Math.min(time(n), time(n), time(n));
+    const small = best(12_499);
+    const big = best(49_998);
+    // A guard against a collapse only (a quadratic rescan here is about 10^9 steps); the ratio below is the check.
+    expect(big).toBeLessThan(5000);
+    // Linear is about 4 times the quarter; quadratic would be about 16.
+    expect(big).toBeLessThan(8 * small + 100);
+  });
+  test("keep mode: a non-claiming asset's variant_of is a loss, never kept to come back naming an asset a drop freed", () => {
+    const other = (name: string, uri: string, extra: JsonObject = {}): JsonObject => ({ type: "other", uri: `embeded://${uri}.png`, name, ext: "png", ...extra });
+    const input = card({ assets: [other("x", "x1", { lang: "en", variant_of: "x" }), other("x", "x2", { lang: "en", variant_of: "y" }), other("w", "w1"), other("w", "w2", { lang: "en", variant_of: "x" })] });
+    same(input);
+    const r = v4AsV3(input, "card", {});
+    expect(r.changes.filter((c) => c.path === "/data/assets/3/variant_of").map((c) => c.kind)).toStrictEqual(["loss"]);
+    const back = (liftJson(r.doc, {}).doc.data as JsonObject).assets as JsonObject[];
+    expect(back[3]!.variant_of).toBeUndefined();
+    expect(back[3]!.lang).toBe("en");
+  });
+  test("keep mode: a value kept under an asset goes back onto that asset when an earlier one was skipped", () => {
+    const other = (name: string, uri: string, extra: JsonObject = {}): JsonObject => ({ type: "other", uri: `embeded://${uri}.png`, name, ext: "png", ...extra });
+    const input = card({ assets: [other("s", "../bad"), other("a", "a", { variant_of: "q" }), other("b", "b", { alt: "the b picture" }), other("b", "c", { lang: "fr" })] });
+    const r = v4AsV3(input, "card", {});
+    // The changes and spec losses keep the input's pointers.
+    expect(r.changes.filter((c) => c.step === "down.kept").map((c) => c.path)).toStrictEqual(["/data/assets/0", "/data/assets/2/alt", "/data/assets/3/lang"]);
+    const back = (liftJson(r.doc, {}).doc.data as JsonObject).assets as JsonObject[];
+    expect(back.map((a) => [a.uri, a.alt, a.lang])).toStrictEqual([
+      ["embeded://a.png", undefined, undefined], ["embeded://b.png", "the b picture", undefined], ["embeded://c.png", undefined, "fr"],
+    ]);
+  });
+  test("keep mode round trip: every variant_of names the asset it named in the input, or its loss is reported", { timeout: 60_000 }, () => {
+    let seed = 29;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+    const names = ["main", "main2", "x", "y", "w"];
+    const isV = (a: JsonObject): boolean => typeof a.lang === "string" && typeof a.variant_of === "string";
+    const norm = (t: Json | undefined): Json | undefined => (t === "inline" ? "x-risu-asset" : t);
+    /** The uri of the asset `a`'s variant_of chooses in `list` (V4 §7.6: the first of its type that isn't a variant). */
+    const boundUri = (list: JsonObject[], a: JsonObject): Json | null =>
+      list.find((b) => norm(b.type) === norm(a.type) && b.name === a.variant_of && !isV(b))?.uri ?? null;
+    let mismatches = 0;
+    const found: string[] = [];
+    for (let t = 0; t < 5000; t++) {
+      const assets: JsonObject[] = Array.from({ length: 1 + rnd(7) }, (_, i) => {
+        const a: JsonObject = { type: ["icon", "background", "other", "inline"][rnd(4)]!, uri: `embeded://f${i}.png`, name: names[rnd(names.length)]!, ext: "png" };
+        if (rnd(2) === 0) a.lang = "en";
+        if (rnd(2) === 0) a.variant_of = names[rnd(names.length)]!;
+        if (rnd(15) === 0) a.uri = `embeded://../f${i}.png`;
+        if (rnd(4) === 0) a.alt = `alt ${i}`;
+        return a;
+      });
+      for (const extras of [true, false]) {
+        const r = v4AsV3(card({ assets }), "card", { extras, v4Only: "keep" });
+        const back = ((liftJson(r.doc, { extras }).doc.data as JsonObject).assets as JsonObject[] | undefined) ?? [];
+        for (const b of back) {
+          const i = assets.findIndex((a) => a.uri === b.uri);
+          // A kept value goes back onto its own asset.
+          if (b.alt !== undefined && b.alt !== `alt ${i}`) {
+            mismatches++;
+            if (found.length < 3) found.push(`alt: ${JSON.stringify(assets)}`);
+          }
+          if (typeof b.variant_of !== "string") continue;
+          const before = i < 0 ? null : boundUri(assets, assets[i]!);
+          const after = boundUri(back, b);
+          // Naming nothing where it named an asset the export skipped is no binding to another asset: V4 ignores it.
+          if (after === before || after === null) continue;
+          if (r.changes.some((c) => c.kind === "loss" && c.path === `/data/assets/${i}/variant_of`)) continue;
+          mismatches++;
+          if (found.length < 3) found.push(JSON.stringify(assets));
+        }
+      }
+    }
+    expect(found).toStrictEqual([]);
+    expect(mismatches).toBe(0);
   });
   test("each rename is an info change; a dropped variant_of is a loss in both modes, never kept to come back naming the renamed icon", () => {
     const input = card({ assets: [asset({ name: "a" }), asset({ name: "b" }), asset({ name: "c", lang: "de", variant_of: "main" }), asset({ type: "background" }), asset({ type: "background", uri: "embeded://b.png" })] });

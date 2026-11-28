@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { liftJson } from "../src/lift/lift.ts";
 import { validate } from "../src/validate/index.ts";
+import { schemaDiagnostics } from "../src/validate/schema.ts";
 import type { JsonObject } from "../src/json.ts";
 import { refValidate } from "./helpers/reference.ts";
 
@@ -177,5 +178,38 @@ describe("past 20,000 values: the first error under a map is the map's first ref
     const at = (data: JsonObject) => validate(withData(data), "card").filter((d) => d.rule === "schema")[0]!.path;
     expect(at(cases[0]![1])).toBe("/data/localizations/fr/name");
     expect(at(cases[2]![1])).toBe("/data/variables/b");
+  });
+});
+
+// Phase 19 Task 3 review I2 (character-card-specs 70658ea, RESULT.audit7 V1; packages/CHOICES.md, "Validation errors"):
+// Ajv's full-errors validator joined the errors of each call of a `$ref`'d schema with `concat`, so collecting them cost
+// their number squared. It is generated from the schemas with each `$ref` replaced by what it names, as the
+// reference's `inlined`; the errors and their order are the same.
+describe("every error of a card under 20,000 values costs their number, not its square", () => {
+  const withEntries = (n: number): JsonObject => {
+    const doc = minimal();
+    (doc.data as JsonObject).character_book = { entries: new Array(n).fill(null).map(() => ({})), extensions: {} };
+    return doc;
+  };
+  const schema = (doc: JsonObject) => validate(doc, "card").filter((d) => d.rule === "schema");
+  test("19,900 {} entries: the reference's errors, in well under a second, and a quarter of them in about a quarter of the time", { timeout: 60_000 }, () => {
+    const doc = withEntries(19_900);
+    const ref = refValidate(doc as never, "v4");
+    const errors = schema(doc);
+    expect(errors.map((d) => d.path)).toStrictEqual(ref.errors.map((e) => e.pointer || "/"));
+    expect(errors.length).toBeGreaterThan(10_000);
+    const time = (n: number): number => {
+      const d = withEntries(n);
+      const t = performance.now();
+      schemaDiagnostics(d, "card"); // the schema check alone: the lint rules after it are linear, about 20 ms each here
+      return performance.now() - t;
+    };
+    time(1_000); // warm up
+    const best = (n: number): number => Math.min(time(n), time(n), time(n));
+    const small = best(4_975);
+    const big = best(19_900);
+    expect(big).toBeLessThan(1000);
+    // Linear is about 4 times the quarter; quadratic would be about 16.
+    expect(big).toBeLessThan(8 * small + 100);
   });
 });

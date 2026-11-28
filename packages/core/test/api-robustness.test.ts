@@ -50,15 +50,16 @@ describe("a getter that throws a revoked Proxy", () => {
     r.revoke();
     return r.proxy;
   };
-  /** A V4 card with a getter that throws a revoked Proxy: at the top, in `data`, or in an AICC card's original. */
-  const hostile = (where: "top" | "data" | "original"): JsonObject => {
+  /** A V4 card with a getter that throws a revoked Proxy: on `spec`, on `spec_version`, in `data`, or in an AICC card's original. */
+  const hostile = (where: "spec" | "top" | "data" | "original"): JsonObject => {
     const getter = { get() { throw revoked(); }, enumerable: true };
+    if (where === "spec") return Object.defineProperty(v4(), "spec", getter) as JsonObject;
     if (where === "top") return Object.defineProperty(v4(), "spec_version", getter) as JsonObject;
     if (where === "data") return { ...v4(), data: Object.defineProperty({ name: "A" }, "description", getter) } as JsonObject;
     const original = Object.defineProperty({ spec: "chara_card_v3" }, "data", getter);
     return { spec: "aicc_card", data: { name: "A", imported_from: { original } } } as unknown as JsonObject;
   };
-  const WHERE = ["top", "data", "original"] as const;
+  const WHERE = ["spec", "top", "data", "original"] as const;
   /** The value `run` threw: the revoked Proxy itself (the getter's own throw, passed on), or ccedit's own error. */
   function thrown(run: () => unknown): unknown {
     try {

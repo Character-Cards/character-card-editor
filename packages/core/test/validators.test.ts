@@ -7,10 +7,19 @@ import { card, lorebook } from "../src/validate/validators.generated.ts";
 import type { ValidationError, Validator } from "../src/validate/ajv-runtime.ts";
 import { equal, ucs2length } from "../src/validate/ajv-runtime.ts";
 
-// The precompiled validators must judge exactly as Ajv compiling the schemas at run time did (phase 1's schema.ts).
+// The precompiled validators must judge exactly as Ajv compiling the schemas at run time did (phase 1's schema.ts):
+// the same answer and the same errors, in the same order. They are generated from the schemas with each `$ref`
+// replaced by what it names (gen-validators.mjs `inlined`, phase 19 Task 3), so only an error's `schemaPath`, the
+// place in the schema, differs; Ajv compiling the inlined schemas gives that too.
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 ajv.addSchema(cardSchema);
 const runtime = { card: ajv.getSchema(CARD_SCHEMA_ID)!, lorebook: ajv.compile(lorebookSchema) };
+// @ts-expect-error a plain .mjs tool, no types
+const { inlined, IDS: GEN_IDS } = await import("../../../tools/gen-validators.mjs");
+const parsedSchemas = { "card.schema.json": cardSchema, "lorebook.schema.json": lorebookSchema };
+const flat = new Ajv2020({ allErrors: true, strict: false });
+for (const [name, id] of Object.entries(GEN_IDS as Record<string, string>)) flat.addSchema(inlined(parsedSchemas, name), id);
+const runtimeInlined = { card: flat.getSchema((GEN_IDS as Record<string, string>)["card.schema.json"]!)!, lorebook: flat.getSchema((GEN_IDS as Record<string, string>)["lorebook.schema.json"]!)! };
 const generated: Record<"card" | "lorebook", Validator> = { card, lorebook };
 
 const expected = new URL("../../../fixtures/golden/expected/", import.meta.url);
@@ -50,6 +59,8 @@ const BOOKS: [string, unknown][] = [
 
 const shape = (errors: readonly (ErrorObject | ValidationError)[] | null | undefined) =>
   (errors ?? []).map((e) => ({ instancePath: e.instancePath, schemaPath: e.schemaPath, keyword: e.keyword, message: e.message, params: e.params }));
+const withoutSchemaPath = (errors: readonly (ErrorObject | ValidationError)[] | null | undefined) =>
+  shape(errors).map(({ schemaPath: _, ...rest }) => rest);
 
 describe("precompiled validators equal runtime-compiled Ajv", () => {
   test("the golden corpus is there", () => expect(golden.length).toBeGreaterThanOrEqual(19));
@@ -58,7 +69,9 @@ describe("precompiled validators equal runtime-compiled Ajv", () => {
       test(`${kind}: ${name}`, () => {
         const ok = runtime[kind](doc);
         expect(generated[kind](doc)).toBe(ok);
-        expect(shape(generated[kind].errors)).toEqual(shape(runtime[kind].errors));
+        expect(withoutSchemaPath(generated[kind].errors)).toEqual(withoutSchemaPath(runtime[kind].errors));
+        expect(runtimeInlined[kind](doc)).toBe(ok);
+        expect(shape(generated[kind].errors)).toEqual(shape(runtimeInlined[kind].errors));
       });
     }
   }
