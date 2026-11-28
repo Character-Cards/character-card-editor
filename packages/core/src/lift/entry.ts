@@ -1,7 +1,8 @@
 import { repairEntryLocales } from "./lossless.ts";
 import { clone, deepEqual, dictOf, isIdLike, isObject, own, pyTruthy, string, withoutNulls, type Json, type JsonObject } from "../json.ts";
 import { pointer } from "../patch.ts";
-import { keepOriginal, markDerived, type Recorder } from "../recorder.ts";
+import { keepOriginal, markDerived, refuseLosses, type Recorder } from "../recorder.ts";
+import { wrongItems } from "./wrong-items.ts";
 import { macros } from "../text.ts";
 import {
   decoratorName, decoratorValue, escapeItem, gatherV3, joinContent, joinList, leadingRun, splitList, withoutDecorators,
@@ -151,6 +152,8 @@ function step1Defaults(b: Building, ctx: EntryContext): void {
     const keys = keys0.filter((k): k is string => typeof k === "string");
     if (keys.length !== keys0.length) {
       keepOriginal(e, "/keys", keys0);
+      // Before a loss is built for any of them: more than a report holds (RESULT.audit7 P4).
+      if (!ctx.fromV4) refuseLosses(wrongItems(listedRaw(src.keys)));
       // At its index in the input, counting the null items (dropped without a report).
       listedRaw(src.keys).forEach((k, i) => k !== null && typeof k !== "string" && lose(`/keys/${i}`));
       rec.add({ step: "lorebook.defaults", kind: "loss", path: `${path}/keys`, before: keys0, after: keys, specRef: "§2.3",

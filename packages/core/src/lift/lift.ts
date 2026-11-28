@@ -1,4 +1,5 @@
-import { clone, dictOf, isObject, listed, type JsonObject } from "../json.ts";
+import { clone, dictOf, isObject, listed, type Json, type JsonObject } from "../json.ts";
+import { refuseWrongItems, refuseWrongKeys } from "./wrong-items.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { keepOriginal, Recorder } from "../recorder.ts";
 import { ReadError } from "../errors.ts";
@@ -59,7 +60,10 @@ const FIRST_STEPS: Record<Exclude<SourceForm, ReadDirectly>, FirstStep> = {
   "aicc-card": (json, rec, options) => aiccFirstStep(json, rec, options.extras !== false),
 };
 
-const hasFirstStep = (form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
+/** The card forms toV4 reads as V1, V2 or V3 (the early string-list budget). */
+const CARD_FORMS = new Set<SourceForm>(["v1", "v2", "v2-labelled+3.1", "v3", "v3+3.1"]);
+
+const hasFirstStep =(form: SourceForm): form is Exclude<SourceForm, ReadDirectly> => Object.hasOwn(FIRST_STEPS, form);
 
 /** Whether the spec's steps read `form` directly (a V1–V4 card or lorebook): only those have a spec loss report,
  * whose pointers point into the input. */
@@ -73,6 +77,14 @@ function liftLorebook(src: JsonObject, form: SourceForm, rec: Recorder, extras: 
       message: "The lorebook is labelled lorebook_v4, spec_version 4.0." });
   }
   const data = convertBook(book, rec, "/data", form === "lorebook-v4", wrapped ? "/data" : "", extras, extras);
+  if (form === "lorebook-v3" && src.data !== undefined && src.data !== null && !isObject(src.data)) {
+    // packages/CHOICES.md, "Step 3, schema": a data that is no object is of the wrong type, read as absent and reported
+    // dropped (§2.3; RESULT.audit7 V3). The value is kept.
+    keepOriginal(data, "/data", clone(src.data));
+    rec.specLoss("/data", "dropped", "§2.3");
+    rec.add({ step: "nulls-and-types", kind: "loss", path: "/data", before: src.data, after: {}, specRef: "§2.3",
+      message: "The lorebook's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." }, { paired: true });
+  }
   // packages/CHOICES.md, "Top-level keys": on a lorebook_v3 file each other key is dropped and reported, rule §13.4.
   if (wrapped) keepTopLevel(src, data, rec, form === "lorebook-v3" ? "§13.4" : undefined, true);
   return { spec: "lorebook_v4", spec_version: "4.0", data };
@@ -116,6 +128,10 @@ export function liftJson(input: unknown, options: LiftOptions = {}): LiftResult 
   const rec = new Recorder({ budget: true, countChanges: options.extras !== false });
   const { json, found } = readFinite(input, rec);
   const detected = detect(json);
+  // "Loss reports": a card whose tags, a greeting list or an entry's keys alone holds more wrong items than a report
+  // holds is refused before it is copied and before a loss is built, as toV4 refuses it (RESULT.audit7 P4).
+  if (CARD_FORMS.has(detected.form)) refuseWrongItems(json as Json, false);
+  else if (detected.form === "lorebook-v3") refuseWrongKeys(dictOf(json as Json).data, false);
   // Another application's file is first read as the shape that application exports; the steps below take it from
   // there, as the form `form` (the report keeps the detected form).
   const { read, form } = hasFirstStep(detected.form)

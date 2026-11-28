@@ -86,7 +86,7 @@ describe("Step 3, schema: an assets that isn't a list, an item that isn't an obj
 
 describe("V2: use_regex that is not a boolean", () => {
   // A V2 card has extensions (required): ccedit keeps an original there, which withoutOwn would leave as {}.
-  // Every required `data` field is present, so the test does not depend on toV3 filling them (a phase 19 T2 difference).
+  // Every required `data` field is present, so the test does not depend on toV3 filling them (written before phase 19 Task 2 made toV3 fill them).
   const FULL: JsonObject = { name: "n", description: "", personality: "", scenario: "", first_mes: "", mes_example: "", creator_notes: "", system_prompt: "",
     post_history_instructions: "", alternate_greetings: [], tags: [], creator: "", character_version: "", extensions: {} };
   const book = (...entries: Json[]): JsonObject => v2({ ...FULL, character_book: { entries } });

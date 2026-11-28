@@ -2,7 +2,7 @@ import {
   clone, deepEqual, dictOf, indexedNulls, INDEXED_LISTS, isObject, listed, own, withoutNulls, type Json, type JsonObject,
 } from "../json.ts";
 import { pointer, setOrRemove } from "../patch.ts";
-import { keepOriginal, keepOriginalOnce, Recorder } from "../recorder.ts";
+import { keepOriginal, keepOriginalOnce, Recorder, refuseLosses } from "../recorder.ts";
 import { macros, parseNumber } from "../text.ts";
 import { normalizeTag, repairCard } from "./lossless.ts";
 import { isLanguageTag } from "../validate/pattern.ts";
@@ -10,8 +10,9 @@ import { convertBook } from "./book.ts";
 import { liftedNotes, readPov } from "./pov.ts";
 import { detect } from "../detect.ts";
 import { v4Valid } from "../validate/schema.ts";
-import { noteCard } from "./schema-drops.ts";
+import { noteCard, sourceAssetIndex } from "./schema-drops.ts";
 import { v3SchemaPass } from "./v3-schema.ts";
+import { refuseWrongItems, wrongItems } from "./wrong-items.ts";
 import { checkItems } from "../container/safe.ts";
 import type { SourceForm, UpgradeReport } from "../model.ts";
 import { ValueMap } from "../name-map.ts";
@@ -202,6 +203,8 @@ export function appendixD(json: unknown): { doc: JsonObject; report: UpgradeRepo
   // packages/CHOICES.md, "Conversion, item limits" and "Loss reports", as toV3: a V1 or V2 card past an item limit is
   // refused before anything is built for an item, and the record refuses past the loss budget.
   if (converted) checkItems(json);
+  // "Loss reports": a list of more wrong items than a report holds is refused before a loss is built (RESULT.audit7 P4).
+  if (converted) refuseWrongItems(json as Json, true);
   const rec = new Recorder({ budget: true });
   const deferred: [string, Json][] = [];
   const doc = appendixDWith(json as JsonObject, detected.form, rec, false, deferred);
@@ -328,7 +331,10 @@ function tidy(data: JsonObject, rec: Recorder, defaulted: string[], base?: strin
       data[key] = kept;
       if (!deepEqual(kept, v)) wrong(key, v);
       const raw = rawLists.get(key);
-      if (Array.isArray(raw)) raw.forEach((x, i) => x !== null && typeof x !== "string" && lose(`/${key}/${i}`));
+      if (Array.isArray(raw) && base !== undefined) {
+        refuseLosses(wrongItems(raw)); // before a loss is built for any of them (RESULT.audit7 P4)
+        raw.forEach((x, i) => x !== null && typeof x !== "string" && lose(`/${key}/${i}`));
+      }
       continue;
     }
     data[key] = [];
@@ -431,6 +437,24 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
     if (types === undefined) byName.set(a.name, (types = new ValueMap()));
     if (!types.has(a.type)) types.set(a.type, n);
   });
+  // packages/CHOICES.md, "A 3.1 key over a V3 field": a lang or variant_of the asset has already, and that an item
+  // replaces with another value, is reported dropped where the input has it (RESULT.audit7 V4): on the asset, at its
+  // index in the input, or on the earlier item that gave it. The value is kept.
+  const sourceIndex = sourceAssetIndex(data, assets);
+  const from = new Map<JsonObject, { lang?: string; variant_of?: string }>();
+  const set = (asset: JsonObject, n: number, field: "lang" | "variant_of", value: string, rel: string): void => {
+    let given = from.get(asset);
+    if (given === undefined) from.set(asset, (given = {}));
+    if (Object.hasOwn(asset, field) && !deepEqual(asset[field]!, value)) {
+      const at = given[field] ?? `/assets/${sourceIndex(n)}/${field}`;
+      keep(data, at, clone(asset[field]!));
+      rec.specLoss(`${base}${at}`, "dropped", "§13.3");
+      rec.add({ step: "v31-keys", kind: "loss", path: `/data/assets/${n}/${field}`, before: asset[field]!, after: value, specRef: "§13.3",
+        message: `The asset's ${field} was replaced by an asset_info item's. The value it had is kept in extensions.ccedit.` }, { paired: true });
+    }
+    asset[field] = value;
+    given[field] = rel;
+  };
   for (const [i, raw] of listed(info).entries()) {
     if (raw === null) continue;
     const about = withoutNulls(raw);
@@ -450,7 +474,7 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
     if (typeof about.lang === "string") {
       // packages/CHOICES.md, "Step 3, schema": a lang that is no language tag is not moved, and is reported dropped
       // where the input has it (RESULT.audit6 L5).
-      if (isLanguageTag(about.lang)) asset.lang = about.lang;
+      if (isLanguageTag(about.lang)) set(asset, index, "lang", about.lang, `/extensions/asset_info/${i}/lang`);
       else {
         keep(data, `/extensions/asset_info/${i}/lang`, about.lang);
         rec.specLoss(`${base}/extensions/asset_info/${i}/lang`, "dropped", "§13.3");
@@ -458,7 +482,7 @@ function placeAssetInfo(data: JsonObject, info: Json | undefined, rec: Recorder,
           message: `The asset_info lang ${JSON.stringify(about.lang.length > 60 ? `${about.lang.slice(0, 57)}...` : about.lang)} is no language tag and was dropped. It is kept in extensions.ccedit.` });
       }
     }
-    if (typeof about.variant_of === "string") asset.variant_of = about.variant_of;
+    if (typeof about.variant_of === "string") set(asset, index, "variant_of", about.variant_of, `/extensions/asset_info/${i}/variant_of`);
     rec.add({ step: "v31-keys", kind: "mechanical", path: `/data/assets/${index}`, before: about, after: asset, specRef: "§13.3",
       message: "An asset_info item became lang and variant_of on its asset." });
   }
@@ -671,8 +695,10 @@ export function v3AsV4(card: JsonObject, rec: Recorder, base = "/data", extras =
     message: "The card is labelled chara_card_v4, spec_version 4.0." });
   const data = copyData(dictOf(card.data), rec, base);
   if (card.data !== undefined && !isObject(card.data)) {
-    // packages/CHOICES.md, "`data` not an object": read as {}, so the required fields get their defaults.
+    // packages/CHOICES.md, "`data` not an object": read as {}, so the required fields get their defaults; one that is
+    // not null is of the wrong type, reported dropped (§2.3, "Step 3, schema"; RESULT.audit7 V3).
     keep(data, "", clone(card.data));
+    if (card.data !== null) rec.specLoss("/data", "dropped", "§2.3");
     rec.add({ step: "nulls-and-types", kind: "loss", path: "/data", before: card.data, after: {}, specRef: "§13.2, §2.3",
       message: "The card's data wasn't an object and was read as empty. The value is kept in extensions.ccedit." });
   }

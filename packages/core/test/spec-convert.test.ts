@@ -16,9 +16,7 @@ const run = (c: { name: string; input: unknown; expected: unknown }) =>
  * `test.fails` keeps the list strict: an entry that starts to pass fails. (Phase 11 Task 3 fixed the last ones.) */
 const KNOWN_FAILURES = new Set<string>([
   // Phase 15 Task 0 (character-card-specs 0435b11).
-  // Phase 19 Task 0 (70658ea), all [§ phase 19 T2]: toV3 fills missing required fields and follows renamed asset names; toV4 reports a
-  // `data` that is no object and an asset_info value that replaces an asset's lang or variant_of.
-  "appd-v2-asset-names", "appd-v2-asset-names: losses", "appd-v2-missing-fields", "assets-info-replaces: losses", "lorebook-v3-data-wrong-type: losses", "v3-data-wrong-type: losses",
+  // Phase 19 Task 0 (70658ea): Task 2 fixed the six it recorded.
   // Phase 18 Task 0 (cbab27a): Task 2 fixed the five it recorded.
 ]);
 const known = (name: string) => (KNOWN_FAILURES.has(name) ? test.fails : test);

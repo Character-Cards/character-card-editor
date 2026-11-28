@@ -18,6 +18,14 @@ export const MAX_CHANGE_PATH_CHARS = 2 * MAX_LOSS_POINTER_CHARS;
 /** ccedit's refusal past the change counter: it names the repair notes, not losses. */
 export const TOO_MANY_CHANGES = `more than ${MAX_CHANGES} repair notes, or more than ${MAX_CHANGE_PATH_CHARS} characters of their pointers`;
 
+/** Refuses a report that is to get `n` items of its own, each at a different pointer, when `n` alone is more than a
+ * report holds: `specLoss` would throw at the last of them, after the others were built (the reference's
+ * refuseLosses, RESULT.audit7 P4). It throws the budget's error whether or not a record holds a budget: every caller
+ * converts with one. */
+export function refuseLosses(n: number): void {
+  if (n > MAX_LOSSES) throw new ReadError("too-large", TOO_MANY_LOSSES);
+}
+
 export interface AddOptions {
   /** The change records the original of a value already counted as a spec loss (a World Info or Agnai drop, a number
    * that isn't finite): it isn't counted again. Its path is the loss pointer under a fixed prefix, so its memory is

@@ -38,6 +38,14 @@ const ENTRIES = new WeakMap<JsonObject, EntryOrigin>();
 export function noteCard(data: JsonObject, base: string, moved: Map<string, { rel: string; value: Json }> = new Map(), inputAssets?: Json): void {
   CARDS.set(data, { base, moved, inputAssets: inputAssets ?? CARDS.get(data)?.inputAssets });
 }
+/** Each asset's index in the source, which counts the null items dropped before the steps read them, when the two
+ * lists line up (the reference's `aligned`); otherwise its index in `assets`. */
+export function sourceAssetIndex(data: JsonObject, assets: readonly Json[]): (j: number) => number {
+  const input = CARDS.get(data)?.inputAssets;
+  const index = Array.isArray(input) ? input.flatMap((x, n) => (x === null ? [] : [n])) : [];
+  const aligned = Array.isArray(input) && index.length === assets.length;
+  return (j) => (aligned ? index[j]! : j);
+}
 export function noteBook(book: JsonObject, origin: BookOrigin): void {
   BOOKS.set(book, origin);
 }
@@ -181,11 +189,9 @@ function cardPass(data: JsonObject, rec: Recorder, extras: boolean): void {
     const kept: Json[] = [];
     // Each asset's index in the source, which counts the null items dropped before this pass, when the two lists line
     // up (the reference's `aligned`); otherwise its index here.
-    const input = origin.inputAssets;
-    const index = Array.isArray(input) ? input.flatMap((x, n) => (x === null ? [] : [n])) : [];
-    const aligned = Array.isArray(input) && index.length === assets.length;
+    const sourceIndex = sourceAssetIndex(data, assets);
     assets.forEach((a, j) => {
-      const i = aligned ? index[j]! : j;
+      const i = sourceIndex(j);
       // An item that is no object is of the wrong type, dropped as toV4 drops it (CHOICES.md, "Step 3, schema").
       if (isObject(a) && v4Valid("#/$defs/Asset", a)) {
         kept.push(a);

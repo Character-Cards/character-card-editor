@@ -1,7 +1,7 @@
 // Appendix D's V3 schema pass (packages/CHOICES.md, "Appendix D, schema", character-card-specs cbab27a): ccedit's
 // appendixD, the reference's toV3, holds the V3 card it makes from a V1 or V2 card to V3's schema field by field. Each
 // expected value is written out and is also the vendored reference's result on the same input.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -10,6 +10,7 @@ import { SCHEMAS } from "./helpers/spec-fixtures.ts";
 import { toV3, toV4 } from "./helpers/reference.ts";
 import { withoutOwn } from "./helpers/without-own.ts";
 import { cardGenerator } from "./helpers/gen-cards.ts";
+import { MAX_LOSSES, Recorder, TOO_MANY_LOSSES } from "../src/recorder.ts";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const load = (p: string) => JSON.parse(readFileSync(join(SCHEMAS, p), "utf8"));
@@ -200,23 +201,9 @@ describe("toV4: the lorebook and the report's pointers (CHOICES \"Step 3, schema
 describe("generated V1 and V2 cards", { timeout: 60_000 }, () => {
   const next = cardGenerator(18_2);
   const cards = Array.from({ length: 6000 }, next);
-  // [§ phase 19 T2] toV3 fills missing required `data` fields (unreported) and follows renamed asset names; ccedit does not yet.
-  // A card with a missing required field, or that has assets or an asset_info, is known; every other card is strict.
-  const REQUIRED = ["name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes", "system_prompt",
-    "post_history_instructions", "alternate_greetings", "tags", "creator", "character_version", "extensions"];
-  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-  const knownT2 = (card: unknown): boolean => {
-    if (!isObj(card)) return false;
-    const data = card.spec === undefined ? card : card.data;
-    if (!isObj(data)) return true;
-    if (REQUIRED.some((k) => data[k] === undefined || data[k] === null)) return true;
-    return Object.hasOwn(data, "assets") || (isObj(data.extensions) && Object.hasOwn(data.extensions, "asset_info"));
-  };
-  const strict = cards.filter((c) => !knownT2(c));
-  test("the generated cards keep strict cases", () => expect(strict.length).toBeGreaterThan(50));
-  test("appendixD equals toV3, card and losses (cards without a T2 cause)", () => {
+  test("appendixD equals toV3, card and losses", () => {
     const bad: string[] = [];
-    for (const card of strict) {
+    for (const card of cards) {
       const ours = appendixD(structuredClone(card));
       const ref = toV3(structuredClone(card));
       const a = canon([withoutOwn(ours.doc), ours.report.specLosses]);
@@ -227,8 +214,8 @@ ref   ${b}`);
     }
     expect(bad).toStrictEqual([]);
   });
-  test("the V3 card is valid whenever the reference's is (cards without a T2 cause)", () => {
-    for (const card of strict) {
+  test("the V3 card is valid whenever the reference's is", () => {
+    for (const card of cards) {
       const ref = toV3(structuredClone(card));
       if (!v30(ref.card)) continue;
       const { doc } = appendixD(structuredClone(card));
@@ -252,5 +239,108 @@ ref   ${b}`);
       const errors = validate(doc, "card").filter((d) => d.rule === "schema" && d.severity === "error");
       expect(errors.map((d) => d.path), JSON.stringify(card)).toStrictEqual([]);
     }
+  });
+});
+
+// Phase 19 Task 2 (character-card-specs 70658ea, RESULT.audit7 V2): toV3 gives each required field of data that is
+// missing its default, unreported, in the order toV4 adds them.
+describe("missing required fields (CHOICES \"Appendix D, schema\")", () => {
+  const REQUIRED = ["name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes",
+    "system_prompt", "post_history_instructions", "creator", "character_version", "alternate_greetings", "tags",
+    "extensions", "group_only_greetings"];
+  test("the fixture convert/appd-v2-missing-fields", () => {
+    const dir = join(SCHEMAS, "..", "fixtures", "spec", "convert", "appd-v2-missing-fields");
+    const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"));
+    const ours = same(read("input.json"), read("losses.json"));
+    expect(withoutOwn(ours.doc)).toStrictEqual(read("expected.json"));
+  });
+  test("a V2 card without one required field, or with it null, gives a valid V3 card and no loss", () => {
+    for (const k of REQUIRED) {
+      for (const how of ["missing", "null"]) {
+        const card = v2({});
+        if (how === "missing") delete dataOf(card)[k];
+        else dataOf(card)[k] = null;
+        const ours = same(card, []);
+        expect(v30(ours.doc), `${k} ${how}`).toBe(true);
+      }
+    }
+  });
+  test("an empty data, and V1 cards, are filled alike; a V2 card in toV4's key order", () => {
+    for (const input of [{ spec: "chara_card_v2", spec_version: "2.0", data: {} }, { spec: "chara_card_v2", data: { name: "a", tags: null } },
+      { name: "a" }, { name: "a", data: {} }] as JsonObject[]) {
+      const ref = toV3(structuredClone(input));
+      const ours = appendixD(structuredClone(input));
+      expect(ours.report.specLosses).toStrictEqual(ref.losses);
+      expect(withoutOwn(ours.doc)).toStrictEqual(ref.card);
+      // The V2 step adds them in toV4's order (a V1 card's fields come in Appendix D's V1 order, as before).
+      if (input.spec !== undefined) expect(JSON.stringify(withoutOwn(ours.doc))).toBe(JSON.stringify(ref.card));
+      expect(Object.keys(dataOf(ours.doc)).sort()).toStrictEqual([...REQUIRED].sort());
+    }
+  });
+});
+
+// Phase 19 Task 2 (RESULT.audit7 P4; CHOICES "Loss reports"): a card whose tags, a greeting list or an entry's keys
+// alone holds more items of the wrong type than a loss report holds is refused with the budget's error, before any
+// loss is built.
+describe("the early string-list budget", { timeout: 120_000 }, () => {
+  const bad = new Array(MAX_LOSSES + 1).fill(0);
+  const v3 = (data: JsonObject): JsonObject => ({ spec: "chara_card_v3", spec_version: "3.0", data: { name: "a", ...data } });
+  const refused = (run: () => unknown): void => {
+    const t = performance.now();
+    expect(run).toThrow(TOO_MANY_LOSSES);
+    expect(performance.now() - t).toBeLessThan(1000);
+  };
+  test("toV3 and the lift refuse each list without building a loss, as the reference refuses it", () => {
+    const spy = vi.spyOn(Recorder.prototype, "specLoss");
+    try {
+      for (const k of ["tags", "alternate_greetings", "group_only_greetings"]) {
+        const three = v3({ [k]: bad });
+        const two = { ...three, spec: "chara_card_v2", spec_version: "2.0" };
+        const one = { name: "a", data: { name: "a", [k]: bad } };
+        for (const input of [three, two, one]) {
+          expect(toV4(input).error, k).toBe(TOO_MANY_LOSSES);
+          refused(() => liftJson(input, { extras: false }));
+          refused(() => liftJson(input));
+        }
+        for (const input of [two, one]) {
+          expect(toV3(input).error, k).toBe(TOO_MANY_LOSSES);
+          refused(() => appendixD(input));
+        }
+      }
+      const keys = v3({ character_book: { entries: [{ keys: bad, content: "" }] } });
+      const keys2 = { ...keys, spec: "chara_card_v2", spec_version: "2.0" };
+      const file = { spec: "lorebook_v3", data: { entries: [{ keys: bad, content: "" }] } };
+      for (const input of [keys, keys2, file]) {
+        expect(toV4(input).error).toBe(TOO_MANY_LOSSES);
+        refused(() => liftJson(input, { extras: false }));
+        refused(() => liftJson(input));
+      }
+      refused(() => appendixD(keys2));
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  test("an entry's keys are counted as each converter reads them", () => {
+    const two = (entry: JsonObject): JsonObject => ({ spec: "chara_card_v2", spec_version: "2.0", data: { name: "a", character_book: { entries: [null, 5, { keys: ["a"] }, entry] } } });
+    // The V3 schema pass drops an entry whose extensions is no object before reading its keys, and reads
+    // secondary_keys item by item; toV4 reads the keys of every entry, and no second keys item by item.
+    const dropped = two({ keys: bad, extensions: 5 });
+    expect(appendixD(dropped).report.specLosses).toStrictEqual(toV3(dropped).losses);
+    expect(toV4(dropped).error).toBe(TOO_MANY_LOSSES);
+    refused(() => liftJson(dropped, { extras: false }));
+    const second = two({ secondary_keys: bad });
+    expect(toV3(second).error).toBe(TOO_MANY_LOSSES);
+    refused(() => appendixD(second));
+    expect(toV4(second).error).toBeUndefined();
+    expect(liftJson(second, { extras: false }).report.specLosses).toStrictEqual(toV4(second).losses);
+  });
+  test("null and string items are not counted; a list at the limit is still read as before", () => {
+    for (const fill of [null, ""]) {
+      const input = v3({ tags: new Array(MAX_LOSSES + 1).fill(fill) });
+      expect(liftJson(input, { extras: false }).report.specLosses).toStrictEqual(toV4(input).losses);
+    }
+    // 1,000,000 losses fit by number; their pointers hold more than 16,000,000 characters, so the report refuses.
+    expect(() => liftJson(v3({ tags: new Array(MAX_LOSSES).fill(0) }), { extras: false })).toThrow(TOO_MANY_LOSSES);
   });
 });

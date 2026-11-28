@@ -253,13 +253,4 @@ export const KNOWN: Known[] = [
   // Phase 16 Task 0: recorded at character-card-specs 6db1481 (fourth audit, third-audit lows); Tasks 1 to 4 fix them.
   // Phase 18 Task 0: recorded at character-card-specs cbab27a (sixth audit); Tasks 1 to 5 fix them (Task 3 fixed its four).
   // Phase 19 Task 0: recorded at character-card-specs 70658ea (seventh audit); Tasks 1 to 5 fix them.
-  { input: "fixtures/spec/convert/assets-info-replaces/input.json", aspect: "losses", row: "Conversion",
-    reason: "[§ phase 19 T2] the reference's toV4 reports an `asset_info` value that replaces an asset's own `lang` or `variant_of` as dropped (§13.3); ccedit reports nothing",
-    pointer: "/0" },
-  { input: "fixtures/spec/convert/lorebook-v3-data-wrong-type/input.json", aspect: "losses", row: "Conversion",
-    reason: "[§ phase 19 T2] the reference's toV4 reports a `lorebook_v3` `data` that is no object at /data, dropped (§2.3); ccedit reports nothing",
-    pointer: "/0" },
-  { input: "fixtures/spec/convert/v3-data-wrong-type/input.json", aspect: "losses", row: "Conversion",
-    reason: "[§ phase 19 T2] the reference's toV4 reports a V3 `data` that is no object at /data, dropped (§2.3); ccedit reports it at /note",
-    pointer: "/0/pointer" },
 ];

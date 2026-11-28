@@ -78,7 +78,7 @@ describe("CHOICES rows: losses (phase 11 Task 3)", () => {
     same(v2({}, { name: "other" }), [loss("/name", "§13.2 step 1")]);
   });
   test("V2: Appendix D alone copies a V2 card's other top-level keys, unreported (as toV3 does)", () => {
-    // Every required `data` field is present, so the test does not depend on toV3 filling them (a phase 19 T2 difference).
+    // Every required `data` field is present, so the test does not depend on toV3 filling them (written before phase 19 Task 2 made toV3 fill them).
     const full: JsonObject = { name: "n", description: "", personality: "", scenario: "", first_mes: "", mes_example: "", creator_notes: "", system_prompt: "",
     post_history_instructions: "", alternate_greetings: [], tags: [], creator: "", character_version: "", extensions: {} };
     for (const input of [v2(full, { kind: "x", name: "n" }), v2(full, { name: "other", extra: { a: 1 } })]) {
