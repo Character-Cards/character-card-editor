@@ -150,7 +150,7 @@ export function readAgnai(input) {
         // Values are copied a level or more below where they were, so the output can be too deep (Convention 9).
         if (tooDeep(card))
             return tooDeepRefusal(input);
-        return { card: card, losses: losses.sorted(), ...warningsOf(parsed) };
+        return { card, losses: losses.sorted(), ...warningsOf(parsed) };
     }
     catch (e) {
         // A loss report past its budget refuses the input with its own error (RESULT.audit6 H1).

@@ -1,6 +1,6 @@
 # Source
 
-`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `70658ea` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
+`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `6fe9bcc` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
 
 ## Files
 
@@ -10,7 +10,7 @@
 | `core/dist/base64.d.ts` | `1d5015dea1a7dbec2b97b79284e3d2a3fe212ce4a1016d1b101c1620de964d8e` |
 | `core/dist/base64.js` | `54b8c64d005051d0248a451fea5a45091e5896a191df53be6740c80ca934ff15` |
 | `core/dist/charx.d.ts` | `1a842e274bef750e9aa3d98d0b91fc88d0aa81861f14f0f4539fb3c1b77b6112` |
-| `core/dist/charx.js` | `3d7b51c6a46bb103b049070b987b74581e29876c82e76c33fe6a8733c538702e` |
+| `core/dist/charx.js` | `e8e9b7757c5bc6edacd0d0bd6b7af157ec4567572e0e588b6594b148e4367d50` |
 | `core/dist/decorators.d.ts` | `afd9db3c1001985623f9efd7df48038f7179b5df7a5187a680c6ff6611412fb3` |
 | `core/dist/decorators.js` | `28b1d5da13529adb2442cbc562cb94b1b7a84b5bcad9d89fd13b68134e146ca2` |
 | `core/dist/detect.d.ts` | `206d03f241df6daf512ab68ba97f38013372eaeb81e5a4c26762c885ab1d5f5b` |
@@ -41,21 +41,21 @@
 | `core/dist/v3.d.ts` | `15f31d53f8bce93e8972edf31e44fa317832b4e8e88878ec60d57fe3cb25bd20` |
 | `core/dist/v3.js` | `61f9b1884215786d1926959ab33d4378fa8f6743900d976b865ab82b88725bb7` |
 | `core/dist/v4.d.ts` | `d305d7bb19eacacbef6b22987507a532f89cffbb713fc18d44c2fa5645f9d4aa` |
-| `core/dist/v4.js` | `d054311dfe2377e9c24cd3f8be3eb7731565d8b5662ed9e3fa06b5440ce72542` |
+| `core/dist/v4.js` | `52ec986ca7e1786a30110a8382ea91717080461c7ea71621fddd9d79719b223f` |
 | `core/dist/validate.d.ts` | `1cb2f4e4e64adecca07446d80b06967116ed7032123b56c51c36f101b73f5887` |
-| `core/dist/validate.js` | `b3ec696f5808fbb571391de8c2af2e10b961ae3ed6e0af37eaeee9c7d6c408c5` |
+| `core/dist/validate.js` | `cbeca031fad36e71371f38b0facbd0af6bbda4383222a223b609a3aeb4ceae77` |
 | `core/dist/write.d.ts` | `e08ccbf36df5a565b75500fa23f3be977c596381ed180851a390054e4e1e06aa` |
-| `core/dist/write.js` | `9bd890615b40734a7bc81a714d8ba316d20e5b57eddbc7c20c900602f1609651` |
-| `core/package.json` | `57a806739919082aae6a6ed99b9da9cd5db1fb08c453d5192f5914351b724e0a` |
+| `core/dist/write.js` | `a4027a5876ab7236d4fb748b94f90950ed34cd1df7e6be7a33de82f11f5d192a` |
+| `core/package.json` | `f5f6084a2037fdf6db24847613d17396e4c20e9c9a66ee890701bc0c9dedc31a` |
 | `app-readers/LICENSE` | `3e410525d8fd18ddc3bfaa0c8f7cc5bc3ac63edb8a4c5edc7aa0857063991344` |
 | `app-readers/dist/agnai.d.ts` | `6394b734b9bbe4abdb68ee7b4785bffef7e8434cece3bffdb8710d6030034776` |
-| `app-readers/dist/agnai.js` | `1302abdd95a5fc366c2db555ec58231d9726094fe1946fba078ee81c369e536e` |
+| `app-readers/dist/agnai.js` | `7197289bd6c8ed4e1d72a87eb2763d00b2731718eb965fba6270eee4c06605e7` |
 | `app-readers/dist/base64.d.ts` | `fd7a7eaa3f394cdadd9639e80d2c07b534fdfe114d2969f21e566d5681a3d8a8` |
 | `app-readers/dist/base64.js` | `fa776abd340a63b7b583e9cd8e96e1dda5f409897989c785103d8f68852ce307` |
 | `app-readers/dist/byaf.d.ts` | `f34e1cc80d9e7ce4755f03197f0109d5205e53ffc733a67a0d787f139d9c79a7` |
 | `app-readers/dist/byaf.js` | `3abf1866ca5ebb85ef6103cc90b2f1f3f2afa3d7cbcb7a48affbcc3b95d7c993` |
 | `app-readers/dist/charx.d.ts` | `166be567744341fd3f39e589bbd816a07a83d22ed7427374016ecec9ca6b904c` |
-| `app-readers/dist/charx.js` | `06bf4f5db032d0e96ccd3ad98c969df553a661a643c4d70fd0b36aaaee9a6bf4` |
+| `app-readers/dist/charx.js` | `d75500e5c9e09ca04a8f6c45babbc029f4b268381884e7eba3cc2b70b85da04d` |
 | `app-readers/dist/detect.d.ts` | `81fcefc6ec2e230996edf26a56ad2983c4f1827c9a9d1dec8ebde044fb8c2833` |
 | `app-readers/dist/detect.js` | `0b1b6d88149904738ad583a4ac5bd080dc34b54c81c225301309dcf344e9fa00` |
 | `app-readers/dist/index.d.ts` | `3e7a3038cf510bde9e6cbbb6c0731dacf8f95b6689195474fc9edb97c6195eda` |
@@ -72,12 +72,12 @@
 | `app-readers/dist/shared.js` | `b5d2e2c241312980d7157fefec93eba5947d98cba5d8db6fa9bf26eff0f54ca3` |
 | `app-readers/dist/worldinfo.d.ts` | `2bb5ca1c8bde45e829726ffec60a7240df42eef18140822f0357dad0b09fbc3a` |
 | `app-readers/dist/worldinfo.js` | `a15622e1ff8fb44fc0b38dd922c8ffc689c4422903996b439099c2f7c4bf8b4b` |
-| `app-readers/package.json` | `f7fe42cf7a7a0aaf549bf8d00c213c0f193130c0d771ce5032d1f8785903fb19` |
+| `app-readers/package.json` | `53fdea3a7178f7f36b98ba29ca1f2e6cf37c834c4b6295f69dc9394de4cb8bb0` |
 | `v3-export/LICENSE` | `3e410525d8fd18ddc3bfaa0c8f7cc5bc3ac63edb8a4c5edc7aa0857063991344` |
 | `v3-export/dist/base64.d.ts` | `fd7a7eaa3f394cdadd9639e80d2c07b534fdfe114d2969f21e566d5681a3d8a8` |
 | `v3-export/dist/base64.js` | `fa776abd340a63b7b583e9cd8e96e1dda5f409897989c785103d8f68852ce307` |
 | `v3-export/dist/charx.d.ts` | `6ddbfa3c3c58bdff759cceda8634a90ffacfb903b34f51c088799e7e5a03f80a` |
-| `v3-export/dist/charx.js` | `fdee552407f5ed32f14f4cf63b009b8f982ae964c9d2133f52c909643d55b410` |
+| `v3-export/dist/charx.js` | `635dd2aca3f0620d3228f5e9c3d577f29839d2e2fe3a3c1c3756e898c62cfd84` |
 | `v3-export/dist/export.d.ts` | `b3473ec25d954df0702b4337dac66783d4acc5aca277dd35ea1c0d699d778a26` |
 | `v3-export/dist/export.js` | `caa86c34f804fec21de5539c8bb3585798385f48e3d0c7334aba811c85b213b0` |
 | `v3-export/dist/files.d.ts` | `18b8349e6f68392112459d8aa70a57e20a45bddcfd8fb30da7c0ec704e73fc9d` |
@@ -91,7 +91,7 @@
 | `v3-export/dist/names.d.ts` | `c03ab064fc4b7714e292293b66569116fe8b12189839d2e4a7073a929d51bd0d` |
 | `v3-export/dist/names.js` | `6fce5fa7ae81aafa4a610ea6edf8070ee95443fc80cbfe8cd85c26b0ee711481` |
 | `v3-export/dist/paths.d.ts` | `fafc9e17ebd21e4fe9171f3012fdfe024e1041bb0e99d9ef2f6918aa7d9918aa` |
-| `v3-export/dist/paths.js` | `295678524d12f65e7846ebb158e16da05e4806e6aec8fd94a17cd65a46484831` |
+| `v3-export/dist/paths.js` | `9ac6bbe76da2474786a2a1ac5078233a77028d151d5497c1cb1f1071a62a8fef` |
 | `v3-export/dist/png.d.ts` | `4609c8260c5bebb9fa479cb1a2eaf46b63cbc0086e61b2ca093808846aa17df1` |
 | `v3-export/dist/png.js` | `de99123cecf427858e44151cbdbbdacc87660a41871a8b947a49abb4a2158778` |
-| `v3-export/package.json` | `f51afe10a69b1ee4bf396b556ae8776ac6fe8fc5b581426c061200cc80e369ca` |
+| `v3-export/package.json` | `7180e322e1e18e4846068f0f6589f4411364ecd09202305037eddef38cf3837d` |

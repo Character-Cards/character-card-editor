@@ -41,25 +41,42 @@ const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 25
 const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const CODE_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 const FAST_BITS = 9;
-/** The tables of a code of up to `symbols` symbols, for `huffman` to fill, any number of times. */
+/** The tables of a code of up to `symbols` symbols, for `add` and `huffman` to fill, any number of times. */
 const tables = (symbols) => ({
     count: new Uint16Array(16), offs: new Uint16Array(16), symbol: new Uint16Array(symbols),
     fast: new Int32Array(1 << FAST_BITS), bits: 0,
+    coded: new Uint16Array(symbols), next: 0, same: true, built: -1,
 });
 class InflateError extends Error {
 }
+/** Gives `symbol` a code of `length` bits (1 to 15) in the code `h` is to hold next. The symbols come in rising
+ * order, after `h.next = 0; h.same = true`, and `huffman` then builds the code. A symbol without a code isn't given. */
+function add(h, symbol, length) {
+    const entry = (symbol << 4) | length;
+    if (h.coded[h.next] !== entry) {
+        h.coded[h.next] = entry;
+        h.same = false;
+    }
+    h.next++;
+}
 /**
- * Builds a code in `h` from the code lengths `lengths[from..to)`. `incomplete` is "single" (only one code of one bit
- * may be incomplete) or "refuse". The tables are the caller's, filled again for each block, and the lookup table is
- * filled only as far as the longest code needs: a stream of empty dynamic blocks, 90 bits each, otherwise cost four
- * new arrays and 512 entries for each of a block's three codes (RESULT.audit6 M2).
+ * Builds in `h` the code of the symbols given to `add`. `incomplete` is "single" (only one code of one bit may be
+ * incomplete) or "refuse". The tables are the caller's, filled again for each block, and the lookup table is filled
+ * only as far as the longest code needs: a stream of empty dynamic blocks, 90 bits each, otherwise cost four new
+ * arrays and 512 entries for each of a block's three codes (RESULT.audit6 M2). Two more things keep a block's cost to
+ * the codes it has. The tables are built from the symbols that have a code, with no pass over those that have none.
+ * And when the symbols and lengths are the ones the tables were last built from, nothing is built: the code is the
+ * same one, and it was not refused then. `built` is -1 while a code is being built, so a refused code is never
+ * taken for a built one.
  */
-function huffman(h, lengths, from, to, incomplete) {
-    const { count, offs, symbol, fast } = h;
+function huffman(h, incomplete) {
+    const { count, offs, symbol, fast, coded } = h, n = h.next;
+    if (h.same && n === h.built)
+        return h;
+    h.built = -1;
     count.fill(0);
-    for (let i = from; i < to; i++)
-        count[lengths[i]]++;
-    count[0] = 0;
+    for (let i = 0; i < n; i++)
+        count[coded[i] & 15]++;
     let left = 1, max = 0;
     for (let len = 1; len <= 15; len++) {
         left = left * 2 - count[len];
@@ -75,9 +92,8 @@ function huffman(h, lengths, from, to, incomplete) {
     offs[1] = 0;
     for (let len = 1; len < 15; len++)
         offs[len + 1] = offs[len] + count[len];
-    for (let i = from; i < to; i++)
-        if (lengths[i] !== 0)
-            symbol[offs[lengths[i]]++] = i - from;
+    for (let i = 0; i < n; i++)
+        symbol[offs[coded[i] & 15]++] = coded[i] >> 4;
     // No code is longer than `max`, so a table indexed by `bits` bits tells as much as one indexed by FAST_BITS.
     const bits = Math.min(max, FAST_BITS);
     fast.fill(-1, 0, 1 << bits);
@@ -93,18 +109,18 @@ function huffman(h, lengths, from, to, incomplete) {
         code <<= 1;
     }
     h.bits = bits;
+    h.built = n;
     return h;
 }
 let fixedCodes;
 function fixed() {
     if (fixedCodes === undefined) {
-        const lit = new Uint8Array(288);
-        lit.fill(8, 0, 144);
-        lit.fill(9, 144, 256);
-        lit.fill(7, 256, 280);
-        lit.fill(8, 280, 288);
-        const dist = new Uint8Array(32).fill(5);
-        fixedCodes = [huffman(tables(288), lit, 0, 288, "single"), huffman(tables(32), dist, 0, 32, "single")];
+        const lit = tables(288), dist = tables(32);
+        for (let i = 0; i < 288; i++)
+            add(lit, i, i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
+        for (let i = 0; i < 32; i++)
+            add(dist, i, 5);
+        fixedCodes = [huffman(lit, "single"), huffman(dist, "single")];
     }
     return fixedCodes;
 }
@@ -158,8 +174,8 @@ function inflateAtMost(data, size) {
         }
         throw new InflateError("invalid code");
     };
-    // A dynamic block's three codes and its code lengths, made at the first such block and used again by every later
-    // one of this call (RESULT.audit6 M2).
+    // A dynamic block's three codes and the lengths of its code-length code, made at the first such block and used
+    // again by every later one of this call (RESULT.audit6 M2).
     let dyn;
     for (let last = 0; !last;) {
         last = bits(1);
@@ -193,25 +209,36 @@ function inflateAtMost(data, size) {
             const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
             if (hlit > 286 || hdist > 30)
                 throw new InflateError("too many length or distance symbols");
-            dyn ??= {
-                cl: new Uint8Array(19), lengths: new Uint8Array(286 + 30), clCode: tables(19), lit: tables(286), dist: tables(30),
-            };
-            const { cl, lengths } = dyn;
-            cl.fill(0); // `lengths` needs none: the loop below writes each of its hlit + hdist, and none past them is read
+            dyn ??= { cl: new Uint8Array(19), clCode: tables(19), lit: tables(286), dist: tables(30) };
+            const { cl } = dyn;
+            cl.fill(0);
             for (let i = 0; i < hclen; i++)
                 cl[CODE_ORDER[i]] = bits(3);
-            const clCode = huffman(dyn.clCode, cl, 0, 19, "refuse");
+            const clCode = dyn.clCode;
+            clCode.next = 0;
+            clCode.same = true;
+            for (let i = 0; i < 19; i++)
+                if (cl[i] !== 0)
+                    add(clCode, i, cl[i]);
+            huffman(clCode, "refuse");
+            // The hlit + hdist code lengths, kept only as the symbols that have a code (`add`): a run of zeros costs
+            // nothing but its count. `prev` is the length before `i`, for a repeat, and `end` whether 256 has a code.
+            lit = dyn.lit;
+            dist = dyn.dist;
+            lit.next = 0;
+            lit.same = true;
+            dist.next = 0;
+            dist.same = true;
+            let prev = 0, end = false;
             for (let i = 0; i < hlit + hdist;) {
                 const sym = decode(clCode);
-                if (sym < 16) {
-                    lengths[i++] = sym;
-                    continue;
-                }
-                let len = 0, rep;
-                if (sym === 16) {
+                let len = 0, rep = 1;
+                if (sym < 16)
+                    len = sym;
+                else if (sym === 16) {
                     if (i === 0)
                         throw new InflateError("invalid bit length repeat");
-                    len = lengths[i - 1];
+                    len = prev;
                     rep = 3 + bits(2);
                 }
                 else if (sym === 17)
@@ -220,13 +247,23 @@ function inflateAtMost(data, size) {
                     rep = 11 + bits(7);
                 if (i + rep > hlit + hdist)
                     throw new InflateError("invalid bit length repeat");
-                lengths.fill(len, i, i + rep);
+                if (len !== 0) {
+                    for (let j = i; j < i + rep; j++) {
+                        if (j < hlit)
+                            add(lit, j, len);
+                        else
+                            add(dist, j - hlit, len);
+                    }
+                    if (i <= 256 && 256 < i + rep)
+                        end = true;
+                }
+                prev = len;
                 i += rep;
             }
-            if (lengths[256] === 0)
+            if (!end)
                 throw new InflateError("invalid code -- missing end-of-block");
-            lit = huffman(dyn.lit, lengths, 0, hlit, "single");
-            dist = huffman(dyn.dist, lengths, hlit, hlit + hdist, "single");
+            huffman(lit, "single");
+            huffman(dist, "single");
         }
         else
             throw new InflateError("invalid block type");
@@ -268,6 +305,7 @@ export function checkedMax(max) {
 export function checkedLimit(name, value, fallback) {
     if (value === undefined)
         return fallback;
+    // oxlint-disable-next-line typescript/no-base-to-string -- the caller's own option, shown as String() shows it
     if (typeof value !== "number" || !(value >= 0))
         throw new TypeError(`${name} must be a number from 0 up, not ${String(value)}`);
     return value;

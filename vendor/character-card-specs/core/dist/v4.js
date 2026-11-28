@@ -446,9 +446,7 @@ function depthPromptOf(s, v) {
         dp.prompt = "";
     return dp;
 }
-const RISU_TYPES = new Set(["x-risu-asset", "inline"]);
 const RISU_KEY = Symbol("x-risu-asset or inline");
-const sameType = (a, b) => a === b || (typeof a === "string" && typeof b === "string" && RISU_TYPES.has(a) && RISU_TYPES.has(b));
 /** A map keyed on one value of any type: a string through a `NameMap`, any other value as a `Map` compares it. */
 class AnyMap {
     strings = new NameMap();
@@ -464,7 +462,7 @@ class AnyMap {
 /** The first asset of each `name` and `type`, with its index in the input: the one an `asset_info` item describes. */
 class FirstAssets {
     types = new AnyMap();
-    // Compared, not looked up in `RISU_TYPES`: a lookup of a long string costs as a `Map` key does (src/names.ts).
+    // Compared, not looked up in a `Set` of the two: a lookup of a long string costs as a `Map` key does (src/names.ts).
     static key(type) { return type === "x-risu-asset" || type === "inline" ? RISU_KEY : type; }
     add(name, type, value) {
         const t = FirstAssets.key(type);
@@ -490,7 +488,7 @@ function moveAssetInfo(s, info) {
         return;
     }
     const assets = Array.isArray(s.data.assets) ? s.data.assets : [];
-    // The first asset of each name and type, found once: `===` on the name, `sameType` on the type (x-risu-asset and
+    // The first asset of each name and type, found once: `===` on the name, `FirstAssets.key` on the type (x-risu-asset and
     // inline are one), so each item costs a lookup, not a scan of the assets (RESULT.audit5 F4). A Map's keys compare
     // as `===` does for every value a name or type can hold here (no NaN reaches this step); a name or a type that is
     // a string is looked up through a `NameMap`, since V8 hashes a long string by its length (src/names.ts): 4,000
@@ -614,10 +612,6 @@ function dropRefused(data, at, def, losses, inputAssets) {
     const report = (p) => losses.add(p, "dropped", "§2.3");
     // A lorebook of the wrong type, and a lorebook's `entries` or `extensions` of the wrong type, are read as absent:
     // the book is dropped, and the required two get their defaults (RESULT.audit5 L9).
-    if (hasKey(data, "character_book") && !isObject(data.character_book)) {
-        delete data.character_book;
-        report([...at, "character_book"]);
-    }
     if (def === "Lorebook") {
         if (!Array.isArray(data.entries)) {
             data.entries = [];
@@ -627,6 +621,15 @@ function dropRefused(data, at, def, losses, inputAssets) {
             data.extensions = {};
             report([...at, "extensions"]);
         }
+        dropRefusedFields(data, def, at, report, ["entries"]);
+        // V4 gives a lorebook no `assets` and no `character_book`: a key of that name is the book's own, and it stays as
+        // it is. Read as a card's, it was dropped or filled, and what was filled was reported `dropped` at a pointer the
+        // input doesn't have (`/data/character_book/entries` for a `lorebook_v3` file with `character_book: {}`).
+        return;
+    }
+    if (hasKey(data, "character_book") && !isObject(data.character_book)) {
+        delete data.character_book;
+        report([...at, "character_book"]);
     }
     dropRefusedFields(data, def, at, report, ["assets", "character_book", "entries"]);
     // An `assets` that isn't a list, and an item of it that isn't an object, are of the wrong type (RESULT.kimi C3).

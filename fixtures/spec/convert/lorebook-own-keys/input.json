@@ -1,0 +1,22 @@
+{
+  "spec": "lorebook_v3",
+  "data": {
+    "name": "Harbour notes",
+    "extensions": {},
+    "entries": [
+      {
+        "keys": [
+          "dock"
+        ],
+        "content": "The dock floods at high tide.",
+        "id": 1,
+        "use_regex": false,
+        "enabled": true,
+        "insertion_order": 0,
+        "extensions": {}
+      }
+    ],
+    "character_book": {},
+    "assets": "cover.png"
+  }
+}

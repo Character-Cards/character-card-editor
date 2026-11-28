@@ -5,6 +5,7 @@
 import { CardError } from "character-card-specs";
 import { NameMap } from "./names.js";
 import { crc32 } from "./png.js";
+// oxlint-disable-next-line no-unused-vars -- EOCD64 and LOCATOR64 are the reader's: the line is the core's (test/drift.test.ts)
 const EOCD = 0x06054b50, EOCD64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
 const MAX32 = 0xffffffff;
 const put16 = (b, i, v) => { b[i] = v & 0xff; b[i + 1] = (v >>> 8) & 0xff; };

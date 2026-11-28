@@ -13,6 +13,7 @@ export function strict(_key, value) {
     // A boxed number (`new Number(NaN)`) is unboxed by JSON.stringify after the replacer sees it, so it counts too, and
     // so does a boxed BigInt (`Object(1n)`). They are told by their internal slot, as JSON.stringify tells them, so one
     // from another realm (an iframe, a vm context) is not missed (RESULT.audit3 B18).
+    // oxlint-disable typescript/unbound-method -- `boxed` calls the method on the value, with `.call`
     if (typeof value === "number" || boxed(value, Number.prototype.valueOf)) {
         if (!Number.isFinite(Number(value)))
             throw new CardError(NON_FINITE);
@@ -20,6 +21,7 @@ export function strict(_key, value) {
     else if (typeof value === "bigint" || boxed(value, BigInt.prototype.valueOf)) {
         throw new CardError("cannot write a BigInt");
     }
+    // oxlint-enable typescript/unbound-method
     return value;
 }
 /** Whether a value is an object with the internal slot that this `valueOf` reads (it throws for any other value). */

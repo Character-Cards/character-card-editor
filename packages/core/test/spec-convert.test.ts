@@ -26,13 +26,28 @@ describe("spec conversion fixtures (fixtures/spec/convert)", () => {
     const names = new Set(cases.flatMap((c) => [c.name, `${c.name}: losses`]));
     expect([...KNOWN_FAILURES].filter((n) => !names.has(n))).toStrictEqual([]);
   });
-  test("every case directory is covered", () => expect(cases).toHaveLength(65));
+  test("every case directory is covered", () => expect(cases).toHaveLength(67));
   for (const c of cases) {
     known(c.name)(c.name, () => {
       expect(withoutOwn(run(c).doc)).toStrictEqual(c.expected);
     });
     known(`${c.name}: losses`)(`${c.name}: losses`, () => {
       expect(run(c).report.specLosses).toStrictEqual(c.losses);
+    });
+  }
+});
+
+// Phase 20 (character-card-specs 6fe9bcc, CHOICES "A lorebook's own keys"): a lorebook's `assets` and
+// `character_book` are the book's own keys, kept as they are with nothing reported, extras on too (extras on applies
+// repairs first; it never reads them as a card's).
+describe("a lorebook's own keys, extras on", () => {
+  for (const name of ["lorebook-own-keys", "lorebook-own-keys-in-card"]) {
+    const c = cases.find((x) => x.name === name);
+    test(name, () => {
+      if (!c) throw new Error(`no case ${name}`);
+      const r = liftJson(c.input, { extras: true });
+      expect(withoutOwn(r.doc)).toStrictEqual(c.expected);
+      expect(r.report.specLosses).toStrictEqual([]);
     });
   }
 });

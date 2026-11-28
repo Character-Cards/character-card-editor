@@ -1,6 +1,6 @@
 # What ccedit does beyond the spec
 
-ccedit's core follows character-card-specs (commit `70658ea` since phase 19; "spec §" means its `specs/v4/SPEC.md`).
+ccedit's core follows character-card-specs (commit `6fe9bcc` since phase 20; "spec §" means its `specs/v4/SPEC.md`).
 The spec's conversion rules (§13) are the base path: what every converter must do. This page lists what ccedit adds
 to it or does differently. The spec's `fixtures/` (vendored in `fixtures/spec/`) test the base path.
 
@@ -169,9 +169,11 @@ These are the deliberate exceptions; `packages/core/test/cross-check-known.ts` l
 - **A whole `validate` call costs more than the reference's** (phase 19): ccedit runs its lint rules (25, each linear in
   the card) after the schema check. The schema check itself is the reference's (ccedit's validators are generated
   from the same schemas, and their results must equal the reference's).
-- **Re-copied at `70658ea`** (phase 19): ccedit follows the reference's seventh audit. The later commit `d12645c`
-  (inflater speed-ups ccedit already has, and Python-only changes; no spec, schema or fixture change) waits for the
-  next re-copy.
+- **Re-copied at `6fe9bcc`** (phase 20, after the seventh audit at `70658ea` in phase 19): the reference's toV4 now
+  keeps a lorebook's own `assets` and `character_book` keys as they are (CHOICES "A lorebook's own keys",
+  `fixtures/convert/lorebook-own-keys` and `lorebook-own-keys-in-card`). ccedit already did, extras on and off: its
+  schema pass checks a book against V4's `Lorebook` only. The rest of the three commits are inflater speed-ups ccedit
+  already has, linters, property tests and Python-only changes.
 - **A V4 PNG writes no asset chunks** (spec §4.2: a V4 file never has them). Its V3.1 companion uses the `data:` URIs
   the V4 card uses; only a V3.1-only PNG writes `chara-ext-asset_` chunks. Every card chunk and `chara-ext-asset_`
   chunk of the given picture, in any text form, is removed first, as the reference does.

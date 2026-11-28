@@ -4,6 +4,9 @@
   "private": true,
   "description": "Writes a V3 card with 3.1's keys from a V4 card, and PNG and CHARX files holding both (references/v3-export.md).",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/Character-Cards/character-card-specs.git", "directory": "packages/ts/v3-export" },
+  "homepage": "https://github.com/Character-Cards/character-card-specs/tree/main/packages/ts/v3-export#readme",
+  "bugs": { "url": "https://github.com/Character-Cards/character-card-specs/issues" },
   "type": "module",
   "engines": { "node": ">=22" },
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" } },
@@ -11,8 +14,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "lint": "oxlint --type-aware --deny-warnings -c ../.oxlintrc.json src test",
     "test": "vitest run"
   },
   "dependencies": { "character-card-specs": "file:../core" },
-  "devDependencies": { "@types/node": "26.6.6", "typescript": "7.0.2", "vitest": "5.1.0" }
+  "devDependencies": { "@types/node": "26.6.6", "fast-check": "4.11.0", "oxlint": "1.95.0", "oxlint-tsgolint": "7.0.2009", "typescript": "7.0.2", "vitest": "5.1.0" }
 }

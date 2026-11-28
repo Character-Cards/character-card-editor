@@ -4,6 +4,15 @@
   "private": true,
   "description": "Readers for SillyTavern world info, Agnai exports and Backyard archives, giving V3 (references/app-readers.md).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Character-Cards/character-card-specs.git",
+    "directory": "packages/ts/app-readers"
+  },
+  "homepage": "https://github.com/Character-Cards/character-card-specs/tree/main/packages/ts/app-readers#readme",
+  "bugs": {
+    "url": "https://github.com/Character-Cards/character-card-specs/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -21,6 +30,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "lint": "oxlint --type-aware --deny-warnings -c ../.oxlintrc.json src test",
     "test": "vitest run"
   },
   "dependencies": {
@@ -28,6 +38,9 @@
   },
   "devDependencies": {
     "@types/node": "26.6.6",
+    "fast-check": "4.11.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }

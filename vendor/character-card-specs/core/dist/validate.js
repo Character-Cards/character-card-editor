@@ -128,7 +128,7 @@ function validatorFor(ref, kind = "full") {
         // A schema that doesn't compile (no code generation under a CSP or --disallow-code-generation-from-strings)
         // leaves the instance half built: it is dropped, so the next call starts again.
         delete instances[kind];
-        for (const k of [...compiled.keys()])
+        for (const k of compiled.keys())
             if (k.startsWith(kind + " "))
                 compiled.delete(k);
         throw e;

@@ -4,6 +4,15 @@
   "private": true,
   "description": "Reference reader, validator, converter and writer for character cards (V1–V4).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Character-Cards/character-card-specs.git",
+    "directory": "packages/ts/core"
+  },
+  "homepage": "https://github.com/Character-Cards/character-card-specs/tree/main/packages/ts/core#readme",
+  "bugs": {
+    "url": "https://github.com/Character-Cards/character-card-specs/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -22,6 +31,7 @@
     "schemas": "node scripts/copy-schemas.mjs",
     "build": "npm run schemas && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "lint": "oxlint --type-aware --deny-warnings -c ../.oxlintrc.json src test",
     "test": "npm run schemas && vitest run"
   },
   "dependencies": {
@@ -29,7 +39,10 @@
   },
   "devDependencies": {
     "@types/node": "26.6.6",
+    "fast-check": "4.11.0",
     "fflate": "0.8.3",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }
