@@ -1,0 +1,57 @@
+{
+  "planPath": "docs/superpowers/plans/2026-11-28-ccedit-phase19.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: Re-vendor and list the differences",
+      "status": "pending",
+      "description": "**Goal:** `node tools/vendor-specs.mjs --specs /home/ramccor/repos/character-card-specs` copies 70658ea; every new\ndifference is listed in the strict known lists tagged `[§ phase 19 T1]`…`[§ phase 19 T5]`.\n\n**Files:**\n- Re-vendored: `fixtures/spec/`, `schemas/`, `vendor/character-card-specs/`, generated validators\n- Modify: `packages/core/test/cross-check-known.ts` (and `REASON_TAGS`), spec-suite known lists, case counts\n\n**Acceptance Criteria:**\n- [ ] The specs repo is at 70658ea with only untracked `RESULT.*` and `.idea/` files; SOURCE.md names 70658ea; a\n      second vendor run leaves `git status` clean.\n- [ ] `pnpm test` passes with every difference listed: T1 containers, T2 conversion, T3 export/validation/API,\n      T4 Binaries.assets, T5 anything else; the report gives counts per tag; BYAF fixtures skipped as before.\n- [ ] Entries the new commit makes agree are removed and listed in the report.\n\n**Verify:** `pnpm typecheck && pnpm test` → pass.\n\n```json:metadata\n{\"files\": [\"fixtures/spec/\", \"schemas/\", \"vendor/character-card-specs/\", \"packages/core/test/cross-check-known.ts\"], \"verifyCommand\": \"pnpm typecheck && pnpm test\", \"acceptanceCriteria\": [\"clean source at 70658ea, reproducible copy\", \"every difference listed by task tag\", \"agreed entries removed\"], \"modelTier\": \"standard\"}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: Containers and writer order",
+      "status": "pending",
+      "description": "**Goal:** The new CHARX and PNG caps, the packed-size check and the writers' order match the reference.\n\n**Files:**\n- Modify: `packages/core/src/container/safe.ts`, `packages/core/src/container/png.ts`,\n  `packages/core/src/container/unpack.ts`, `packages/core/src/write/write.ts`\n- Test: `packages/core/test/reading-limits.test.ts`, `packages/core/test/png-chunks.test.ts`,\n  `packages/core/test/write-order.test.ts` (new)\n\n**Acceptance Criteria:**\n- [ ] A CHARX with 100,001 entries is refused with \"bad ZIP: more than 100000 entries\" (through onError, so a .risum\n      still reports damaged); 100,000 is read; under 1 s.\n- [ ] A PNG with 100,001 card chunks is refused with \"bad PNG: more than 100000 card chunks\"; asset chunks stay capped\n      at 100,000, counted apart.\n- [ ] A deflated entry whose packed size passes declared + ⌊declared/4⌋ + 1,024 bytes (exact formula from the\n      reference) is refused with the reference's message; at the bound it is read.\n- [ ] The writers build both card texts before reading the picture: a BigInt gives \"cannot write a BigInt\" and a\n      non-finite number its error before \"not a PNG\"; the loss budget still comes first.\n- [ ] Results equal the vendored functions; T1 known entries removed.\n\n**Verify:** `pnpm --filter @ccedit/core exec vitest run test/reading-limits.test.ts test/png-chunks.test.ts test/write-order.test.ts test/cross-check.test.ts` → pass.\n\n```json:metadata\n{\"files\": [\"packages/core/src/container/safe.ts\", \"packages/core/src/container/png.ts\", \"packages/core/src/container/unpack.ts\", \"packages/core/src/write/write.ts\"], \"verifyCommand\": \"pnpm typecheck && pnpm test\", \"acceptanceCriteria\": [\"100,000 ZIP entries\", \"100,000 card chunks\", \"packed-size check\", \"card texts before picture\", \"T1 entries removed\"], \"modelTier\": \"standard\"}\n```",
+      "blockedBy": [
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: Conversion",
+      "status": "pending",
+      "description": "**Goal:** toV3's missing-field defaults and asset-name rules, toV4's new reports and the early string-list budget\nmatch the reference.\n\n**Files:**\n- Modify: `packages/core/src/lift/card.ts`, `packages/core/src/lift/schema-drops.ts`, `packages/core/src/recorder.ts`,\n  and the toV3 rename code (found by grep for `variant_of` in `packages/core/src/lift/`)\n- Test: `packages/core/test/appendix-d-schema.test.ts`, `packages/core/test/asset-names.test.ts` (new)\n\n**Acceptance Criteria:**\n- [ ] V1/V2 → V3 (extras off) fills missing required `data` fields unreported in toV4's order; equals the vendored\n      `toV3` on `convert/appd-v2-missing-fields` and generated cards.\n- [ ] toV3's main renames: `asset_info` items follow a renamed asset (changed); a `variant_of` naming the icon written\n      `main` follows it; an item named `main` that described no icon is dropped; the icon written `main` is the first\n      non-variant; equal to the vendored `toV3` on `convert/appd-v2-asset-names`.\n- [ ] toV4 reports a non-object V3 or `lorebook_v3` `data` at `/data` (dropped, §2.3), and an `asset_info` value\n      replacing an asset's own `lang` or `variant_of` (dropped, §13.3); fixtures `v3-data-wrong-type`,\n      `lorebook-v3-data-wrong-type`, `assets-info-replaces` pass.\n- [ ] A string list with more than 1,000,000 bad items is refused with the budget's error before any loss is built\n      (no per-item allocation past the cap; under 1 s).\n- [ ] Extras on: repairs first, originals kept once, output schema-valid, never refuses what extras off accepts;\n      T2 known entries removed.\n\n**Verify:** `pnpm --filter @ccedit/core exec vitest run test/appendix-d-schema.test.ts test/asset-names.test.ts test/cross-check.test.ts` → pass.\n\n```json:metadata\n{\"files\": [\"packages/core/src/lift/card.ts\", \"packages/core/src/lift/schema-drops.ts\", \"packages/core/src/recorder.ts\"], \"verifyCommand\": \"pnpm typecheck && pnpm test\", \"acceptanceCriteria\": [\"toV3 missing-field defaults\", \"toV3 asset names\", \"toV4 new reports\", \"early string-list budget\", \"extras on rules; entries removed\"], \"modelTier\": \"frontier\"}\n```",
+      "blockedBy": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: V3 export step 10, validation and API",
+      "status": "pending",
+      "description": "**Goal:** The export's `variant_of` rules, validation's first error under a map past 20,000 values, null options and\nrevoked-Proxy safety match the reference.\n\n**Files:**\n- Modify: `packages/core/src/down/down.ts`, `packages/core/src/validate/index.ts`, `packages/core/src/validate/schema.ts`,\n  the public entry points that take options (found by grep in `packages/core/src/index.ts`)\n- Test: `packages/core/test/main-names.test.ts`, `packages/core/test/validate.test.ts`,\n  `packages/core/test/api-robustness.test.ts` (new)\n\n**Acceptance Criteria:**\n- [ ] Export step 10: a `variant_of` that would name another asset than in the input is dropped and reported; when an\n      icon is written `main`, every icon's `variant_of` naming its old name becomes `main` (changed); the fixtures\n      `variant-of-variant-main`, `variant-of-variant-pair`, `variant-of-follows-rename` pass; the export refusal\n      fixtures pass.\n- [ ] validate: for a card past 20,000 values, the first error under a map is the map's first refused key, as the\n      reference; results otherwise unchanged.\n- [ ] ccedit's public read/detect/lift entry points take `null` options as no options; a revoked-Proxy getter never\n      makes a never-throw function throw (one test per such function).\n- [ ] T3 known entries removed.\n\n**Verify:** `pnpm --filter @ccedit/core exec vitest run test/main-names.test.ts test/validate.test.ts test/api-robustness.test.ts test/cross-check.test.ts` → pass.\n\n```json:metadata\n{\"files\": [\"packages/core/src/down/down.ts\", \"packages/core/src/validate/index.ts\", \"packages/core/src/validate/schema.ts\", \"packages/core/src/index.ts\"], \"verifyCommand\": \"pnpm typecheck && pnpm test\", \"acceptanceCriteria\": [\"export variant_of rules\", \"first error under a map\", \"null options; revoked proxy\", \"T3 entries removed\"], \"modelTier\": \"standard\"}\n```",
+      "blockedBy": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "subject": "Task 4: Binaries.assets stays linear",
+      "status": "pending",
+      "description": "**Goal:** Reading a CHARX or folder with many long asset names is linear; the phase 18 known limit is removed.\n\n**Files:**\n- Modify: `packages/core/src/container/unpack.ts` (`Binaries.assets` construction, near :198 and :313),\n  `packages/core/src/folder/index.ts` (near :514), and any consumer in `packages/web`, `packages/cli`,\n  `packages/workspace` if the public shape changes\n- Test: `packages/core/test/name-map.test.ts` or `packages/core/test/binaries-assets.test.ts` (new)\n\n**Acceptance Criteria:**\n- [ ] A CHARX with 3,000 assets named with 16,400-character names reads in under 1 s (was 6.5 s); a folder of the same\n      reads in under 1 s.\n- [ ] If the public type of `Binaries.assets` is unchanged, every consumer still works; if it changes, every consumer\n      in core, web, cli and workspace is updated in this commit, typecheck passes, and BEYOND-SPEC names the change.\n- [ ] Results unchanged (cross-check and full suite green); T4 known entries removed.\n\n**Verify:** `pnpm typecheck && pnpm test` → pass.\n\n```json:metadata\n{\"files\": [\"packages/core/src/container/unpack.ts\", \"packages/core/src/folder/index.ts\"], \"verifyCommand\": \"pnpm typecheck && pnpm test\", \"acceptanceCriteria\": [\"long names read in under 1 s\", \"consumers work or updated\", \"results unchanged\"], \"modelTier\": \"frontier\"}\n```",
+      "blockedBy": [
+        3
+      ]
+    },
+    {
+      "id": 5,
+      "subject": "Task 5: Remaining differences, docs and release check",
+      "status": "pending",
+      "description": "**Goal:** Every T5 difference is fixed or ruled, the docs are updated, and the release check passes.\n\n**Files:**\n- Modify: as the T5 entries require; `README.md`, `docs/BEYOND-SPEC.md`,\n  `docs/superpowers/specs/2026-11-22-character-card-editor-design.md` (§13 phase 19),\n  `docs/superpowers/specs/2026-11-28-ccedit-phase19-design.md` (§6 \"Plan rulings\")\n\n**Acceptance Criteria:**\n- [ ] No `[§ phase 19 T…]` tag remains; any entry left has a `[§1.2 …]` reason and a ruling; no temporary tag in\n      `REASON_TAGS`.\n- [ ] README lists the new refusals (100,000 ZIP entries, 100,000 card chunks, packed-size check); BEYOND-SPEC updated\n      (Binaries.assets known limit removed or restated); main §13 phase 19 item; §6 rulings from the ledger.\n- [ ] `CI=1 CCEDIT_E2E_PORT=4174 pnpm release-check` passes.\n\n**Verify:** `CI=1 CCEDIT_E2E_PORT=4174 pnpm release-check` → exit 0.\n\n```json:metadata\n{\"files\": [\"README.md\", \"docs/BEYOND-SPEC.md\", \"docs/superpowers/specs/2026-11-22-character-card-editor-design.md\"], \"verifyCommand\": \"CI=1 CCEDIT_E2E_PORT=4174 pnpm release-check\", \"acceptanceCriteria\": [\"no phase 19 tags left\", \"docs and rulings\", \"release-check passes\"], \"modelTier\": \"standard\"}\n```",
+      "blockedBy": [
+        4
+      ]
+    }
+  ],
+  "lastUpdated": "2026-11-28T00:15:18"
+}
