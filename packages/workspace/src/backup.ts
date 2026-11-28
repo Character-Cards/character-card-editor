@@ -120,7 +120,9 @@ export function backupZip(cards: readonly StoredCard[], created: string): Uint8A
     if (1 + own > MAX_ZIP_ENTRIES) {
       throw new BackupError(`${cardLabel(record)} has ${own} files to back up: with the backup's own list, more than the ${MAX_ZIP_ENTRIES} a backup can be read back with, so it can't be backed up.`);
     }
-    if (manifestBytes.length + cardBytes > BACKUP_MAX_EXPANDED) {
+    // The manifest of a backup of this card alone, which lists only its id: the whole backup's lists every card's, so
+    // a card that fits alone could be refused by name (phase 19 final re-review R3). Its own size, so linear in all.
+    if (json({ ...manifest, cards: [record.id] }).length + cardBytes > BACKUP_MAX_EXPANDED) {
       throw new BackupError(`${cardLabel(record)} has ${cardBytes} bytes of files to back up: with the backup's own list, more than the ${BACKUP_MAX_EXPANDED} a backup can be read back with, so it can't be backed up.`);
     }
   }

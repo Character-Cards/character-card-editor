@@ -142,6 +142,37 @@ describe("more members than a 16-bit count holds", () => {
     // The limit is readBackup's own.
     expect(BACKUP_MAX_EXPANDED).toBe(2 * 1024 * 1024 * 1024);
   }, 60_000);
+  // Phase 19 final re-review R3: the one-card check counted the whole backup's manifest, which lists every card's id,
+  // so a card that fits in a backup of its own was refused by name beside many others.
+  it("a card that fits in a backup of its own is not refused by name beside many others", () => {
+    const mib = new Uint8Array(1024 * 1024);
+    const big = (extra: number) => {
+      const files: [string, Uint8Array][] = Array.from({ length: 2047 }, (_, i) => [`embeded://assets/other/f${i}.bin`, mib]);
+      files.push(["embeded://assets/other/last.bin", new Uint8Array(extra)]);
+      return storedCard("c1", { sha256: SHA, name: "Big", assets: new NameMap(files) });
+    };
+    const created = "2026-11-28T00:00:00.000Z";
+    // The card's own bytes, read from the refusal of a card 2 MiB over: everything but `last.bin` is the same.
+    const over = 2 * 1024 * 1024;
+    let message = "";
+    try {
+      backupZip([big(over)], created);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    const counted = Number(/has (\d+) bytes of files/.exec(message)?.[1]);
+    expect(counted).toBeGreaterThan(BACKUP_MAX_EXPANDED);
+    const rest = counted - over;
+    // 1,000 bytes under the limit with a manifest of its own id (about 100 bytes); 3,000 other ids add about 30 KB.
+    const extra = BACKUP_MAX_EXPANDED - 1000 - rest;
+    const others = Array.from({ length: 3000 }, (_, i) => storedCard(`t${String(i).padStart(5, "0")}`, { sha256: SHA }));
+    // Refused for the backup as a whole (the others' files push it past), not by the card's name.
+    expect(() => backupZip([big(extra), ...others], created))
+      .toThrow(/^The backup would hold \d+ bytes of files, more than the 2147483648 a backup can be read back with; back up fewer cards at a time\.$/);
+    // Past the limit with its own manifest, it is still refused by name.
+    expect(() => backupZip([big(BACKUP_MAX_EXPANDED - rest), ...others], created))
+      .toThrow(/^The card "Big" \(c1\) has \d+ bytes of files to back up/);
+  }, 60_000);
   // Final review N4: a binaries key is encoded for its member name (encodeKey), which can make a name that reads fine
   // longer than a ZIP member name holds. That was a plain Error from the zip writer; it is a BackupError naming the
   // card.
