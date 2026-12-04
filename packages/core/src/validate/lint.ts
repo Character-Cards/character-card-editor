@@ -10,6 +10,10 @@ import { decoratorInTranslation } from "./rules/decorator-in-translation.ts";
 import { decoratorUnescapedComma } from "./rules/decorator-unescaped-comma.ts";
 import { decoratorUnknownNoFallback } from "./rules/decorator-unknown-no-fallback.ts";
 import { duplicateStandardExtension } from "./rules/duplicate-standard-extension.ts";
+import { expressionName } from "./rules/expression-name.ts";
+import { loraWithoutFile } from "./rules/lora-without-file.ts";
+import { pictureEngineKey } from "./rules/picture-engine-key.ts";
+import { pictureTopLevelSyntax } from "./rules/picture-top-level-syntax.ts";
 import { greetingHoldsDefinitions } from "./rules/greeting-holds-definitions.ts";
 import { entryEmpty } from "./rules/entry-empty.ts";
 import { entryKeyTooCommon } from "./rules/entry-key-too-common.ts";
@@ -56,6 +60,10 @@ export const RULES: readonly LintRule[] = [
   greetingEmpty,
   entryEmpty,
   remoteImageLink,
+  pictureTopLevelSyntax,
+  pictureEngineKey,
+  expressionName,
+  loraWithoutFile,
   unresolvedJudgement,
 ];
 
