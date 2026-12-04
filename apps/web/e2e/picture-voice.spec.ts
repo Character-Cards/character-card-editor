@@ -37,7 +37,7 @@ test("an sdxl engine and a speech engine survive export and read-back", async ({
 
   await page.getByRole("tab", { name: "Voice", exact: true }).click();
   await page.getByRole("button", { name: "Add engine" }).click();
-  await enter(page, "Key of engine engine", "kokoro");
+  await enter(page, "Key of engine custom", "kokoro");
   await page.getByRole("button", { name: "Add setting to kokoro settings" }).click();
   await enter(page, "kokoro settings: name 1", "voice_id");
   await enter(page, "kokoro settings: voice_id", "af_sarah");

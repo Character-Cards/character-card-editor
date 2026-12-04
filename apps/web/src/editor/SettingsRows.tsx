@@ -33,12 +33,12 @@ export function SettingsRows({ label, writer, entry, reserved, readOnly }: {
                   onCommit={(t) => { const r = readSetting(t, s.mode); return r.ok ? update("edit", (p) => p.map(([n, x], j) => [n, j === i ? r.value : x]), "Edit setting") : undefined; }} />
                 {s.mode !== "json" && (
                   <label>
-                    <input type="checkbox" checked={s.mode === "text"} disabled={readOnly} aria-label={`${name} as text`}
+                    <input type="checkbox" checked={s.mode === "text"} disabled={readOnly} aria-label={`${label}: ${name} as text`}
                       onChange={(e) => { const on = e.target.checked; void update("act", (p) => p.map(([n, x], j) => [n, j === i ? (on ? (typeof x === "string" ? x : showSetting(x).text) : (typeof x === "string" ? readAuto(x) : x)) : x]), "Edit setting"); }} />
                     text
                   </label>
                 )}
-                <button type="button" disabled={readOnly} onClick={() => void update("act", (p) => p.filter((_, j) => j !== i), "Remove setting")}>Remove {name}</button>
+                <button type="button" disabled={readOnly} onClick={() => void update("act", (p) => p.filter((_, j) => j !== i), "Remove setting")}>Remove {label}: {name}</button>
               </li>
             );
           })}

@@ -41,7 +41,9 @@ export function PictureTab({ id }: { id: CardId }) {
     <div className="picture-tab">
       {error && <p role="alert">{error}</p>}
       {data.picture_prompt !== undefined && !isObject(data.picture_prompt) && (
-        <JsonRow label="Picture prompt (not an object)" ariaLabel="Picture prompt (not an object, JSON)" value={data.picture_prompt} writer={pp} editLabel="Edit picture prompt" readOnly={readOnly} />
+        <div className="field" data-path={pp.path}>
+          <JsonRow label="Picture prompt (not an object)" ariaLabel="Picture prompt (not an object, JSON)" value={data.picture_prompt} writer={pp} editLabel="Edit picture prompt" readOnly={readOnly} />
+        </div>
       )}
       <Field label="Appearance" path={appearance.path} hint="How the character looks, in prose.">
         <BufferedCodeField label="Appearance" value={shown(data.appearance)} readOnly={readOnly}

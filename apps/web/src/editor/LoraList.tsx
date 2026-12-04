@@ -1,4 +1,5 @@
 import { isObject, type Json } from "@ccedit/core";
+import { JsonRow } from "./JsonRow.tsx";
 import { NumberInput } from "./fields.tsx";
 import { ModelFileFields } from "./ModelFileFields.tsx";
 import { atItem, type Writer } from "./writer.ts";
@@ -35,7 +36,7 @@ export function LoraList({ name, writer, value, readOnly }: { name: string; writ
                       {item.weight !== undefined && typeof item.weight !== "number" && <span className="hint">Not a number: {JSON.stringify(item.weight)}</span>}
                     </div>
                   </>
-                ) : <span className="hint">Not a LoRA: {JSON.stringify(item)}</span>}
+                ) : <JsonRow label="Value (not an object)" ariaLabel={`${label} (JSON)`} value={item} writer={w} editLabel="Edit LoRA" readOnly={readOnly} />}
                 <button type="button" disabled={readOnly || i === 0} aria-label={`Move ${label} up`} onClick={() => void move(i, -1)}>↑</button>
                 <button type="button" disabled={readOnly || i === items.length - 1} aria-label={`Move ${label} down`} onClick={() => void move(i, 1)}>↓</button>
                 <button type="button" disabled={readOnly} onClick={() => void change((l) => l.filter((_, j) => j !== i), "Remove LoRA")}>Remove {label}</button>

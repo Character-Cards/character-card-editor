@@ -23,8 +23,16 @@ export const expressionName: LintRule = {
     for (const [segs, map] of maps) {
       for (const name of Object.keys(dictOf(map))) {
         if (EIGHT.has(name)) continue;
-        const reading = EMOTION_NAMES.get(name.trim().toLowerCase()) ?? (EIGHT.has(name.trim().toLowerCase()) ? name.trim().toLowerCase() : undefined);
-        out.push({ rule: ID, severity: "info", path: pointer("data", ...segs, name), specRef: "§5.6, §7.5",
+        const lower = name.trim().toLowerCase();
+        const reading = EMOTION_NAMES.get(lower) ?? (EIGHT.has(lower) ? lower : undefined);
+        const base = { rule: ID, severity: "info" as const, path: pointer("data", ...segs, name), specRef: "§5.6, §7.5" };
+        if (name !== lower) {
+          // Names are matched in lowercase, so a name with capitals or spaces around it is never found.
+          const alias = reading !== undefined && reading !== lower ? ` (an Appendix B name for "${reading}")` : "";
+          out.push({ ...base, message: `"${name}" is never found: expression names are matched in lowercase. Use "${lower}"${alias}.` });
+          continue;
+        }
+        out.push({ ...base,
           message: reading
             ? `"${name}" isn't one of the eight expression names; applications read it as "${reading}" (Appendix B). Use "${reading}" unless you mean something else.`
             : `"${name}" isn't one of the eight expression names; an application that shows only those eight draws "neutral" for it.` });

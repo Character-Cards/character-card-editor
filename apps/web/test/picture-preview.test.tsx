@@ -47,6 +47,23 @@ describe("Picture preview", () => {
     expect(result().getByText("wide grin")).toBeTruthy();
   });
 
+  test("the expression text says which level it came from", async () => {
+    const { user, result } = await setup({ picture_prompt: { emotions: { sad: "tears" }, engines: { sdxl: { emotions: { happy: "(wide grin:1.3)" } } } } });
+    await user.type(screen.getByRole("combobox", { name: "Model family" }), "sdxl");
+    await user.type(screen.getByRole("combobox", { name: "Expression" }), "joy");
+    expect(result().getByText("(wide grin:1.3)").parentElement!.textContent).toContain("(from engine sdxl)");
+    await user.clear(screen.getByRole("combobox", { name: "Expression" }));
+    await user.type(screen.getByRole("combobox", { name: "Expression" }), "sad");
+    expect(result().getByText("tears").parentElement!.textContent).toContain("(from top level)");
+  });
+
+  test("the expression list offers the eight and the card's own names, once each", async () => {
+    await setup({ picture_prompt: { emotions: { happy: "x", smug: "y" }, engines: { sdxl: { emotions: { smug: "z", wry: "w" } } } } });
+    const list = screen.getByRole("combobox", { name: "Expression" }).getAttribute("list")!;
+    const values = [...document.querySelectorAll(`datalist[id="${list}"] option`)].map((o) => o.getAttribute("value"));
+    expect(values).toEqual(["neutral", "happy", "sad", "angry", "surprised", "embarrassed", "scared", "loving", "smug", "wry"]);
+  });
+
   test("appearance, then nothing", async () => {
     const { result } = await setup({ appearance: "Tall, with a scar." });
     expect(result().getByText("Tall, with a scar.")).toBeTruthy();

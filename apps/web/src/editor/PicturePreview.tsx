@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { choosePicturePrompt, dictOf, PICTURE_FAMILIES, STANDARD_EMOTIONS, type JsonObject } from "@ccedit/core";
+import { choosePicturePrompt, dictOf, EMOTION_NAMES, PICTURE_FAMILIES, STANDARD_EMOTIONS, type JsonObject } from "@ccedit/core";
 
 const HASH = /^[0-9a-f]{10,64}$/i;
 /** Whether engine `engine`'s entry has its own non-empty text `key` (else the choice took it from the top level). */
@@ -7,6 +7,20 @@ const engineHas = (card: JsonObject, engine: string | null, key: string): boolea
   if (engine === null) return false;
   const v = dictOf(dictOf(dictOf(dictOf(card.data).picture_prompt).engines)[engine])[key];
   return typeof v === "string" && v !== "";
+};
+
+/** Where the expression text came from, in core's order: the requested name, then its Appendix B reading, each at the
+ * engine's entry and then the top level. */
+const expressionFrom = (card: JsonObject, engine: string | null, emotion: string): string => {
+  const pp = dictOf(dictOf(card.data).picture_prompt);
+  const name = emotion.trim().toLowerCase();
+  const has = (level: JsonObject, n: string) => { const v = dictOf(level.emotions); return Object.hasOwn(v, n) && typeof v[n] === "string" && v[n] !== ""; };
+  const entry = engine === null ? undefined : dictOf(dictOf(pp.engines)[engine]);
+  for (const n of new Set([name, EMOTION_NAMES.get(name) ?? name])) {
+    if (entry && has(entry, n)) return `(from engine ${engine})`;
+    if (has(pp, n)) return "(from top level)";
+  }
+  return "(nothing)";
 };
 
 /** What an application following V4 §5.6 would draw with, for a model family, a file's hash and an expression.
@@ -18,6 +32,8 @@ export function PicturePreview({ card, engineKeys }: { card: JsonObject; engineK
   const ids = { families: useId(), emotions: useId() };
   const c = choosePicturePrompt(card, { family, sha256, emotion });
   const positiveFrom = c.source === null ? "(nothing)" : c.source === "engine" ? `(from engine ${c.engine})` : c.source === "top" ? "(from top level)" : "(from appearance)";
+  const names = [...new Set([...STANDARD_EMOTIONS, ...Object.keys(dictOf(dictOf(dictOf(card.data).picture_prompt).emotions)),
+    ...Object.values(dictOf(dictOf(dictOf(card.data).picture_prompt).engines)).flatMap((e) => Object.keys(dictOf(dictOf(e).emotions)))])];
   const short = sha256.trim() !== "" && !HASH.test(sha256.trim());
   return (
     <details className="picture-preview">
@@ -34,12 +50,12 @@ export function PicturePreview({ card, engineKeys }: { card: JsonObject; engineK
       <label>Expression
         <input type="text" role="combobox" aria-label="Expression" list={ids.emotions} value={emotion} onChange={(e) => setEmotion(e.target.value)} />
       </label>
-      <datalist id={ids.emotions}>{STANDARD_EMOTIONS.map((k) => <option key={k} value={k} />)}</datalist>
+      <datalist id={ids.emotions}>{names.map((k) => <option key={k} value={k} />)}</datalist>
       <section aria-label="Chosen prompt">
         <dl className="facts">
           <dt>Draw</dt><dd>{c.positive !== null && <code>{c.positive}</code>} <span className="hint">{positiveFrom}</span></dd>
           <dt>Avoid</dt><dd>{c.negative !== null && <code>{c.negative}</code>} <span className="hint">{c.negative === null ? "(nothing)" : engineHas(card, c.engine, "negative") ? `(from engine ${c.engine})` : "(from top level)"}</span></dd>
-          {emotion.trim() !== "" && <><dt>Expression text</dt><dd>{c.emotionText !== null ? <code>{c.emotionText}</code> : <span className="hint">(nothing)</span>}</dd></>}
+          {emotion.trim() !== "" && <><dt>Expression text</dt><dd>{c.emotionText !== null ? <><code>{c.emotionText}</code> <span className="hint">{expressionFrom(card, c.engine, emotion)}</span></> : <span className="hint">(nothing)</span>}</dd></>}
           {c.exact && (
             <>
               <dt>Seed</dt><dd>{c.seed !== null ? String(c.seed) : <span className="hint">(none)</span>}</dd>

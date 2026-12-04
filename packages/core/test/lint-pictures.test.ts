@@ -76,6 +76,14 @@ describe("expression-name (info)", () => {
         message: "\"smug\" isn't one of the eight expression names; an application that shows only those eight draws \"neutral\" for it." },
     ]);
   });
+  test("a name with capitals is never found; the message suggests the lowercase form", () => {
+    const doc = pp({ emotions: { Happy: "grin", Joy: "beam", Smug: "x" } });
+    expect(found(doc, ID).map((d) => d.message)).toEqual([
+      "\"Happy\" is never found: expression names are matched in lowercase. Use \"happy\".",
+      "\"Joy\" is never found: expression names are matched in lowercase. Use \"joy\" (an Appendix B name for \"happy\").",
+      "\"Smug\" is never found: expression names are matched in lowercase. Use \"smug\".",
+    ]);
+  });
   test("quiet: the eight", () => {
     expect(found(pp({ emotions: Object.fromEntries(["neutral", "happy", "sad", "angry", "surprised", "embarrassed", "scared", "loving"].map((n) => [n, "x"])) }), ID)).toEqual([]);
   });

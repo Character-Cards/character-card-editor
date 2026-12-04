@@ -69,6 +69,7 @@ export function focusField(root: ParentNode, path: string): boolean {
   const el = fieldElement(root, path);
   if (!el) return false;
   const target = el.querySelector<HTMLElement>("input, textarea, select, button, [contenteditable='true']") ?? el;
+  for (let d = target.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.scrollIntoView?.({ block: "nearest" });
   target.focus();
   return true;

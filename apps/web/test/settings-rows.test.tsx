@@ -27,7 +27,7 @@ test("the text toggle keeps a value typed but not yet blurred", async () => {
   const value = await screen.findByLabelText("Settings: steps");
   await user.clear(value);
   await user.type(value, "7");
-  await user.click(screen.getByLabelText("steps as text"));
+  await user.click(screen.getByLabelText("Settings: steps as text"));
   const stored = async (): Promise<Json | undefined> => getAt((await workspace.card(id))!.card, "/data/extensions/x/steps");
   await waitFor(async () => expect(await stored()).toBe("7"));
 });

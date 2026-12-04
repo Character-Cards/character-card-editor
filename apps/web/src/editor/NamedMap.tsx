@@ -5,6 +5,7 @@ import { freshKey, objectOf, pairsOf, renamed, shown } from "./pairs.ts";
 import type { Writer } from "./writer.ts";
 
 const OTHER = "\u0000other";
+const expressionCase = (t: string) => (t === t.toLowerCase() ? undefined : "Expression names are lowercase (V4 §5.6).");
 
 /** Name → text rows over the object `writer` writes (an expression map): rename (checked), edit, remove, add a
  * suggested name or another. Rows are found by position in the fresh card. A value that is not text shows as JSON;
@@ -39,9 +40,9 @@ export function NamedMap({ noun, label, writer, value, suggestions = [], readOnl
           {pairs.map(([name, v], i) => (
             <li key={i} className="field-row" data-path={writer.at(name).path}>
               <CheckedInput label="Name" ariaLabel={`${label}: name ${i + 1}`} value={name} trim readOnly={readOnly}
-                check={nameCheck(noun, names.filter((_, j) => j !== i))} onCommit={rename(i)} />
+                check={nameCheck(noun, names.filter((_, j) => j !== i), expressionCase)} onCommit={rename(i)} />
               <TextInput label={`${label}: ${name}`} path={writer.at(name).path} value={shown(v)} readOnly={readOnly} onCommit={async (v) => { await setText(i)(v); }} />
-              <button type="button" disabled={readOnly} onClick={() => void remove(i)}>Remove {name}</button>
+              <button type="button" disabled={readOnly} onClick={() => void remove(i)}>Remove {label}: {name}</button>
             </li>
           ))}
         </ul>

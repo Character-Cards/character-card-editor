@@ -5,7 +5,7 @@ import { getAt, type Json } from "@ccedit/core";
 import type { CardId, Workspace } from "@ccedit/workspace";
 import { EditorTabs } from "../src/editor/EditorTabs.tsx";
 import { PictureTab } from "../src/editor/PictureTab.tsx";
-import { tabForPath } from "../src/state/selection.ts";
+import { focusField, tabForPath } from "../src/state/selection.ts";
 import { importCard, openWorkspace, renderReadOnly, renderWithWorkspace, typeCode, v4Card } from "./helpers.tsx";
 
 const SHA = "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b";
@@ -45,8 +45,8 @@ describe("Picture tab", () => {
     expect(await screen.findByText("Another expression is already named happy.")).toBeTruthy();
     await retype(user, "Expressions: name 1", "scared");
     await waitFor(async () => expect(await at(workspace, id, "/data/picture_prompt/emotions")).toEqual({ scared: "tears", happy: "wide grin" }));
-    await user.click(screen.getByRole("button", { name: "Remove scared" }));
-    await user.click(await screen.findByRole("button", { name: "Remove happy" }));
+    await user.click(screen.getByRole("button", { name: "Remove Expressions: scared" }));
+    await user.click(await screen.findByRole("button", { name: "Remove Expressions: happy" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/picture_prompt")).toBeUndefined());
   });
 
@@ -136,6 +136,35 @@ describe("Picture tab: wrong-typed values are shown as found", () => {
     const { workspace, id } = await setup({ picture_prompt: "oops" });
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Picture prompt (not an object, JSON)" })).value).toBe("\"oops\"");
     expect(await at(workspace, id, "/data/picture_prompt")).toBe("oops");
+  });
+
+  test("a non-object LoRA is a JSON row that can be fixed in place", async () => {
+    const { workspace, id, user } = await setup({ picture_prompt: { engines: { sdxl: { loras: ["style.safetensors"] } } } });
+    const row = await screen.findByRole<HTMLInputElement>("textbox", { name: "sdxl LoRA 1 (JSON)" });
+    expect(row.value).toBe("\"style.safetensors\"");
+    await user.clear(row);
+    await user.type(row, '{{"name":"style"}{Enter}');
+    await waitFor(async () => expect(await at(workspace, id, "/data/picture_prompt/engines/sdxl/loras")).toEqual([{ name: "style" }]));
+  });
+
+  test("an uppercase expression name is refused", async () => {
+    const { user } = await setup({ picture_prompt: { emotions: { sad: "tears" } } });
+    await retype(user, "Expressions: name 1", "Sad2");
+    expect(await screen.findByText("Expression names are lowercase (V4 §5.6).")).toBeTruthy();
+  });
+
+  test("an error on a non-object picture_prompt focuses its JSON row; a collapsed engine opens for focus", async () => {
+    await setup({ picture_prompt: "oops" });
+    expect(focusField(document.body, "/data/picture_prompt")).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Picture prompt (not an object, JSON)" }));
+  });
+
+  test("focusing a field inside a collapsed engine opens it", async () => {
+    await setup({ picture_prompt: { engines: { sdxl: { seed: 1 } } } });
+    const details = document.body.querySelector<HTMLDetailsElement>("details.engine")!;
+    details.open = false;
+    expect(focusField(document.body, "/data/picture_prompt/engines/sdxl/seed")).toBe(true);
+    expect(details.open).toBe(true);
   });
 
   test("engines that is not an object", async () => {

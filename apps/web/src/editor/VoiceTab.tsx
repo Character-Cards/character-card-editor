@@ -59,7 +59,7 @@ export function VoiceTab({ id }: { id: CardId }) {
           </EngineFrame>
         ))}
         <button type="button" disabled={readOnly}
-          onClick={() => void engines.act((fresh) => { const p = pairsOf(fresh); return objectOf([...p, [freshKey("engine", p.map(([k]) => k)), {}]]); }, "Add engine")}>
+          onClick={() => void engines.act((fresh) => { const p = pairsOf(fresh); return objectOf([...p, [freshKey("custom", p.map(([k]) => k)), {}]]); }, "Add engine")}>
           Add engine
         </button>
       </section>

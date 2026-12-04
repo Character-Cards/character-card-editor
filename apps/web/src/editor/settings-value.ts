@@ -4,7 +4,7 @@ import type { Json } from "@ccedit/core";
 export type SettingMode = "auto" | "text" | "json";
 export type ReadSetting = { ok: true; value: Json } | { ok: false; problem: string };
 
-const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /** Auto mode: a number, then true/false, else the text itself. */
 export function readAuto(text: string): Json {

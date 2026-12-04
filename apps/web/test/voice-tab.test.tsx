@@ -33,8 +33,8 @@ describe("Voice tab", () => {
   test("an engine: add, rename, settings typed, text toggle, remove", async () => {
     const { workspace, id, user } = await setup();
     await user.click(await screen.findByRole("button", { name: "Add engine" }));
-    await waitFor(async () => expect(await at(workspace, id, "/data/voice/engines")).toEqual({ engine: {} }));
-    const key = await screen.findByRole("textbox", { name: "Key of engine engine" });
+    await waitFor(async () => expect(await at(workspace, id, "/data/voice/engines")).toEqual({ custom: {} }));
+    const key = await screen.findByRole("textbox", { name: "Key of engine custom" });
     await user.clear(key);
     await user.type(key, "kokoro{Enter}");
     await waitFor(async () => expect(await at(workspace, id, "/data/voice/engines")).toEqual({ kokoro: {} }));
@@ -50,7 +50,7 @@ describe("Voice tab", () => {
     await user.type(name2, "speed{Enter}");
     await user.type(await screen.findByRole("textbox", { name: "kokoro settings: speed" }), "1.2{Enter}");
     await waitFor(async () => expect(await at(workspace, id, "/data/voice/engines/kokoro")).toEqual({ voice_id: "af_sarah", speed: 1.2 }));
-    await user.click(screen.getByRole("checkbox", { name: "speed as text" }));
+    await user.click(screen.getByRole("checkbox", { name: "kokoro settings: speed as text" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/voice/engines/kokoro/speed")).toBe("1.2"));
     await user.click(screen.getByRole("button", { name: "Remove engine kokoro" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/voice")).toBeUndefined());

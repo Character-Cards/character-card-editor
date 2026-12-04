@@ -28,6 +28,8 @@ describe("setting values", () => {
     expect(readSetting("6", "auto")).toEqual({ ok: true, value: 6 });
     expect(readSetting(" 1.5 ", "auto")).toEqual({ ok: true, value: 1.5 });
     expect(readSetting("-2e3", "auto")).toEqual({ ok: true, value: -2000 });
+    expect(readSetting(".5", "auto")).toEqual({ ok: true, value: 0.5 });
+    expect(readSetting("+1", "auto")).toEqual({ ok: true, value: 1 });
     expect(readSetting("true", "auto")).toEqual({ ok: true, value: true });
     expect(readSetting("0x10", "auto")).toEqual({ ok: true, value: "0x10" });
     expect(readSetting("", "auto")).toEqual({ ok: true, value: "" });
