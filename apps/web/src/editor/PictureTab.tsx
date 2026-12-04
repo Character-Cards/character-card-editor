@@ -9,6 +9,7 @@ import { JsonRow } from "./JsonRow.tsx";
 import { LoraList } from "./LoraList.tsx";
 import { ModelFileFields } from "./ModelFileFields.tsx";
 import { freshKey, objectOf, pairsOf, shown } from "./pairs.ts";
+import { PicturePreview } from "./PicturePreview.tsx";
 import { PromptFields } from "./PromptFields.tsx";
 import { SettingsRows } from "./SettingsRows.tsx";
 import { useFreshEdit } from "./useFreshEdit.ts";
@@ -88,6 +89,7 @@ export function PictureTab({ id }: { id: CardId }) {
           <option value={OTHER}>Another name…</option>
         </select>
       </section>
+      <PicturePreview card={record.card} engineKeys={keys} />
     </div>
   );
 }
