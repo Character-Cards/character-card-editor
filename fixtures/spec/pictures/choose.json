@@ -1,0 +1,878 @@
+[
+  {
+    "name": "exact file by its whole hash",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+      "family": "flux1"
+    },
+    "expect": {
+      "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+      "negative": "(blurry:1.2)",
+      "emotion_text": null,
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": true,
+      "model": {
+        "name": "Example Photo XL",
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": 5104,
+      "loras": [
+        {
+          "name": "Example ponytail",
+          "weight": 0.8
+        }
+      ],
+      "settings": {
+        "steps": 6,
+        "cfg": 1.5
+      }
+    }
+  },
+  {
+    "name": "exact file by its first 10 characters, in upper case",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "3A7BD3E236"
+    },
+    "expect": {
+      "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+      "negative": "(blurry:1.2)",
+      "emotion_text": null,
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": true,
+      "model": {
+        "name": "Example Photo XL",
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": 5104,
+      "loras": [
+        {
+          "name": "Example ponytail",
+          "weight": 0.8
+        }
+      ],
+      "settings": {
+        "steps": 6,
+        "cfg": 1.5
+      }
+    }
+  },
+  {
+    "name": "a hash shorter than 10 characters matches no file",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "3a7bd3e23"
+    },
+    "expect": {
+      "positive": "tall woman, blonde ponytail, blue eyes",
+      "negative": "blurry",
+      "emotion_text": null,
+      "source": "top",
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "an unknown file falls to its family, with no seed or settings",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "family": "sdxl",
+      "emotion": "happy"
+    },
+    "expect": {
+      "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+      "negative": "(blurry:1.2)",
+      "emotion_text": "(wide grin:1.3)",
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": false,
+      "model": {
+        "name": "Example Photo XL",
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "pony falls back to sdxl",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "Pony"
+    },
+    "expect": {
+      "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+      "negative": "(blurry:1.2)",
+      "emotion_text": null,
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": false,
+      "model": {
+        "name": "Example Photo XL",
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "noobai falls back to illustrious first; the missing negative comes from the top level",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "noobai",
+      "emotion": "happy"
+    },
+    "expect": {
+      "positive": "1girl, tall, blonde hair, ponytail",
+      "negative": "blurry",
+      "emotion_text": "wide grin",
+      "source": "engine",
+      "engine": "illustrious",
+      "exact": false,
+      "model": {
+        "name": "Example Ill",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "an unknown family uses the top level",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "sd3",
+      "emotion": "embarrassed"
+    },
+    "expect": {
+      "positive": "tall woman, blonde ponytail, blue eyes",
+      "negative": "blurry",
+      "emotion_text": "blushing, looking away",
+      "source": "top",
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "an entry that is not an object is skipped",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "broken"
+    },
+    "expect": {
+      "positive": "tall woman, blonde ponytail, blue eyes",
+      "negative": "blurry",
+      "emotion_text": null,
+      "source": "top",
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "an expression name is read as one of the eight",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "sdxl",
+      "emotion": "Blush"
+    },
+    "expect": {
+      "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+      "negative": "(blurry:1.2)",
+      "emotion_text": "blushing, looking away",
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": false,
+      "model": {
+        "name": "Example Photo XL",
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "an expression the card has no text for",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": "tall woman, blonde ponytail, blue eyes",
+          "negative": "blurry",
+          "emotions": {
+            "happy": "wide grin",
+            "embarrassed": "blushing, looking away"
+          },
+          "engines": {
+            "sdxl": {
+              "positive": "(tall woman:1.3), (blonde ponytail:1.2)",
+              "negative": "(blurry:1.2)",
+              "emotions": {
+                "happy": "(wide grin:1.3)"
+              },
+              "model": {
+                "name": "Example Photo XL",
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              },
+              "loras": [
+                {
+                  "name": "Example ponytail",
+                  "weight": 0.8
+                },
+                "not an object"
+              ],
+              "seed": 5104,
+              "steps": 6,
+              "cfg": 1.5
+            },
+            "illustrious": {
+              "positive": "1girl, tall, blonde hair, ponytail",
+              "model": {
+                "name": "Example Ill",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              "seed": 7
+            },
+            "flux1": {
+              "positive": "A tall woman with a blonde ponytail."
+            },
+            "broken": "not an object"
+          }
+        }
+      }
+    },
+    "options": {
+      "family": "flux1",
+      "emotion": "angry"
+    },
+    "expect": {
+      "positive": "A tall woman with a blonde ponytail.",
+      "negative": "blurry",
+      "emotion_text": null,
+      "source": "engine",
+      "engine": "flux1",
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "no picture prompt: appearance",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "appearance": "Tall, with a blonde ponytail."
+      }
+    },
+    "options": {
+      "family": "sdxl"
+    },
+    "expect": {
+      "positive": "Tall, with a blonde ponytail.",
+      "negative": null,
+      "emotion_text": null,
+      "source": "appearance",
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "empty strings are absent",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "appearance": "A tall woman.",
+        "picture_prompt": {
+          "positive": "",
+          "negative": "",
+          "engines": {
+            "sdxl": {
+              "positive": "",
+              "seed": 3,
+              "model": {
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              }
+            }
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+    },
+    "expect": {
+      "positive": "A tall woman.",
+      "negative": null,
+      "emotion_text": null,
+      "source": "appearance",
+      "engine": "sdxl",
+      "exact": true,
+      "model": {
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": 3,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "a seed that is not a whole number from 0 to 2^53-1 is left out",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "engines": {
+            "sdxl": {
+              "positive": "p",
+              "seed": -1,
+              "model": {
+                "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+              }
+            }
+          }
+        }
+      }
+    },
+    "options": {
+      "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+    },
+    "expect": {
+      "positive": "p",
+      "negative": null,
+      "emotion_text": null,
+      "source": "engine",
+      "engine": "sdxl",
+      "exact": true,
+      "model": {
+        "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+      },
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "values of the wrong type are absent",
+    "card": {
+      "spec": "chara_card_v4",
+      "spec_version": "4.0",
+      "data": {
+        "name": "Example",
+        "picture_prompt": {
+          "positive": 5,
+          "emotions": [],
+          "engines": []
+        }
+      }
+    },
+    "options": {
+      "family": "sdxl",
+      "emotion": "happy"
+    },
+    "expect": {
+      "positive": null,
+      "negative": null,
+      "emotion_text": null,
+      "source": null,
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  },
+  {
+    "name": "not a card",
+    "card": "text",
+    "options": {
+      "family": "sdxl"
+    },
+    "expect": {
+      "positive": null,
+      "negative": null,
+      "emotion_text": null,
+      "source": null,
+      "engine": null,
+      "exact": false,
+      "model": null,
+      "seed": null,
+      "loras": [],
+      "settings": {}
+    }
+  }
+]

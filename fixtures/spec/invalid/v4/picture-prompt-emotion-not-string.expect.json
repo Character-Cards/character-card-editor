@@ -1,0 +1,5 @@
+{
+  "reason": "an expression's text is a string",
+  "section": "\u00a75.6 Appearance and voice",
+  "match": "is not of type 'string'"
+}

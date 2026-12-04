@@ -1,0 +1,5 @@
+{
+  "reason": "a seed is a whole number",
+  "section": "\u00a75.6 Appearance and voice",
+  "match": "is not of type 'integer'"
+}

@@ -64,7 +64,35 @@
     "appearance": "Tall, with a grey coat.",
     "picture_prompt": {
       "positive": "a lighthouse keeper, grey coat",
-      "negative": "blurry"
+      "negative": "blurry",
+      "emotions": {
+        "happy": "small smile"
+      },
+      "engines": {
+        "sdxl": {
+          "positive": "(lighthouse keeper:1.2), grey coat",
+          "negative": "(blurry:1.3)",
+          "emotions": {
+            "happy": "(small smile:1.2)"
+          },
+          "model": {
+            "name": "Example XL",
+            "sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+            "url": "https://example.com/example-xl.safetensors"
+          },
+          "loras": [
+            {
+              "name": "Example coat",
+              "weight": 0.8
+            }
+          ],
+          "seed": 5104,
+          "steps": 6
+        },
+        "flux1": {
+          "positive": "A lighthouse keeper in a grey coat."
+        }
+      }
     },
     "voice": {
       "gender": "neutral",

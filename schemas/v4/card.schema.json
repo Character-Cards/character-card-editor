@@ -228,15 +228,7 @@
           "type": "string"
         },
         "picture_prompt": {
-          "type": "object",
-          "properties": {
-            "positive": {
-              "type": "string"
-            },
-            "negative": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/PicturePrompt"
         },
         "voice": {
           "$ref": "#/$defs/Voice"
@@ -332,6 +324,88 @@
           "additionalProperties": {
             "type": "object"
           }
+        }
+      }
+    },
+    "PicturePrompt": {
+      "description": "specs/v4/SPEC.md 5.6",
+      "type": "object",
+      "properties": {
+        "positive": {
+          "type": "string"
+        },
+        "negative": {
+          "type": "string"
+        },
+        "emotions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "engines": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PictureEngine"
+          }
+        }
+      }
+    },
+    "PictureEngine": {
+      "description": "Prompts and settings for one family of picture models (specs/v4/SPEC.md 5.6, Appendix G). Other keys are the family's own settings.",
+      "type": "object",
+      "properties": {
+        "positive": {
+          "type": "string"
+        },
+        "negative": {
+          "type": "string"
+        },
+        "emotions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "$ref": "#/$defs/ModelFile"
+        },
+        "loras": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ModelFile"
+              }
+            ],
+            "properties": {
+              "weight": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "ModelFile": {
+      "description": "A model file: sha256 is the SHA-256 of the whole file.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
         }
       }
     },

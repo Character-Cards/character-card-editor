@@ -1,6 +1,6 @@
 # Source
 
-`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `6fe9bcc` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
+`core/`, `app-readers/` and `v3-export/` hold the `dist/` of `packages/ts/core/`, `packages/ts/app-readers/` and `packages/ts/v3-export/` built from commit `10ce81a` of the character-card-specs repository (`dist/` is built from `src/`, not kept in that repository), with their `package.json` and the repository's LICENSE, copied by `pnpm vendor-specs`. MIT (LICENSE in each). A test-only build: tests import it by relative path; it is not a workspace package and not bundled. Do not edit by hand; run the script again.
 
 ## Files
 
@@ -15,8 +15,8 @@
 | `core/dist/decorators.js` | `28b1d5da13529adb2442cbc562cb94b1b7a84b5bcad9d89fd13b68134e146ca2` |
 | `core/dist/detect.d.ts` | `206d03f241df6daf512ab68ba97f38013372eaeb81e5a4c26762c885ab1d5f5b` |
 | `core/dist/detect.js` | `070ca1304ee7fa8c4f8b4d270dbe184b5d57a2bb0812c2b7aae0b0c97d3e5972` |
-| `core/dist/index.d.ts` | `e3708f425aa23f315a930d0722c8955537854e7f57b3b4655cd612af3d5fcebd` |
-| `core/dist/index.js` | `1e17767966613d6a9893e50cce21d52de4fdd3f20356ef974b387b1b727064f3` |
+| `core/dist/index.d.ts` | `0cdcac5c5561751970aca1f3b61ab8e0f9adc94830cf057114b31abba89bc479` |
+| `core/dist/index.js` | `df228f305ebe6df03f17ee562bc49b489bb10d9d16f088dcff487348b2320044` |
 | `core/dist/json.d.ts` | `d2f1248bbf0fc9aa771f1c79b43635c63e87a8b41592257fbb0cb83f1abc41fd` |
 | `core/dist/json.js` | `4f39f32fa22d68612f24c8f3f8cf501df8222e4cbed0e633d1927a98fb452a63` |
 | `core/dist/lorebook.d.ts` | `145a62ab84621a1689ec57c773275fda3cd8bf35c7f660cb321114ed3f6ed214` |
@@ -25,6 +25,8 @@
 | `core/dist/losses.js` | `3d55bd990845e89e42988cee7f9469e62198d76059fbd24ba6c46cdee4012a92` |
 | `core/dist/names.d.ts` | `0ee8e23b1bf9a1c622505e12152e0f049cc3f1297c2551edea6ef4614d68e88d` |
 | `core/dist/names.js` | `7ff8a02e701c8122aa3302a50b26f9a9828e0bedccba2be2859162bf5ac069d2` |
+| `core/dist/pictures.d.ts` | `74142f748a1102cfcfa6c96108f59c11bb70790491f18ddc2f4900fde0ecf926` |
+| `core/dist/pictures.js` | `7a479f345580fa29e9fc5de2cedddc6ead4d67c4de24102182e87813ca011b4f` |
 | `core/dist/png.d.ts` | `44024f1eea1f32fd5c15ea5cf22e7a674e6227282ee15ba4179096c421e2deaf` |
 | `core/dist/png.js` | `39017905f3d96c5ec0114a4681fc2f60522dd90b093b6120b4c505ab95dff8ac` |
 | `core/dist/read.d.ts` | `ecdf8c5dbcfab573e20220220afc8cb1746ecd07f380fcf20f10869155631f7b` |
@@ -34,14 +36,14 @@
 | `core/dist/schemas/v3/card.schema.json` | `fcab19fbd058f98dc6eb617e754a074db8873a03a07b975f5b065e912c21a506` |
 | `core/dist/schemas/v3/lorebook.schema.json` | `696f6d4ac969ce9c444b9d790eb902f5f450289e1ff89c2935eac4f73719f256` |
 | `core/dist/schemas/v3.1/card.schema.json` | `f87bc555fee6bc2202a201c0e61ec1fe89f27787234ce54e07c42124050c18bc` |
-| `core/dist/schemas/v4/card.schema.json` | `3e7fc2372ba63b1c071d88805d9314b71b472d59490e2d17e258126d6c7bce83` |
+| `core/dist/schemas/v4/card.schema.json` | `29b3eeae0037653f5d6d0b74b8bc8b9e46fea6c04b8b06789f7654216302826d` |
 | `core/dist/schemas/v4/lorebook.schema.json` | `3bd32f1e588251bc85cfe9953a2cc06520d44fe7783793c8bc32d4f75d23fa8c` |
 | `core/dist/types.d.ts` | `e53e1ff147717a0beb26628051b95003673efb3fc23237ebd0d80d94094d4882` |
 | `core/dist/types.js` | `476a31d54cab2a6ccbc5870fb585fd426c5d3fbd61dce2a82c0b5101c170d93e` |
 | `core/dist/v3.d.ts` | `15f31d53f8bce93e8972edf31e44fa317832b4e8e88878ec60d57fe3cb25bd20` |
 | `core/dist/v3.js` | `61f9b1884215786d1926959ab33d4378fa8f6743900d976b865ab82b88725bb7` |
 | `core/dist/v4.d.ts` | `d305d7bb19eacacbef6b22987507a532f89cffbb713fc18d44c2fa5645f9d4aa` |
-| `core/dist/v4.js` | `52ec986ca7e1786a30110a8382ea91717080461c7ea71621fddd9d79719b223f` |
+| `core/dist/v4.js` | `53d0302667be4dbac07b14785c9e66bd3ca1050fa609acee0987e709b0f6fdab` |
 | `core/dist/validate.d.ts` | `1cb2f4e4e64adecca07446d80b06967116ed7032123b56c51c36f101b73f5887` |
 | `core/dist/validate.js` | `cbeca031fad36e71371f38b0facbd0af6bbda4383222a223b609a3aeb4ceae77` |
 | `core/dist/write.d.ts` | `e08ccbf36df5a565b75500fa23f3be977c596381ed180851a390054e4e1e06aa` |

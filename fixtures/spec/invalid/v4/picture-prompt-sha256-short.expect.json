@@ -1,0 +1,5 @@
+{
+  "reason": "a model file's sha256 is the whole hash, 64 lowercase hexadecimal characters",
+  "section": "\u00a75.6 Appearance and voice",
+  "match": "does not match"
+}

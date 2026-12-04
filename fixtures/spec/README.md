@@ -20,6 +20,7 @@ fixtures/
   containers/*.png, *.charx, *.json built container files (generated; do not edit by hand)
   containers/*.expect.json          what a reader should find in a built container
   write/charx-paths.json            the asset paths a CHARX writer refuses and accepts
+  pictures/choose.json              cases of choosing a picture prompt for a model (V4 §5.6)
   apps/<reader>/<case>/             an app reader case: an application's file, the V3 output and the loss report
   apps/detect.json                  what detectApp returns for a set of inputs
   export/<case>/                    a V4 to V3 export case: input, the V3 card, loss report and round trip

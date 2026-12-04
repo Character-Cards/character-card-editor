@@ -32,6 +32,8 @@ const LOCALIZATION = obj(fieldsOf("name nickname description personality scenari
 }));
 const LOCALIZATIONS = map(LOCALIZATION);
 const VOICE = obj(fieldsOf("gender age pitch pace accent description", { engines: map(opaque) }));
+const MODEL_FILE = obj(fieldsOf("name sha256 url"));
+const PICTURE_PROMPT = obj(fieldsOf("positive negative", { emotions: map(), engines: map(obj(fieldsOf("positive negative seed", { emotions: map(), model: MODEL_FILE, loras: list(obj(fieldsOf("name sha256 url weight"))) }))) }));
 const ASSET = obj(fieldsOf("type uri name ext lang variant_of alt rating credit", {
     license: LICENSE,
     localizations: map(obj(fieldsOf("alt"))),
@@ -55,7 +57,7 @@ const CARD_DATA = obj(fieldsOf("name nickname creator character_version creation
     tags: list(), source: list(), content_warnings: list(),
     alternate_greetings: indexed(), group_only_greetings: indexed(),
     depth_prompt: DEPTH_PROMPT, license: LICENSE, narration: NARRATION, user_pov: USER_POV,
-    picture_prompt: obj(fieldsOf("positive negative")), voice: VOICE,
+    picture_prompt: PICTURE_PROMPT, voice: VOICE,
     localizations: LOCALIZATIONS, assets: list(ASSET), character_book: LOREBOOK, scripts: list(SCRIPT),
     variables: map(), extensions: opaque,
 }));

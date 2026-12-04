@@ -8,3 +8,5 @@ export { validate, accepts } from "./validate.js";
 export { toV3 } from "./v3.js";
 export { toV4 } from "./v4.js";
 export { writeJson, writePng, writeCharx, unsafeAssetPath } from "./write.js";
+export type { PictureChoice, PictureOptions, PictureSource } from "./pictures.js";
+export { choosePicturePrompt } from "./pictures.js";

@@ -1,0 +1,5 @@
+{
+  "reason": "a LoRA's weight is a number",
+  "section": "\u00a75.6 Appearance and voice",
+  "match": "is not of type 'number'"
+}
