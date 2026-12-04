@@ -16,3 +16,6 @@ export { compareCodePoints as refCompareCodePoints } from "../../../../vendor/ch
 // Phase 18 Task 1: the reference's archive reader and PNG chunk reader and writer, which its index does not export.
 export { readCharx as refReadCharx } from "../../../../vendor/character-card-specs/core/dist/charx.js";
 export { readChunks as refReadChunks, writePngWithText as refWritePngWithText } from "../../../../vendor/character-card-specs/core/dist/png.js";
+
+// Picture prompts (specs 10ce81a): the reference's choice, for the differential test of src/pictures.ts.
+export { choosePicturePrompt as refChoosePicturePrompt } from "../../../../vendor/character-card-specs/core/dist/pictures.js";

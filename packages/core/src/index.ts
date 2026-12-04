@@ -38,3 +38,4 @@ export {
   type FolderContainer, type FolderFiles, type FolderMeta, type FolderProblem, type FolderProblemCode,
 } from "./folder/index.ts";
 export * from "./macro-tidy.ts";
+export * from "./pictures.ts";
