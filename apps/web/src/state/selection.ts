@@ -1,7 +1,7 @@
 import type { CardId } from "@ccedit/workspace";
 
 /** The editor tabs of phase 2 §5.2 and phase 3 §5.1. A lorebook file shows only lorebook, raw and original. */
-export type EditorTab = "character" | "greetings" | "lorebook" | "assets" | "scripts" | "variables" | "locales" | "meta" | "raw" | "original";
+export type EditorTab = "character" | "greetings" | "lorebook" | "assets" | "scripts" | "variables" | "locales" | "meta" | "picture" | "voice" | "raw" | "original";
 
 /** What the editor shows: a card, a tab and optionally the field (a JSON Pointer) to bring into view. */
 export interface Selection {
@@ -18,7 +18,7 @@ const CHARACTER_FIELDS = new Set([
 ]);
 const GREETING_FIELDS = new Set(["first_mes", "alternate_greetings", "group_only_greetings"]);
 const META_FIELDS = new Set([
-  "rating", "content_warnings", "characters_adult", "license", "user_pov", "narration", "voice", "appearance", "picture_prompt",
+  "rating", "content_warnings", "characters_adult", "license", "user_pov", "narration",
 ]);
 
 /** The tab that shows a change's or diagnostic's path. Paths that are not V4 pointers (a source pointer of
@@ -32,6 +32,8 @@ export function tabForPath(kind: "card" | "lorebook", path: string): EditorTab {
   if (CHARACTER_FIELDS.has(field)) return "character";
   if (GREETING_FIELDS.has(field)) return "greetings";
   if (field === "character_book") return "lorebook";
+  if (field === "appearance" || field === "picture_prompt") return "picture";
+  if (field === "voice") return "voice";
   if (META_FIELDS.has(field) || (field === "extensions" && segs[3] === "ccedit")) return "meta";
   if (field === "variables") return "variables";
   if (field === "scripts") return "scripts";

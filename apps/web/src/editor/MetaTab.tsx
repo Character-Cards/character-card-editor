@@ -39,12 +39,6 @@ const ADULT = [
 const opts = (none: string, values: readonly string[]) => [{ value: "", label: none }, ...values.map((v) => ({ value: v, label: v.replace(/_/g, " ") }))];
 const PERSON = opts("Not stated", ["first", "second", "third"]);
 const TENSE = opts("Not stated", ["present", "past"]);
-const VOICE: readonly { key: string; label: string; values: readonly string[] }[] = [
-  { key: "gender", label: "Voice gender", values: ["female", "male", "neutral"] },
-  { key: "age", label: "Voice age", values: ["young_adult", "adult", "middle_aged", "elderly"] },
-  { key: "pitch", label: "Pitch", values: ["low", "medium", "high"] },
-  { key: "pace", label: "Pace", values: ["slow", "medium", "fast"] },
-];
 const GENDERS = ["female", "male", "nonbinary"] as const;
 
 const text = (v: Json | undefined): string => (typeof v === "string" ? v : "");
@@ -55,8 +49,7 @@ const preview = (v: Json): string => {
   return s.length > 200 ? `${s.slice(0, 200)}…` : s;
 };
 
-/** Spec §5.1 Meta & rating: rating, content warnings, characters_adult, license, user_pov, narration, voice,
- * appearance and picture_prompt, and a read-only view of extensions.ccedit with "remove kept original". */
+/** Spec §5.1 Meta & rating: rating, content warnings, characters_adult, license, user_pov, narration, and a read-only view of extensions.ccedit with "remove kept original". Appearance and picture prompts are in the Picture tab, voice in the Voice tab. */
 export function MetaTab({ id }: { id: CardId }) {
   const record = useCard(id);
   const { readOnly } = useLock();
@@ -112,7 +105,6 @@ export function MetaTab({ id }: { id: CardId }) {
   const pov = dictOf(data.user_pov);
   const genders = strings(pov.genders);
   const narration = dictOf(data.narration);
-  const voice = dictOf(data.voice);
   const picture = dictOf(data.picture_prompt);
   const ccedit = dictOf(dictOf(data.extensions).ccedit);
   const kept = dictOf(ccedit.original);
@@ -201,18 +193,6 @@ export function MetaTab({ id }: { id: CardId }) {
           onChange={(v) => act(["narration", "person"], orUndefined(v), "Set narration person")} />
         <SelectInput label="Tense" path={field("narration", "tense")} value={text(narration.tense)} options={TENSE} readOnly={readOnly}
           onChange={(v) => act(["narration", "tense"], orUndefined(v), "Set narration tense")} />
-      </fieldset>
-      <fieldset data-path={field("voice")}>
-        <legend>Voice</legend>
-        {VOICE.map((f) => (
-          <SelectInput key={f.key} label={f.label} path={field("voice", f.key)} value={text(voice[f.key])} options={opts("Not stated", f.values)} readOnly={readOnly}
-            onChange={(v) => act(["voice", f.key], orUndefined(v), `Set ${f.label.toLowerCase()}`)} />
-        ))}
-        <TextInput label="Accent" path={field("voice", "accent")} value={text(voice.accent)} readOnly={readOnly}
-          onCommit={setText(["voice", "accent"], "Edit accent")} />
-        <TextInput label="Voice description" path={field("voice", "description")} value={text(voice.description)} readOnly={readOnly}
-          onCommit={setText(["voice", "description"], "Edit voice description")} />
-        {isObject(voice.engines) && <p className="hint">Engine settings ({Object.keys(voice.engines).join(", ")}) are edited in Raw JSON.</p>}
       </fieldset>
       <Field label="Appearance" path={field("appearance")}>
         <BufferedCodeField label="Appearance" value={text(data.appearance)} readOnly={readOnly}

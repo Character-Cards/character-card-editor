@@ -37,6 +37,7 @@ describe("tabs and routing", () => {
     expect(tabForPath("card", "/data/rating")).toBe("meta");
     expect(tabForPath("card", "/data/license/url")).toBe("meta");
     expect(tabForPath("card", "/data/extensions/ccedit/original/~1data~1name")).toBe("meta");
+    expect(tabForPath("card", "/data/voice/pitch")).toBe("voice");
     expect(tabForPath("card", "/data/extensions/other")).toBe("raw");
     expect(tabForPath("card", "/data/variables/hp")).toBe("variables");
   });
@@ -92,18 +93,18 @@ describe("Meta & rating tab", () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.type(await screen.findByRole("textbox", { name: "Licence (SPDX id)" }), "CC-BY-4.0");
     await user.type(screen.getByRole("textbox", { name: "Licence URL" }), "https://x.test");
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/license")).toEqual({ id: "CC-BY-4.0", url: "https://x.test" }));
     await user.clear(screen.getByRole("textbox", { name: "Licence URL" }));
     await user.clear(screen.getByRole("textbox", { name: "Licence (SPDX id)" }));
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/license")).toBeUndefined());
   });
 
   test("a URL without an id is not committed", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "https://x.test");
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     expect(await screen.findByText("A licence needs an id.")).toBeTruthy();
     expect(await at(workspace, id, "/data/license")).toBeUndefined();
     expect(workspace.canUndo(id)).toBe(false);
@@ -113,7 +114,7 @@ describe("Meta & rating tab", () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "https://x.test");
     await user.type(screen.getByRole("textbox", { name: "Licence (SPDX id)" }), "MIT");
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     await waitFor(async () => expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT", url: "https://x.test" }));
     await workspace.undo(id);
     expect(await at(workspace, id, "/data/license")).toBeUndefined();
@@ -122,7 +123,7 @@ describe("Meta & rating tab", () => {
   test("clearing the id while a URL remains is refused", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT", url: "https://x.test" } });
     await user.clear(await screen.findByRole("textbox", { name: "Licence (SPDX id)" }));
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     expect(await screen.findByText("A licence needs an id.")).toBeTruthy();
     expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT", url: "https://x.test" });
   });
@@ -130,7 +131,7 @@ describe("Meta & rating tab", () => {
   test("a newly typed non-https URL is not committed", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />, { license: { id: "MIT" } });
     await user.type(await screen.findByRole("textbox", { name: "Licence URL" }), "http://x.test");
-    await user.click(screen.getByRole("textbox", { name: "Accent" }));
+    await user.click(screen.getByRole("textbox", { name: "User's role" }));
     expect(await screen.findByText("The licence URL must start with https://")).toBeTruthy();
     expect(await at(workspace, id, "/data/license")).toEqual({ id: "MIT" });
   });
@@ -147,19 +148,17 @@ describe("Meta & rating tab", () => {
     expect(screen.getByText("weird (not a V4 value)")).toBeTruthy();
   });
 
-  test("narration, user point of view, voice and appearance write their V4 paths", async () => {
+  test("narration, user point of view and appearance write their V4 paths", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.selectOptions(await screen.findByLabelText("Person"), "second");
     await user.selectOptions(screen.getByLabelText("Tense"), "past");
     await user.click(screen.getByLabelText("nonbinary"));
     await user.click(screen.getByLabelText("female"));
-    await user.selectOptions(screen.getByLabelText("Pitch"), "low");
     typeCode("Appearance", "Tall, with a scar.");
     await waitFor(async () => expect(await at(workspace, id, "/data/appearance")).toBe("Tall, with a scar."));
     expect(await at(workspace, id, "/data/narration")).toEqual({ person: "second", tense: "past" });
     expect(await at(workspace, id, "/data/user_pov")).toEqual({ genders: ["female", "nonbinary"] });
-    expect(await at(workspace, id, "/data/voice")).toEqual({ pitch: "low" });
-    for (const path of ["/data/rating", "/data/narration/person", "/data/voice/pitch", "/data/appearance", "/data/extensions/ccedit"]) {
+    for (const path of ["/data/rating", "/data/narration/person", "/data/appearance", "/data/extensions/ccedit"]) {
       expect(document.querySelector(`[data-path="${path}"]`)).not.toBeNull();
     }
   });
