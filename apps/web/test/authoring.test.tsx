@@ -174,7 +174,7 @@ describe("a record without an original", () => {
     const original = vi.spyOn(workspace, "original");
     await renderWithWorkspace(workspace, <><EditorTabs id={id} /><ReviewSelected id={id} /></>);
     await waitFor(() => expect(tabNames(editorTabs())).toEqual(
-      ["Character", "Greetings", "Lorebook", "Assets", "Scripts", "Variables", "Locales", "Meta & rating", "Voice", "Raw JSON"]));
+      ["Character", "Greetings", "Lorebook", "Assets", "Scripts", "Variables", "Locales", "Meta & rating", "Picture", "Voice", "Raw JSON"]));
     expect(await screen.findByText("This card was made in the editor, so there is no upgrade to review.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export decisions" })).toBeNull();
     expect(original).not.toHaveBeenCalled();

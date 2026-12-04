@@ -37,6 +37,7 @@ describe("tabs and routing", () => {
     expect(tabForPath("card", "/data/rating")).toBe("meta");
     expect(tabForPath("card", "/data/license/url")).toBe("meta");
     expect(tabForPath("card", "/data/extensions/ccedit/original/~1data~1name")).toBe("meta");
+    expect(tabForPath("card", "/data/appearance")).toBe("picture");
     expect(tabForPath("card", "/data/voice/pitch")).toBe("voice");
     expect(tabForPath("card", "/data/extensions/other")).toBe("raw");
     expect(tabForPath("card", "/data/variables/hp")).toBe("variables");
@@ -148,17 +149,15 @@ describe("Meta & rating tab", () => {
     expect(screen.getByText("weird (not a V4 value)")).toBeTruthy();
   });
 
-  test("narration, user point of view and appearance write their V4 paths", async () => {
+  test("narration and user point of view write their V4 paths", async () => {
     const { workspace, id, user } = await setup((id) => <MetaTab id={id} />);
     await user.selectOptions(await screen.findByLabelText("Person"), "second");
     await user.selectOptions(screen.getByLabelText("Tense"), "past");
     await user.click(screen.getByLabelText("nonbinary"));
     await user.click(screen.getByLabelText("female"));
-    typeCode("Appearance", "Tall, with a scar.");
-    await waitFor(async () => expect(await at(workspace, id, "/data/appearance")).toBe("Tall, with a scar."));
-    expect(await at(workspace, id, "/data/narration")).toEqual({ person: "second", tense: "past" });
+    await waitFor(async () => expect(await at(workspace, id, "/data/narration")).toEqual({ person: "second", tense: "past" }));
     expect(await at(workspace, id, "/data/user_pov")).toEqual({ genders: ["female", "nonbinary"] });
-    for (const path of ["/data/rating", "/data/narration/person", "/data/appearance", "/data/extensions/ccedit"]) {
+    for (const path of ["/data/rating", "/data/narration/person", "/data/extensions/ccedit"]) {
       expect(document.querySelector(`[data-path="${path}"]`)).not.toBeNull();
     }
   });
@@ -201,7 +200,6 @@ describe("Meta & rating tab", () => {
       for (const c of screen.getAllByRole("checkbox")) expect((c as HTMLInputElement).disabled).toBe(true);
       for (const t of screen.getAllByRole("textbox").filter((t) => t.tagName === "INPUT")) expect((t as HTMLInputElement).readOnly).toBe(true);
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove kept original /data/foo" }).disabled).toBe(true);
-      expect(screen.getByRole("textbox", { name: "Appearance" }).getAttribute("contenteditable")).toBe("false");
     });
   });
 });

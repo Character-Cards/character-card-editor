@@ -2,10 +2,9 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { dictOf, getAt, isObject, listed, pointer, type Json } from "@ccedit/core";
 import type { CardId } from "@ccedit/workspace";
-import { BufferedCodeField } from "../code/BufferedCodeField.tsx";
 import { useRun } from "../panels/useRun.ts";
 import { useCard, useFlushRegistry, useLock } from "../state/WorkspaceContext.tsx";
-import { ChipInput, Field, SelectInput, TextInput } from "./fields.tsx";
+import { ChipInput, SelectInput, TextInput } from "./fields.tsx";
 import { setIn } from "./ops.ts";
 import { useFreshEdit } from "./useFreshEdit.ts";
 
@@ -105,7 +104,6 @@ export function MetaTab({ id }: { id: CardId }) {
   const pov = dictOf(data.user_pov);
   const genders = strings(pov.genders);
   const narration = dictOf(data.narration);
-  const picture = dictOf(data.picture_prompt);
   const ccedit = dictOf(dictOf(data.extensions).ccedit);
   const kept = dictOf(ccedit.original);
   const source = isObject(ccedit.source) ? ccedit.source : undefined;
@@ -194,18 +192,6 @@ export function MetaTab({ id }: { id: CardId }) {
         <SelectInput label="Tense" path={field("narration", "tense")} value={text(narration.tense)} options={TENSE} readOnly={readOnly}
           onChange={(v) => act(["narration", "tense"], orUndefined(v), "Set narration tense")} />
       </fieldset>
-      <Field label="Appearance" path={field("appearance")}>
-        <BufferedCodeField label="Appearance" value={text(data.appearance)} readOnly={readOnly}
-          onCommit={setText(["appearance"], "Edit appearance")} />
-      </Field>
-      <Field label="Picture prompt: draw" path={field("picture_prompt", "positive")}>
-        <BufferedCodeField label="Picture prompt: draw" value={text(picture.positive)} readOnly={readOnly}
-          onCommit={setText(["picture_prompt", "positive"], "Edit picture prompt")} />
-      </Field>
-      <Field label="Picture prompt: avoid" path={field("picture_prompt", "negative")}>
-        <BufferedCodeField label="Picture prompt: avoid" value={text(picture.negative)} readOnly={readOnly}
-          onCommit={setText(["picture_prompt", "negative"], "Edit negative picture prompt")} />
-      </Field>
       <section aria-label="Editor data" data-path={field("extensions", "ccedit")} className="ccedit-view">
         <h3>Editor data (extensions.ccedit)</h3>
         {source ? (

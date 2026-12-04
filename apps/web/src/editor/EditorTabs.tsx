@@ -10,6 +10,7 @@ import { GreetingsTab } from "./GreetingsTab.tsx";
 import { LocalesTab } from "./locales/LocalesTab.tsx";
 import { LorebookTab } from "./lorebook/LorebookTab.tsx";
 import { MetaTab } from "./MetaTab.tsx";
+import { PictureTab } from "./PictureTab.tsx";
 import { RawJsonTab } from "./RawJsonTab.tsx";
 import { ScriptsTab } from "./ScriptsTab.tsx";
 import { OriginalTab } from "./OriginalTab.tsx";
@@ -25,6 +26,7 @@ const CARD_TABS: readonly { tab: EditorTab; label: string }[] = [
   { tab: "variables", label: "Variables" },
   { tab: "locales", label: "Locales" },
   { tab: "meta", label: "Meta & rating" },
+  { tab: "picture", label: "Picture" },
   { tab: "voice", label: "Voice" },
   { tab: "raw", label: "Raw JSON" },
   { tab: "original", label: "Original" },
@@ -41,7 +43,7 @@ const PANES: Record<EditorTab, (id: CardId) => ReactNode> = {
   variables: (id) => <VariablesTab id={id} />,
   locales: (id) => <LocalesTab id={id} />,
   meta: (id) => <MetaTab id={id} />,
-  picture: (id) => <MetaTab id={id} />,
+  picture: (id) => <PictureTab id={id} />,
   voice: (id) => <VoiceTab id={id} />,
   raw: (id) => <RawJsonTab id={id} />,
   original: (id) => <OriginalTab id={id} />,
