@@ -144,3 +144,17 @@ describe("Picture tab: wrong-typed values are shown as found", () => {
     expect(await at(workspace, id, "/data/picture_prompt")).toEqual({ positive: "p", engines: [1] });
   });
 });
+
+describe("Picture tab: wrong-typed model and weight", () => {
+  test("an array model is hinted and kept (import drops null, so null cannot reach the editor)", async () => {
+    const { workspace, id } = await setup({ picture_prompt: { engines: { sdxl: { model: ["m"] } } } });
+    expect(await screen.findByText(/Not a model file: \["m"\]/)).toBeTruthy();
+    expect(await at(workspace, id, "/data/picture_prompt/engines/sdxl")).toEqual({ model: ["m"] });
+  });
+
+  test("a string LoRA weight is hinted and kept", async () => {
+    const { workspace, id } = await setup({ picture_prompt: { engines: { sdxl: { loras: [{ name: "l", weight: "0.8" }] } } } });
+    expect(await screen.findByText("Not a number: \"0.8\"")).toBeTruthy();
+    expect(await at(workspace, id, "/data/picture_prompt/engines/sdxl/loras/0/weight")).toBe("0.8");
+  });
+});

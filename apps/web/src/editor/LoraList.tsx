@@ -32,6 +32,7 @@ export function LoraList({ name, writer, value, readOnly }: { name: string; writ
                     <div className="field" data-path={w.at("weight").path}>
                       <NumberInput label={`${label} weight`} value={typeof item.weight === "number" ? item.weight : undefined} optional integer={false}
                         readOnly={readOnly} onCommit={async (n) => { await w.at("weight").edit(() => n, "Set LoRA weight"); }} />
+                      {item.weight !== undefined && typeof item.weight !== "number" && <span className="hint">Not a number: {JSON.stringify(item.weight)}</span>}
                     </div>
                   </>
                 ) : <span className="hint">Not a LoRA: {JSON.stringify(item)}</span>}

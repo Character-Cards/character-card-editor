@@ -64,7 +64,7 @@ export function PictureTab({ id }: { id: CardId }) {
                 <PromptFields writer={w} prefix={key} value={entry} readOnly={readOnly} />
                 <fieldset data-path={w.at("model").path} aria-label={`${key} model file`}>
                   <legend>{key} model file</legend>
-                  {entry.model !== undefined && typeof entry.model !== "object" && <p className="hint">Not a model file: {JSON.stringify(entry.model)}. Typing below replaces it.</p>}
+                  {entry.model !== undefined && !isObject(entry.model) && <p className="hint">Not a model file: {JSON.stringify(entry.model)}. Typing below replaces it.</p>}
                   <ModelFileFields prefix={`${key} model`} writer={w.at("model")} value={dictOf(entry.model)} readOnly={readOnly} />
                 </fieldset>
                 <LoraList name={key} writer={w.at("loras")} value={entry.loras} readOnly={readOnly} />
