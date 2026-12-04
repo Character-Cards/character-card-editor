@@ -369,11 +369,14 @@ ccedit pack kaylee.v4 -o ../out                 # ../out/kaylee.v4+v31.png
 **Import folder…**, or paste JSON) or start one with **New**, review each upgrade's judgements and losses, edit the
 card as V4, see validation problems as you type, and export it as V4, V4 + V3.1 or V3.1, in JSON, PNG or CHARX.
 
-The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator controls, per-entry translations),
-**Assets** (previews, add, replace, remove, reorder, main icon), **Scripts** (each with a **Test** panel),
-**Variables**, **Locales** (translations, with a marker when a translation is older than its base text, and
-**Mark as up to date**), **Meta & rating** (rating, content warnings, license, point of view, voice, appearance,
-and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**.
+The editor's tabs: **Character**, **Greetings**, **Lorebook** (decorator controls, per-entry translations), **Assets**
+(previews, add, replace, remove, reorder, main icon), **Scripts** (each with a **Test** panel), **Variables**,
+**Locales** (translations, with a marker when a translation is older than its base text, and **Mark as up to date**),
+**Meta & rating** (rating, content warnings, license, point of view, narration, and the kept originals under
+`extensions.ccedit`), **Picture** (appearance; the picture prompt for any model, with an expression text for each of
+the eight expressions; an entry per family of picture models, Appendix G, with its own prompts, model file, LoRAs,
+seed and settings; and a preview of which prompt an application would choose for a family, a file's hash and an
+expression), **Voice** (the voice in words, and each speech engine's own settings), **Raw JSON** and **Original**.
 
 - **Sort** (beside the search box) orders the card list by **Name** (the default), **Last edited** (newest first),
   **Creator** (cards with no creator last), **Problems** (most errors first, then most judgements to review) or
@@ -440,13 +443,15 @@ and the kept originals under `extensions.ccedit`), **Raw JSON** and **Original**
   (`decorator-empty-list-item`, a warning whose fix removes the empty items), stale translations, legacy placeholders,
   duplicate extensions, icon count, asset ratings, missing alt text, invalid script patterns and regex keys,
   unresolved judgements, the same sentence in two places (`repeated-text`), pictures loaded from the web
-  (`remote-image-link`, which also catches `//host` links and doesn't report lazy-loading `data-src`), greetings that
-  read like a character sheet or run past 6,000 characters (`greeting-holds-definitions`, advice only), misspelt or
-  oddly written macros (`macro-spelling`), lorebook entries that never fire (`entry-never-triggers`) or fire on nearly
-  every message (`entry-key-too-common`), example dialogue without `<START>` (`examples-without-start`), cards with no
-  greeting (`greeting-empty`) and empty entries (`entry-empty`)) in a background Worker, a moment after you stop
-  typing.
-  Many problems offer a quick fix. The Worker lives for the page.
+  (`remote-image-link`, which also catches `//host` links and doesn't report lazy-loading `data-src`), weights,
+  quality tags or LoRA tags in the picture prompt meant for any model (`picture-top-level-syntax`), engine keys that
+  aren't lowercase or name a file (`picture-engine-key`), expression names outside the eight (`expression-name`),
+  LoRAs with a weight but no file named (`lora-without-file`), all advice only, greetings that read like a character
+  sheet or run past 6,000 characters (`greeting-holds-definitions`, advice only), misspelt or oddly written macros
+  (`macro-spelling`), lorebook entries that never fire (`entry-never-triggers`) or fire on nearly every message
+  (`entry-key-too-common`), example dialogue without `<START>` (`examples-without-start`), cards with no greeting
+  (`greeting-empty`) and empty entries (`entry-empty`)) in a background Worker, a moment after you stop typing. Many
+  problems offer a quick fix. The Worker lives for the page.
 - **Pattern tester:** a script's Test panel runs its pattern on sample text in a separate Worker with a 250 ms limit;
   a pattern that takes longer is stopped and reported as "pattern too slow". The sample is capped at 100,000
   characters and the whole reply at 200,000 (output, match text and groups, at most 20 groups per match). Patterns
