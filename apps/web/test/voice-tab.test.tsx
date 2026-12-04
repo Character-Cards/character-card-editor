@@ -84,6 +84,25 @@ describe("Voice tab", () => {
     expect(await at(workspace, id, "/data/voice/engines/k/nested")).toEqual({ deep: 1 });
   });
 
+  test("wrong-typed voice values are shown as found and kept until edited", async () => {
+    const a = await setup({ voice: "loud" });
+    expect((await screen.findByRole("textbox", { name: "Voice (not an object, JSON)" }) as HTMLInputElement).value).toBe("\"loud\"");
+    expect(await at(a.workspace, a.id, "/data/voice")).toBe("loud");
+  });
+
+  test("a non-object engines map is shown as a JSON row", async () => {
+    const { workspace, id } = await setup({ voice: { engines: [1] } });
+    expect((await screen.findByRole("textbox", { name: "Speech engines (not an object, JSON)" }) as HTMLInputElement).value).toBe("[1]");
+    expect(await at(workspace, id, "/data/voice/engines")).toEqual([1]);
+  });
+
+  test("a non-string gender is shown as found", async () => {
+    const { workspace, id } = await setup({ voice: { gender: 5 } });
+    const select = (await screen.findByLabelText("Voice gender")) as HTMLSelectElement;
+    expect(within(select).getByText("5 (not a V4 value)")).toBeTruthy();
+    expect(await at(workspace, id, "/data/voice/gender")).toBe(5);
+  });
+
   test("routing and the tab list", async () => {
     expect(tabForPath("card", "/data/voice/engines/x")).toBe("voice");
     expect(tabForPath("card", "/data/voice")).toBe("voice");

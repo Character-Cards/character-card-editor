@@ -1,6 +1,7 @@
 import { isObject, type Json, type JsonObject } from "@ccedit/core";
 import type { ReactNode } from "react";
 import { CheckedInput, nameCheck } from "./CheckedInput.tsx";
+import { JsonRow } from "./JsonRow.tsx";
 import { objectOf, pairsOf, renamed } from "./pairs.ts";
 import { atIndex, type Writer } from "./writer.ts";
 
@@ -23,9 +24,7 @@ export function EngineFrame({ engines, index, name, others, value, readOnly, key
       <CheckedInput label="Key" ariaLabel={`Key of engine ${name}`} value={name} trim readOnly={readOnly}
         check={nameCheck("engine", others, keyCheck)} onCommit={rename} />
       {isObject(value) ? children(value, writer) : (
-        <CheckedInput label="Value (not an object)" ariaLabel={`Value of engine ${name} (JSON)`} value={JSON.stringify(value)} readOnly={readOnly}
-          check={(t) => { try { JSON.parse(t); return undefined; } catch { return "Not valid JSON."; } }}
-          onCommit={(t) => writer.edit(() => JSON.parse(t) as Json, "Edit engine")} />
+        <JsonRow label="Value (not an object)" ariaLabel={`Value of engine ${name} (JSON)`} value={value} writer={writer} editLabel="Edit engine" readOnly={readOnly} />
       )}
       <button type="button" disabled={readOnly} onClick={() => void remove()}>Remove engine {name}</button>
     </details>
