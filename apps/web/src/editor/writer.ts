@@ -21,11 +21,13 @@ export interface Writer {
 }
 
 /** `fresh` (an object, or anything else read as {}) with `key` set to what `build` makes of its value, in place.
- * Undefined removes the key; an object left empty is undefined. */
-export function setKey(fresh: Json | undefined, key: string, build: Build): JsonObject | undefined {
+ * Undefined removes the key; an object left empty is undefined. When there is nothing to remove or add, `fresh` is
+ * returned unchanged. */
+export function setKey(fresh: Json | undefined, key: string, build: Build): Json | undefined {
   const o = dictOf(fresh);
   const has = Object.hasOwn(o, key);
   const next = build(has ? o[key] : undefined);
+  if (!has && next === undefined) return fresh; // nothing to remove or add: a no-op edit removes nothing
   const pairs: [string, Json][] = [];
   for (const [k, v] of Object.entries(o)) {
     if (k !== key) pairs.push([k, v]);

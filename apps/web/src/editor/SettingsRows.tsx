@@ -34,7 +34,7 @@ export function SettingsRows({ label, writer, entry, reserved, readOnly }: {
                 {s.mode !== "json" && (
                   <label>
                     <input type="checkbox" checked={s.mode === "text"} disabled={readOnly} aria-label={`${name} as text`}
-                      onChange={(e) => { const on = e.target.checked; void update("act", (p) => p.map(([n, x], j) => [n, j === i ? (on ? s.text : readAuto(s.text)) : x]), "Edit setting"); }} />
+                      onChange={(e) => { const on = e.target.checked; void update("act", (p) => p.map(([n, x], j) => [n, j === i ? (on ? (typeof x === "string" ? x : showSetting(x).text) : (typeof x === "string" ? readAuto(x) : x)) : x]), "Edit setting"); }} />
                     text
                   </label>
                 )}

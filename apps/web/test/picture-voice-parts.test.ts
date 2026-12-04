@@ -56,6 +56,8 @@ describe("writer", () => {
     expect(Object.keys(setKey({ a: 1, b: 2 }, "a", () => 3)!)).toEqual(["a", "b"]);
     expect(setKey({ a: 1 }, "a", () => undefined)).toBeUndefined();
     expect(setKey("not an object", "a", () => 1)).toEqual({ a: 1 });
+    expect(setKey({}, "a", () => undefined)).toEqual({});
+    expect(setKey("x", "a", () => undefined)).toBe("x");
   });
   test("at() composes and prunes up the chain", async () => {
     const { box, root } = memory({ engines: { sdxl: { model: { name: "M" } } }, positive: "p" });
